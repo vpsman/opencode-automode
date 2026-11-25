@@ -693,6 +693,9 @@ export function restoreStagedOnly(rest: string[]): boolean {
     else if (w === "-q" || w === "--quiet" || /^--source=/.test(w) || /^-[Sq]*s.+$/.test(w)) {
       if (/^-[Sq]*S/.test(w)) staged = true;
     } else if (/^-[Sq]*s$/.test(w)) {
+      // (Round 52, Opus, Sol: an `-s` whose value would be the `--` takes it, and git reads the
+      // words after it as options, `--staged -s -- --worktree a.txt`: no proof.)
+      if (k + 1 >= own.length) return false;
       if (w.includes("S")) staged = true;
       k++;
     } else if (w.startsWith("-")) return false;

@@ -802,3 +802,13 @@ test("round 51 (Sol, Opus): restore is index-only only from a short list of opti
     fs.writeFileSync(path.join(repo, "a.txt"), "x\n");
   }
 });
+
+test("round 52 (Opus, Sol): an -s whose value would be the `--` is no proof that restore touches only the index", async () => {
+  fs.writeFileSync(path.join(repo, "a.txt"), "changed\n");
+  try {
+    await all("ask", ["git restore --staged -s -- --worktree a.txt", "git restore -S -s -- -W -- a.txt", "git restore -Ss -- -W a.txt", "git restore --staged -s -- --worktree --source=HEAD a.txt"]);
+    await all("allow", ["git restore -s HEAD --staged a.txt", "git restore --staged -s HEAD -- a.txt"]);
+  } finally {
+    fs.writeFileSync(path.join(repo, "a.txt"), "x\n");
+  }
+});

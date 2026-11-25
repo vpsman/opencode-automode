@@ -274,6 +274,8 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   --no-staged`, `--pathspec-from-file --staged`): restore is index-only only from a short list
   (`restoreStagedOnly`), `--stdout` only with no `--no-stdout` prefix in the call, and a relief
   flag in heldRewritten only where no word negates it.
+- Round 52 (Opus 8, Sol 8): restoreStagedOnly's `-s` took the `--` as its value (`--staged -s --
+  --worktree a.txt`): an `-s` with no word before the first `--` is no proof.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
