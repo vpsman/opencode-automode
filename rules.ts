@@ -595,6 +595,8 @@ function gitDiffModeRules(sub: string, rest: string[]): boolean {
   const short = (a: string, letter: string) => /^-[a-zA-Z]/.test(a) && !a.startsWith("--") && a.slice(1).includes(letter);
   const long = (a: string, name: string) => a.split("=")[0].length >= 3 && name.startsWith(a.split("=")[0]);
   if ((sub === "status" || sub === "commit") && rest.some((a) => short(a, "v") || long(a, "--verbose"))) return true;
+  // (Round 19, Opus: a user's commit.verbose makes commit's status modes print the diff too.)
+  if (sub === "commit" && rest.some((a) => long(a, "--dry-run") || long(a, "--long"))) return true;
   // (Round 18, Opus, Sol: and interactive add/commit, whose diff action prints the staged
   // patch; commit's `-i` is `--include`.)
   if ((sub === "add" && rest.some((a) => short(a, "i") || long(a, "--interactive"))) || (sub === "commit" && rest.some((a) => long(a, "--interactive")))) return true;

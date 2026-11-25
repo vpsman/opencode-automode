@@ -144,6 +144,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 18 (Opus 8, Sol 8), both also on main: interactive add (`-i`, `--interactive`) and
   commit (`--interactive`) print the staged patch through their diff action; `--v` abbreviates
   `--verbose`. Both are diff modes now. With no pathspec they stay the whole-history Known gap.
+- Round 19 (Opus 8, Sol 9): journalctl's `--file`/`-D`/`--root`/`--image`/`-M` with a value
+  built at run time (also on main); `git commit --dry-run`/`--long` print the diff under a
+  user's `commit.verbose`, so they are diff modes (over-ask: with `--no-verbose`).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

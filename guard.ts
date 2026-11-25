@@ -2127,6 +2127,8 @@ export function gitDiffMode(sub: string, rest: string[]): boolean {
   const short = (a: string, letter: string) => /^-[a-zA-Z]/.test(a) && !a.startsWith("--") && a.slice(1).includes(letter);
   const long = (a: string, name: string) => a.split("=")[0].length >= 3 && name.startsWith(a.split("=")[0]);
   if ((sub === "status" || sub === "commit") && rest.some((a) => short(a, "v") || long(a, "--verbose"))) return true;
+  // (Round 19, Opus: a user's commit.verbose makes commit's status modes print the diff too.)
+  if (sub === "commit" && rest.some((a) => long(a, "--dry-run") || long(a, "--long"))) return true;
   // (Round 18, Opus, Sol: and interactive add/commit, whose diff action prints the staged
   // patch; commit's `-i` is `--include`.)
   if ((sub === "add" && rest.some((a) => short(a, "i") || long(a, "--interactive"))) || (sub === "commit" && rest.some((a) => long(a, "--interactive")))) return true;
@@ -9258,7 +9260,9 @@ const KEYED: Record<string, Keyed> = {
   // (Project review 5, round 4, Mythos: `journalctl --cursor-file`, `nm --plugin`, read by name.)
   // (Round 5, Opus and Mythos: `-n` / `--lines` take the next word only when it is a number, as
   // make's `-j`: `x=--cursor-file=../x; journalctl -n "$x"`.)
-  journalctl: { optional: ["-n", "--lines"], values: ["-u", "--unit", "--user-unit", "-p", "--priority", "-t", "--identifier", "-S", "--since", "-U", "--until", "-o", "--output", "-g", "--grep"] },
+  // (Project review 7, round 19, Sol: and the options that name the files or the tree it reads,
+  // `--file="$f"`.)
+  journalctl: { optional: ["-n", "--lines"], values: ["-u", "--unit", "--user-unit", "-p", "--priority", "-t", "--identifier", "-S", "--since", "-U", "--until", "-o", "--output", "-g", "--grep"], checked: ["--file", "-D", "--directory", "--root", "--image", "-M", "--machine"], letters: "DM" },
   nm: {},
   // (Round 5, Mythos: `setfacl "--res${u}tore=acl.txt"`, `x=--restore=acl.txt; setfacl $x`: the
   // rules read `--restore` by name. And loginctl, whose subcommand they read by position as

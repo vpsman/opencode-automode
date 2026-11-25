@@ -527,3 +527,8 @@ test("round 18 (Opus, Sol): interactive add/commit and the --v prefix are diff m
   await all("ask", ["git status --v -- ':(icase).ENV'", "git commit --v -- '*'", "printf 'd\\n1\\n\\nq\\n' | git add -i -- '*'", "git add --interactive -- ':(glob)*'", "git commit --interactive -- '*'", 'git add -Ni -- ".en*"']);
   await all("allow", ["git commit -i -m x -- a.txt", "git status", "git commit -m x"]);
 });
+
+test("round 19 (Sol, Opus): journalctl's file options built at run time; commit's --dry-run/--long are diff modes (commit.verbose)", async () => {
+  await all("ask", ['journalctl --file="$f"', 'for f in .env; do journalctl --file="$f"; done', 'journalctl -D "$d"', 'git commit --dry-run -- ":(icase).ENV"', 'git commit --long -- ".en*"']);
+  await all("allow", ["journalctl -u x --since today", 'journalctl -u "$svc"', "journalctl --file=a.journal", "git commit -m x -- a.txt"]);
+});
