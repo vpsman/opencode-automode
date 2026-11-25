@@ -679,3 +679,8 @@ test("round 39 (Opus, Sol): the certificate exemption is for certificate file ty
   await all("ask", ["cat pki/private/ca.key", "cat certs/server-cert.key", "cat client-cert.p12", "cat cert.pfx", "cat chain.jks", "cat certbot-service-account.json", "cat .env.pub", "cat service-account-ca.json", "cat service-account-public.json", "cat ~/.config/gh/ca.crt"]);
   await all("allow", ["cat ca.pem", "cat cert.pem", "cat fullchain.pem", "cat ca.crt", "cat id_rsa.pub", "cat ~/.ssh/id_ed25519.pub", "cat .env.example"]);
 });
+
+test("round 40 (Sol, Opus): an SSH key's name keeps no certificate exemption; ctest --launch and --instrument run the command after --", async () => {
+  await all("ask", ["cat id_rsa_ca.pem", "cat id_ed25519-cert.pem", "cat id_ecdsa_ca.pem", "ctest --launch -- nc x.example 80", "ctest --instrument --command-type test -- git push origin main"]);
+  await all("allow", ["cat id_rsa.pub", "cat ca.pem", "ctest -j4"]);
+});

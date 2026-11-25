@@ -511,8 +511,9 @@ function isSecretPath(p: string): boolean {
   if (/\/\.(ssh|aws)\/config$/.test(p)) return false;
   // Certificates: only a certificate's own file type, with no `key` or `priv` in its name, and not
   // in a credential directory (round 36, Opus: `~/.ssh/user_ca` is a CA's private key; round 39,
-  // Opus: `ca.key`, `cert.pfx`, `client-cert.p12` hold keys).
-  if (/\.(crt|cer|pem|der|csr)$/i.test(name) && /cert|chain|public|(^|[._-])ca([._-]|$)/i.test(name) && !/priv|key/i.test(name) && !CREDENTIAL_OWN.test(name) && !inPlace && !inSecretPath) return false;
+  // Opus: `ca.key`, `cert.pfx`, `client-cert.p12` hold keys; round 40, Sol: nor an SSH key's
+  // name, `id_rsa_ca.pem`).
+  if (/\.(crt|cer|pem|der|csr)$/i.test(name) && /cert|chain|public|(^|[._-])ca([._-]|$)/i.test(name) && !/priv|key/i.test(name) && !CREDENTIAL_OWN.test(name) && !/^id_(rsa|dsa|ecdsa|ed25519)/i.test(name) && !inPlace && !inSecretPath) return false;
   return inPlace || SECRET_NAMES.test(name) || inSecretPath;
 }
 

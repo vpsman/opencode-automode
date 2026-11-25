@@ -227,6 +227,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   service-account JSON and `.env.pub`. It now holds only for a certificate's own file type
   (`.crt`, `.cer`, `.pem`, `.der`, `.csr`) with no `key`/`priv` in the name, outside every
   credential directory and path; `.pub` is public except for a credential's own name.
+- Round 40 (Opus 8, Sol 8): the round 39 rewrite dropped `id_*` from the exemption's exclusions
+  (`id_rsa_ca.pem`); restored. `ctest --launch -- cmd` and `--instrument -- cmd` run the command:
+  they ask. Left: `ninja -t browse` starts a local HTTP server (no write, no data out).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

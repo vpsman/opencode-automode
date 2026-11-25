@@ -4685,8 +4685,9 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
   if (name === "ctest") {
     // (Round 37, Neon: `ctest -- -S x.cmake`: every word is read. Round 38, Opus: `--overwrite`
     // replaces a dashboard command (`BuildCommand=`), and a dashboard run (-T, -D, -M) runs the
-    // configured ones and may submit: they ask too.)
-    const word = args.find((a) => /^(-S.*|--script|--script-new-process|--build-and-test|--test-command|--overwrite|-T.*|--test-action|-D.*|--dashboard|-M.*|--test-model|--extra-submit)(=.*)?$/.test(a));
+    // configured ones and may submit: they ask too. Round 40, Opus: `--launch -- cmd` and
+    // `--instrument -- cmd` run the command after `--`.)
+    const word = args.find((a) => /^(-S.*|--script|--script-new-process|--build-and-test|--test-command|--overwrite|--launch|--instrument|-T.*|--test-action|-D.*|--dashboard|-M.*|--test-model|--extra-submit)(=.*)?$/.test(a));
     if (word) return `ctest ${word} runs a script or a command the call names`;
   }
   if (name === "just") {
