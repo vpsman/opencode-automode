@@ -9282,7 +9282,9 @@ const KEYED: Record<string, Keyed> = {
   hostname: {},
   // (Round 27, Opus: less/more, bat, fastfetch and dmesg have options the rules read by name, so a
   // word an expansion turns into an option goes to the decider, `x=lesskey-src; less --$x k`.)
-  less: { values: ["-p", "--pattern", "-x", "--tabs", "-j", "--jump-target", "-z", "--window", "-b", "--buffers", "-h", "--max-back-scroll", "-y", "--max-forw-scroll", "-P", "--prompt", "-t", "--tag", "-T", "--tag-file", "-#", "--shift"], checked: ["-o", "-O", "--log-file", "--LOG-FILE", "-k", "--lesskey-file", "--lesskey-src"], letters: "oOk" },
+  // (Round 28, Opus, Sol: `-p` is a pattern less types as keys, and `-T` names a tags file: both
+  // checked, `less -p"$x"`.)
+  less: { values: ["-x", "--tabs", "-j", "--jump-target", "-z", "--window", "-b", "--buffers", "-h", "--max-back-scroll", "-y", "--max-forw-scroll", "-P", "--prompt", "-t", "--tag", "-#", "--shift"], checked: ["-o", "-O", "--log-file", "--LOG-FILE", "-k", "--lesskey-file", "--lesskey-src", "-p", "--pattern", "-T", "--tag-file"], letters: "oOkpT" },
   bat: { values: ["-l", "--language", "-H", "--highlight-line", "-m", "--map-syntax", "-r", "--line-range", "--theme", "--style", "--tabs", "--wrap", "--terminal-width", "--color", "--decorations", "--italic-text", "--paging"], checked: ["--pager"] },
   fastfetch: {},
   dmesg: {},

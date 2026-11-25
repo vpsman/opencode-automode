@@ -586,3 +586,8 @@ test("round 27 (Opus): an option word built from a variable for less, more, bat,
   await all("ask", ["x=lesskey-src; less --$x k a", "n=k; less -$n k a", "x=k; more -$x k a", "n=O; less -$n .git/config a", 'x=pager; bat --paging=always --$x="sh k" a', 'x=command-text; fastfetch --$x="sh k"', "x=c; dmesg -$x"]);
   await all("allow", ["less -N a.txt", "bat -l rust a.rs", "bat --style=plain a", "dmesg -T", "fastfetch"]);
 });
+
+test("round 28 (Opus, Sol): less's -p and -T with a run-time value", async () => {
+  await all("ask", ['less -p"$x" a', 'more -p"$x" a', 'less -j"$x" -p"$y" a', 'less -T"$x" -tfoo']);
+  await all("allow", ["less -p error a.txt", "less -N a", "less -x4 a"]);
+});
