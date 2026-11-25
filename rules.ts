@@ -5410,6 +5410,11 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // asks.)
     // (Project review 7, from review 6, Opus r10: and each spelling of a glob the tool expands
     // itself, prettier's `"{AGENTS,README}.md"`, `"[A]GENTS.md"`, `".cl*/settings.json"`.)
+    // (Project review 7, round 8, Sol: the glob readers kept meeting a new spelling, rounds 5 to
+    // 8: `(x)`, `[]A]`, `[id]` as its own text, a bracket across `/`. For the tools that expand
+    // their own globs, only `*`, `**`, `?` and braces are read; a glob word with a bracket, a
+    // parenthesis, a backslash, `!`, `+` or `@` goes to the decider.)
+    if (/^(prettier|eslint|biome|markdownlint|markdownlint-cli2|stylelint)$/.test(name) && /[*?[{]/.test(a) && /[[\]()\\!+@]/.test(a.replace(/^[^=]*=/, (m) => (m.startsWith("-") ? "" : m)))) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob of a form the check does not read`);
     const spelled = toolGlobSpellings(a);
     // (Round 5, Sol: an option that changes what the tool ignores, prettier's
     // `--with-node-modules`, eslint's `--no-ignore`, an ignore file or pattern, lets the walk
@@ -5420,7 +5425,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     const globHit = spelled?.length ? toolGlobHit(spelled, scope, ignoresChanged) : undefined;
     if (globHit) return ask(`${name} ${a.slice(0, 60)}: a glob the tool expands to ${globHit}, a protected file or directory it may read as config or write`);
     if (spelled === undefined || globHit === null) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob the check does not read in full`);
-    else if ([a, ...spelled].some((w) => /(^|[^\w.])\.(git|claude|opencode)([^\w.-]|$)/.test(w) || /(^|[^\w.-])(AGENTS|CLAUDE)\.(md|MD)|AGENTS\.override\.md/.test(w)) || globNamesProtected(spelled)) return ask(`${name} ${a.slice(0, 60)}: names a protected file or directory, which it may read as config or write`);
+    // (Round 8, Opus: and each brace alternative's parts are held to the protected names as a
+    // plain word's are, `{package,opencode}.json`, `{.,_}husky/pre-commit`.)
+    else if ([a, ...spelled].some((w) => /(^|[^\w.])\.(git|claude|opencode)([^\w.-]|$)/.test(w) || /(^|[^\w.-])(AGENTS|CLAUDE)\.(md|MD)|AGENTS\.override\.md/.test(w)) || spelled.some((w) => w.replace(/^[^=]*=/, "").split(/[\/=,:]/).some((part) => PROTECTED_BASENAMES.includes(part))) || globNamesProtected(spelled)) return ask(`${name} ${a.slice(0, 60)}: names a protected file or directory, which it may read as config or write`);
     // (Round 7, Sol: a structured value with an escape the tool decodes, `{"rootDir":"\u002e\u002e"}`,
     // is one the check does not read: it goes to the decider.)
     if (/\\/.test(a) && /[{[]/.test(a)) verdict ??= classify(`${name} ${a.slice(0, 60)}: a structured value with escapes the check does not decode`);
@@ -5462,6 +5469,11 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     };
     // (An option word itself is no place; its values are.)
     read(a, 0, true, !a.startsWith("-"));
+    // (Round 8 cross-checks, Opus, Sol: and each brace alternative as a word of its own, so that
+    // where it leads is read as for a plain word: through a link, `o{c,d}/x` with `oc ->
+    // .opencode`, `{alias,other}.js` with `alias.js -> .husky/pre-commit`; out of the project,
+    // `{.,x}./sib/a.md`.)
+    if (a.includes("{") && spelled) for (const alt of spelled) if (alt !== a) read(alt, 0, true, !alt.startsWith("-"));
   }
   for (const t of tails) {
     const p = resolveWord(t, scope);

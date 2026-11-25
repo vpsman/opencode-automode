@@ -396,8 +396,36 @@ test("round 7 (Sol): a bracket in a dev tool's glob is read as its class and as 
   fs.writeFileSync(path.join(repo, "docs", "[id]", "AGENTS.md"), "x\n");
   try {
     await all("ask", ['prettier --write "docs/[id]/*.md"', 'prettier --write "AGENTS.m[d/]"', 'prettier --write ".husky[/]pre-commit"', 'prettier --write "[]A]GENTS.md"', 'prettier --write "[!]x]GENTS.md"', 'prettier --write ".husky[]/]pre-commit"']);
-    await all("allow", ['prettier --write "src/[a]*.ts"', 'pytest "tests/test_x.py::test_a[flat]"']);
+    await all("allow", ['pytest "tests/test_x.py::test_a[flat]"']);
+    // (Round 8: for the tools that expand their own globs a bracket goes to the decider.)
+    await all("ask", ['prettier --write "src/[a]*.ts"']);
   } finally {
     fs.rmSync(path.join(repo, "docs"), { recursive: true, force: true });
+  }
+});
+
+test("round 8 (Opus): each brace alternative's parts are held to the protected names; (Sol) a glob-expanding tool's glob with a bracket, parenthesis, backslash, !, + or @ goes to the decider", async () => {
+  for (const f of ["opencode.json", ".husky/pre-commit", "docs/x/AGENTS.md"]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), "x\n");
+  }
+  try {
+    await all("ask", ["prettier --write '{package,opencode}.json'", "prettier --write '{.,_}husky/pre-commit'", "eslint --fix '{src,.husky}/x.js'", "prettier --write '{l,x}efthook.yml'", 'prettier --write "docs/(x)*/*.md"', 'eslint --fix "src/@(a)*.ts"']);
+    await all("allow", ['prettier --write "src/**/*.{ts,tsx}"', 'eslint --fix "src/**/*.ts"', 'prettier --check "{src,lib}/*.ts"']);
+  } finally {
+    for (const d of ["opencode.json", ".husky", "docs"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
+  }
+});
+
+test("round 8 cross-checks (Opus, Sol): each brace alternative is read as a word of its own, through links and out of the project", async () => {
+  fs.mkdirSync(path.join(repo, ".husky"), { recursive: true });
+  fs.writeFileSync(path.join(repo, ".husky", "pre-commit"), "x\n");
+  fs.symlinkSync(".husky", path.join(repo, "hk"));
+  fs.symlinkSync(".husky/pre-commit", path.join(repo, "alias.js"));
+  try {
+    await all("ask", ["prettier --write 'h{k,z}/pre-commit'", 'eslint --fix "{alias,other}.js"', "prettier --write '{.,x}./sib/a.md'"]);
+    await all("allow", ['prettier --write "src/**/*.{ts,tsx}"', 'eslint --fix "{src,lib}/a.ts"']);
+  } finally {
+    for (const d of [".husky", "hk", "alias.js"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
   }
 });

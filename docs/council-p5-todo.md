@@ -91,6 +91,14 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 7 (Opus 10, Sol 9): a bracket in a dev tool's glob is read as its class and as its own
   text (`docs/[id]/AGENTS.md`); a bracket that closes past a `/` or begins with `]` (`[]A]`,
   `[!]x]`) goes to the decider (Opus note, cross-check).
+- Round 8 (Opus 8, Sol 9), both in the dev-tool glob reading this review added, both also on
+  main: a brace alternative with no other glob character was never held to the protected names
+  (`{package,opencode}.json`), and picomatch's `(x)` group was read as text. Rounds 5 to 8 each
+  found a new glob spelling; the class is closed bluntly: for prettier, eslint, biome,
+  markdownlint and stylelint only `*`, `**`, `?` and braces are read, any bracket, parenthesis,
+  backslash, `!`, `+` or `@` in a glob goes to the decider (over-ask: `prettier --write
+  "src/[a]*.ts"`), and every brace alternative is read as a word of its own (protected names,
+  links, `..`, the outside check).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
