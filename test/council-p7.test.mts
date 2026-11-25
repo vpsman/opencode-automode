@@ -732,3 +732,16 @@ test("round 43 (Opus; the user's strict proof): a certificate-named PEM passes o
     for (const f of Object.keys(files)) fs.rmSync(path.join(repo, f), { force: true });
   }
 });
+
+test("round 44 (Opus, Sol): the PEM proof counts only for programs that read the named file as it stands; archive members, diff against a directory, tar -C and git loop values ask", async () => {
+  const cert = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+  try {
+    fs.writeFileSync(path.join(repo, "ca.pem"), cert);
+    fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+    await all("allow", ["cat ca.pem", "/usr/bin/cat ca.pem", "head -5 ca.pem", "grep BEGIN ca.pem", 'for f in ca.pem; do cat "$f"; done']);
+    await all("ask", ['for f in ca.pem; do git log -p -- "$f"; done', 'for f in ca.pem; do git show HEAD -- "$f"; done', "tar -xOf x.tar ca.pem", "unzip -p x.zip ca.pem", "diff sub ca.pem", "diff ca.pem sub/", "tar -C sub -cf - ca.pem"]);
+  } finally {
+    fs.rmSync(path.join(repo, "ca.pem"), { force: true });
+    fs.rmSync(path.join(repo, "sub"), { recursive: true, force: true });
+  }
+});

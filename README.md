@@ -930,7 +930,9 @@ message), which is why pushes and ssh use deterministic rules instead.
   tag made for it), is not caught: the hash names no file the check could read. `cat "$(printf .env)"` is
   not an ask by rule: it goes to the model, and the sandbox hides the file. Credential files in
   the temp directories are not searched for, nor are sockets elsewhere under `$HOME`.
-  **Names are judged as the tree stands before the call.** A path is judged where the kernel's
+  **Names are judged as the tree stands before the call**, and so is the text of a
+  certificate-named `.pem` that is read to prove it holds no key (a program earlier in the same
+  call may rewrite it). A path is judged where the kernel's
   walk leads, a `..` after a link included, for reads and for writes; a link `ln` or `cp -s`
   makes in the same call, or one `cp -P` copies or `mv` moves, is walked as made; a link to a
   credential location counts as a read of it. A link or a directory that another program of

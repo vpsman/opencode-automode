@@ -243,6 +243,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   strict proof: plain printable ASCII, 1 byte to 1 MiB, at least one BEGIN line and every label a
   certificate or CRL (`PEM_PUBLIC`); no proof for git (`git add ca.pem` asks too, an over-ask),
   nor for a relative word with no resolved path.
+- Round 44 (Opus 8, Sol 9): other programs print other bytes under the name (`tar -xOf x.tar
+  ca.pem`, `unzip -p`, `diff ca.pem sub/`, `tar -C sub`) and a loop value reached git through
+  readVerdict: the proof counts only for programs that read the named file as it stands
+  (`PEM_PROOF_PROGRAMS`: cat, head, tail, less, bat, wc, grep, rg, file, od, xxd, hashes...);
+  `cp ca.pem` asks too (an over-ask). README: a certificate's text is judged as the tree stands
+  before the call.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

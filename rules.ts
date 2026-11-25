@@ -654,8 +654,21 @@ function gitDiffModeRules(sub: string, rest: string[]): boolean {
 // log, whatchanged, rev-list, shortlog or reflog is read as one that may print what files hold.
 export const GIT_LOG_NO_CONTENT = /^(-\d+|-n\d*|-s|-[1-9]\d*|--(oneline|stat(=\S*)?|shortstat|numstat|name-only|name-status|dirstat(=\S*)?|summary|graph|decorate(=\S*)?|no-decorate|all|branches(=\S*)?|tags(=\S*)?|remotes(=\S*)?|reverse|follow|no-merges|merges|first-parent|abbrev-commit|no-abbrev-commit|abbrev(=\d+)?|topo-order|date-order|author-date-order|relative-date|date(=\S+)?|format(=.*)?|pretty(=.*)?|author(=.*)?|committer(=.*)?|since(=.*)?|until(=.*)?|after(=.*)?|before(=.*)?|grep(=.*)?|max-count(=\d+)?|skip(=\d+)?|count|no-patch|source|left-right|boundary|cherry-pick|cherry-mark|left-only|right-only|no-walk(=\S*)?|walk-reflogs|ignore-missing|numbered|email|show-signature|use-mailmap|no-color|color(=\S*)?|no-pager|full-history|simplify-merges|ancestry-path|parents|children|timestamp|objects|objects-edge|quiet|no-renames|invert-grep|regexp-ignore-case|basic-regexp|extended-regexp|fixed-strings|perl-regexp|all-match))$/;
 
+// The programs that read a named file as it stands on disk, where the PEM proof counts (round 44,
+// Opus: an archive member, `tar -xOf x.tar ca.pem`, or `diff ca.pem sub/` print other bytes
+// under the name; Sol: and a loop value): any other program proves nothing by the file's text.
+const PEM_PROOF_PROGRAMS = new Set(["cat", "head", "tail", "less", "more", "bat", "batcat", "wc", "grep", "egrep", "fgrep", "rg", "file", "od", "xxd", "hexdump", "openssl", "nl", "md5sum", "sha1sum", "sha256sum", "sha512sum", "b2sum"]);
+function withPemProof<T>(program: string | undefined, f: () => T): T {
+  if (program === undefined || PEM_PROOF_PROGRAMS.has(path.basename(program)) || pemProofOff) return f();
+  pemProofOff = true;
+  try {
+    return f();
+  } finally {
+    pemProofOff = false;
+  }
+}
 function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope): string | undefined {
-  if (name !== "git") return credentialReadOf(name, args, cmd, scope);
+  if (PEM_PROOF_PROGRAMS.has(path.basename(name))) return credentialReadOf(name, args, cmd, scope);
   pemProofOff = true;
   try {
     return credentialReadOf(name, args, cmd, scope);
@@ -5731,8 +5744,10 @@ export function fileVerdict(tool: string, target: string, scope: Scope): Verdict
 }
 
 // read and grep tools: an ask for a credential file, undefined for every other path.
-export function readVerdict(tool: string, target: string, scope: Scope): Verdict | undefined {
-  const secret = secretIn(target.startsWith("@") ? target.slice(1) : target, scope, true);
+// `program`: the program that reads the file, where it is one; the PEM proof counts only for
+// PEM_PROOF_PROGRAMS (round 44).
+export function readVerdict(tool: string, target: string, scope: Scope, program?: string): Verdict | undefined {
+  const secret = withPemProof(program, () => secretIn(target.startsWith("@") ? target.slice(1) : target, scope, true));
   return secret ? criticalAsk(`${tool} of a credential file: ${target}`) : undefined;
 }
 

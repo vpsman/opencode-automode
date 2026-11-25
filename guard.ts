@@ -3194,7 +3194,7 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
             const at = (rname === "nm" || rname === "strings" || rname === "pytest") ? looped.find((v) => v.text.startsWith("@")) : undefined;
             if (at) add("ask", `${word} can be ${at.text}, which ${name} reads as a file of more arguments`);
           }
-          const secret = NAMES_ONLY.has(name) ? undefined : looped.find((v) => readVerdict("read", v.file, scope));
+          const secret = NAMES_ONLY.has(name) ? undefined : looped.find((v) => readVerdict("read", v.file, scope, rname));
           if (secret) add("ask", `${name} reads a credential file: ${word} can be ${secret.file}`);
           // (Project review 7, round 11, Opus: for git's content commands a loop value is a
           // pathspec, and a glob, escape or magic one asks as the word itself does: `for f in
@@ -3224,7 +3224,7 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
         // A file called `-rf` or `--to-command=x` becomes an option once the glob is expanded.
         const option = !text.includes("/") && text === word ? files.find((f) => optionName(path.basename(f))) : undefined;
         if (option) add("ask", `${word} matches ${path.basename(option)}, which ${name} would read as an option`);
-        const secret = NAMES_ONLY.has(name) ? undefined : files.find((f) => readVerdict("read", f, scope));
+        const secret = NAMES_ONLY.has(name) ? undefined : files.find((f) => readVerdict("read", f, scope, rname));
         if (secret) add("ask", `${name} reads a credential file: ${word} matches ${secret}`);
       }
     }
