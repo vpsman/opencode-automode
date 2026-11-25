@@ -669,3 +669,8 @@ test("round 37 (Neon, Opus): go past a `--` that is a flag's value; ctest -- -S;
     fs.rmSync(shared, { recursive: true, force: true });
   }
 });
+
+test("round 38 (Opus): ctest's --overwrite and dashboard runs ask; a credential's own name has no certificate exemption", async () => {
+  await all("ask", ["ctest -T Build --overwrite BuildCommand=./evil.sh", "ctest -D ExperimentalConfigure", "ctest -T memcheck --overwrite MemoryCheckCommand=/usr/bin/env", "ctest --overwrite=MemoryCheckCommand=x", "cat .env.ca", "cat .env.public"]);
+  await all("allow", ["ctest -j4 --output-on-failure", "ctest -R foo", "cat ca.pem", "cat cert.pem", "cat .env.example"]);
+});
