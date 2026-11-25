@@ -745,3 +745,8 @@ test("round 44 (Opus, Sol): the PEM proof counts only for programs that read the
     fs.rmSync(path.join(repo, "sub"), { recursive: true, force: true });
   }
 });
+
+test("round 46 (Neon): git reads every word where `--` follows an option word (its value); ss -F; paru/yay long options", async () => {
+  await all("ask", ["git branch --format -- -D victim", "git branch --sort -- -D victim", "git tag --format -- -d vtest", "git tag --format -- -f vtest HEAD~1", "printf 'HEAD\\n' | git log --decorate-refs -- -p --stdin", "printf 'HEAD\\n' | git show --decorate-refs -- --stdin", "printf 'HEAD\\n' | git format-patch --to -- --stdout --stdin -1", "ss -F filter.txt", "yay -Q --pacmanbin ./evil.sh", "yay -Q --save --sudobin /bin/sh", "paru -Ss --bat /bin/sh foo", "paru -Q --config ./paru.conf"]);
+  await all("allow", ["git branch -d feat", "git log -p -- a.txt", "git log --oneline -- a.txt", "git diff -- a.txt", "git branch -a", "git tag -l", "ss -tlnp", "paru -Ss foo", "pacman -Qi foo"]);
+});

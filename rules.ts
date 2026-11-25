@@ -889,6 +889,11 @@ const FILE_READERS = new Set(`cat bat head tail less more wc rg grep egrep fgrep
 // or globs stands for each of them, and each is checked as a file.
 function readsExpansion(name: string, args: string[], dyn: (k: number) => boolean, cmd: Simple, scope: Scope): string | undefined {
   if (!FILE_READERS.has(name)) return undefined;
+  // (Project review 7, round 46, Neon: the PEM proof counts only for the programs that read the
+  // named file as it stands, here too.)
+  return withPemProof(name, () => readsExpansionOf(name, args, dyn, cmd, scope));
+}
+function readsExpansionOf(name: string, args: string[], dyn: (k: number) => boolean, cmd: Simple, scope: Scope): string | undefined {
   let words = args.filter((a, k) => !a.startsWith("-") && dyn(k));
   if (PATTERN_FIRST.has(name) && !patternFromOption(name, args) && (name !== "yq" || yqReading(args).nullInput)) words = words.filter((w) => w !== operands(args)[0]);
   for (const w of [...words, ...(cmd.in ?? []).filter((w, k) => cmd.inDyn?.[k] ?? /[$`]/.test(w))]) {
@@ -3957,9 +3962,11 @@ function gitCall(args: string[], scope: Scope): Verdict {
   const sub = args[i];
   const rest = args.slice(i + 1);
   if (!sub) return ALLOW;
-  // Options of the subcommand, up to `--`.
+  // Options of the subcommand, up to `--`; (project review 7, round 46, Neon) every word where the
+  // `--` follows an option word, which may take it as its value, `git log --decorate-refs -- -p
+  // --stdin`.
   const end = rest.indexOf("--");
-  const opts = end < 0 ? rest : rest.slice(0, end);
+  const opts = end < 0 || (end > 0 && /^-[^=]*$/.test(rest[end - 1])) ? rest : rest.slice(0, end);
   // A long option (or an unambiguous prefix of it, as git accepts) or a letter in a short cluster
   // read up to the first letter that takes a value.
   const opt = (long: string | undefined, letter?: string, valued = "") =>
@@ -4643,6 +4650,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if (name === "hostname" && args.some((a) => !/^(-[aAdfiIsyvV]+|--(alias|all-fqdns|all-ip-addresses|domain|fqdn|long|ip-address|ip-addresses|short|yp|nis|verbose|version|help)|-h)$/.test(a))) return worst(verdict, ask("hostname that sets the host name"));
   // ss -K / --kill closes the sockets it lists.
   if (name === "ss" && args.some((a) => /^-[^-]*K/.test(a) || longIs(a, "kill"))) return worst(verdict, ask("ss -K closes sockets"));
+  // (Project review 7, round 46, Neon: `ss -F file` reads a filter from the file and prints what it
+  // cannot parse, the file's text.)
+  if (name === "ss" && args.some((a) => /^-[^-]*F/.test(a) || (a.startsWith("--fi") && longIs(a, "filter")))) return worst(verdict, ask("ss -F reads a filter file and prints its text"));
   // date -s / --set or a time operand sets the clock; dmesg -c / -C / -D / -E / -n changes the
   // kernel log.
   if (name === "date" && dateSets(args)) return worst(verdict, ask("date that sets the system clock"));
@@ -4893,6 +4903,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     // long spelling of one, asks.)
     const sync = /^-[A-Za-z]*[SF]/.test(args[0] ?? "");
     const refresh = args.some((a) => (sync && /^-[A-Za-z]*[yucw]/.test(a) && !a.startsWith("--")) || ["refresh", "sysupgrade", "downloadonly", "clean"].some((o) => longIs(a, o)));
+    // (Project review 7, round 46, Neon: paru's and yay's own long options name programs they run,
+    // `--pacman`, `--pacmanbin`, `--bat`, `--sudo`, a config, or save one, `--save`: any asks.)
+    if (name !== "pacman" && args.some((a) => a.startsWith("--"))) return worst(verdict, classify(`${name} with a long option, which may name a program it runs or a config`));
     return worst(verdict, /^-(Q|Ss|Si|Sl|Sg|F|T|V|h)/.test(args[0] ?? "-h") && !refresh ? ALLOW : ask(`${name} changes system packages`));
   }
   if (name === "npm" && operands(args)[0] === "config" && ["set", "delete", "edit"].includes(operands(args)[1])) {

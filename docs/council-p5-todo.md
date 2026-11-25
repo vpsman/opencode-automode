@@ -249,6 +249,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   (`PEM_PROOF_PROGRAMS`: cat, head, tail, less, bat, wc, grep, rg, file, od, xxd, hashes...);
   `cp ca.pem` asks too (an over-ask). README: a certificate's text is judged as the tree stands
   before the call.
+- Round 45: Opus 10, Sol 10. Round 46 (Neon 7): git's option parser takes a `--` after an option
+  that wants a value as that value (`git branch --format -- -D victim`, `git log --decorate-refs
+  -- -p --stdin`): gitCall and gitDestroys read every word where the `--` follows an option
+  word. `ss -F` prints its filter file's text: asks. paru's and yay's long options name programs
+  (`--pacman`, `--pacmanbin`, `--bat`) or configs: any goes to the decider. Neon's note: the
+  rules' loop read check (readsExpansion) holds the PEM proof to its program too.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

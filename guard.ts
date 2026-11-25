@@ -1768,7 +1768,10 @@ export function cleanReading(rest: string[]): { dry: boolean; interactive: boole
 }
 function gitDestroys(sub: string, rest: string[], exists?: (word: string) => boolean): string | undefined {
   const end = rest.indexOf("--");
-  const own = end < 0 ? rest : rest.slice(0, end);
+  // (Project review 7, round 46, Neon: git's option parser takes a `--` after an option that wants
+  // a value as that value, `git branch --format -- -D victim`: after an option word, every word
+  // is read.)
+  const own = end < 0 || (end > 0 && /^-[^=]*$/.test(rest[end - 1])) ? rest : rest.slice(0, end);
   const letters = own.filter((w) => /^-[a-zA-Z]+$/.test(w)).join("");
   const long = (...names: string[]) => own.some((w) => w.startsWith("--") && (names.includes(w.split("=")[0]) || abbreviates(w, names)));
   const has = (names: string[], short: string) => long(...names) || [...short].some((c) => letters.includes(c));
