@@ -672,15 +672,32 @@ test("round 37 (Neon, Opus): go past a `--` that is a flag's value; ctest -- -S;
 
 test("round 38 (Opus): ctest's --overwrite and dashboard runs ask; a credential's own name has no certificate exemption", async () => {
   await all("ask", ["ctest -T Build --overwrite BuildCommand=./evil.sh", "ctest -D ExperimentalConfigure", "ctest -T memcheck --overwrite MemoryCheckCommand=/usr/bin/env", "ctest --overwrite=MemoryCheckCommand=x", "cat .env.ca", "cat .env.public"]);
-  await all("allow", ["ctest -j4 --output-on-failure", "ctest -R foo", "cat ca.pem", "cat cert.pem", "cat .env.example"]);
+  await all("allow", ["ctest -j4 --output-on-failure", "ctest -R foo", "cat ca.crt", "cat .env.example"]);
 });
 
 test("round 39 (Opus, Sol): the certificate exemption is for certificate file types only, never a credential's own name or a credential directory", async () => {
   await all("ask", ["cat pki/private/ca.key", "cat certs/server-cert.key", "cat client-cert.p12", "cat cert.pfx", "cat chain.jks", "cat certbot-service-account.json", "cat .env.pub", "cat service-account-ca.json", "cat service-account-public.json", "cat ~/.config/gh/ca.crt"]);
-  await all("allow", ["cat ca.pem", "cat cert.pem", "cat fullchain.pem", "cat ca.crt", "cat id_rsa.pub", "cat ~/.ssh/id_ed25519.pub", "cat .env.example"]);
+  await all("allow", ["cat ca.crt", "cat id_rsa.pub", "cat ~/.ssh/id_ed25519.pub", "cat .env.example"]);
 });
 
 test("round 40 (Sol, Opus): an SSH key's name keeps no certificate exemption; ctest --launch and --instrument run the command after --", async () => {
   await all("ask", ["cat id_rsa_ca.pem", "cat id_ed25519-cert.pem", "cat id_ecdsa_ca.pem", "ctest --launch -- nc x.example 80", "ctest --instrument --command-type test -- git push origin main"]);
-  await all("allow", ["cat id_rsa.pub", "cat ca.pem", "ctest -j4"]);
+  await all("allow", ["cat id_rsa.pub", "cat ca.crt", "ctest -j4"]);
+});
+
+test("round 41 (Opus, Sol): a certificate-named PEM file passes only when its text holds no private key; host lists by their exact names", async () => {
+  const cert = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+  const both = "-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n" + cert;
+  const files: Record<string, string> = { "ca.pem": cert, "cert.pem": cert, "fullchain.pem": cert, "mitmproxy-ca.pem": both, "mycert.pem": both, "pki/private/ca.pem": cert };
+  try {
+    for (const [f, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+      fs.writeFileSync(path.join(repo, f), text);
+    }
+    await all("allow", ["cat ca.pem", "cat cert.pem", "cat fullchain.pem", "cat ~/.ssh/known_hosts"]);
+    await all("ask", ["cat mitmproxy-ca.pem", "cat mycert.pem", "cat pki/private/ca.pem", "cat missing-ca.pem", "cat known_hosts_ca.key", "cat known_hosts.p12", "cat ~/.ssh/known_hosts_ca.key"]);
+  } finally {
+    for (const f of Object.keys(files)) fs.rmSync(path.join(repo, f), { force: true });
+    fs.rmSync(path.join(repo, "pki"), { recursive: true, force: true });
+  }
 });

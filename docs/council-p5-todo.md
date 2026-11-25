@@ -230,6 +230,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 40 (Opus 8, Sol 8): the round 39 rewrite dropped `id_*` from the exemption's exclusions
   (`id_rsa_ca.pem`); restored. `ctest --launch -- cmd` and `--instrument -- cmd` run the command:
   they ask. Left: `ninja -t browse` starts a local HTTP server (no write, no data out).
+- Round 41 (Opus 8, Sol 8): host lists were exempt by prefix (`known_hosts_ca.key`): exact names
+  now. PEM is a container (`mitmproxy-ca.pem`, `mycert.pem` hold the key): a certificate-named
+  `.pem` passes only when its text, read, holds no `PRIVATE KEY`, and never under a `private`
+  directory; one that cannot be read asks. (Asking on every `.pem` would hide a project's
+  certificate test fixtures in the sandbox.)
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

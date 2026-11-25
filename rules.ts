@@ -498,6 +498,23 @@ export const SECRET_PATHS = [
 // A credential's own name: no public-key or certificate spelling makes it a public file
 // (project review 7, rounds 38 and 39, Opus, Sol: `.env.ca`, `.env.pub`, `service-account-ca.json`).
 const CREDENTIAL_OWN = /^(\.env(\.|$)|credentials\.|secrets?\.)|service[-_]?(account|principal)/i;
+// Whether a PEM file holds no private key: its text is read (at most 1 MiB). A path that is not
+// absolute is resolved by another call of isSecretPath, so it is not read here; one that cannot be
+// read holds no proof.
+function pemHoldsNoKey(p: string): boolean {
+  if (!path.isAbsolute(p)) return true;
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(p, "r");
+    const buf = Buffer.alloc(Math.min(fs.fstatSync(fd).size, 1 << 20));
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    return !/PRIVATE KEY/.test(buf.subarray(0, n).toString("latin1"));
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
 function isSecretPath(p: string): boolean {
   const name = path.basename(p);
   const at = path.resolve(p);
@@ -507,13 +524,16 @@ function isSecretPath(p: string): boolean {
   const inSecretPath = SECRET_PATHS.some((d) => at === d || at.startsWith(d + "/"));
   const inPlace = SECRET_PLACES.some((place) => place.test(p));
   // Public keys, host lists, client settings and env templates hold nothing secret.
-  if ((/\.pub$/i.test(name) && !CREDENTIAL_OWN.test(name)) || /^known_hosts|^authorized_keys$|^\.env\.(example|sample|template|dist|defaults?)$/i.test(name)) return false;
+  // (Round 41, Sol: host lists by their exact names, not a prefix, `known_hosts_ca.key`.)
+  if ((/\.pub$/i.test(name) && !CREDENTIAL_OWN.test(name)) || /^(known_hosts(\.old|2)?|authorized_keys2?)$|^\.env\.(example|sample|template|dist|defaults?)$/i.test(name)) return false;
   if (/\/\.(ssh|aws)\/config$/.test(p)) return false;
-  // Certificates: only a certificate's own file type, with no `key` or `priv` in its name, and not
-  // in a credential directory (round 36, Opus: `~/.ssh/user_ca` is a CA's private key; round 39,
-  // Opus: `ca.key`, `cert.pfx`, `client-cert.p12` hold keys; round 40, Sol: nor an SSH key's
-  // name, `id_rsa_ca.pem`).
-  if (/\.(crt|cer|pem|der|csr)$/i.test(name) && /cert|chain|public|(^|[._-])ca([._-]|$)/i.test(name) && !/priv|key/i.test(name) && !CREDENTIAL_OWN.test(name) && !/^id_(rsa|dsa|ecdsa|ed25519)/i.test(name) && !inPlace && !inSecretPath) return false;
+  // Certificates: a certificate-named PEM file (the only certificate type a name makes a
+  // credential) with no `key` or `priv` in its name, outside every credential directory and path
+  // and any `private` directory, whose text holds no private key (round 36, Opus: `~/.ssh/user_ca`
+  // is a CA's private key; round 39, Opus: `ca.key`, `cert.pfx`; round 40, Sol: `id_rsa_ca.pem`;
+  // round 41, Opus: PEM is a container, `mitmproxy-ca.pem` holds the CA's key, so the name cannot
+  // tell: the file is read, and one that cannot be read keeps no exemption).
+  if (/\.pem$/i.test(name) && /cert|chain|public|(^|[._-])ca([._-]|$)/i.test(name) && !/priv|key/i.test(name) && !CREDENTIAL_OWN.test(name) && !/^id_(rsa|dsa|ecdsa|ed25519)/i.test(name) && !inPlace && !inSecretPath && !/\/private\//i.test(at) && pemHoldsNoKey(p)) return false;
   return inPlace || SECRET_NAMES.test(name) || inSecretPath;
 }
 
