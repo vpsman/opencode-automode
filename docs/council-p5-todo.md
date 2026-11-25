@@ -212,6 +212,13 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   outside `--build` (read). Neon's notes: a less reset of a value option and `!|#` in any less
   pattern spelling go to the decider; `DASH_DASH.ls` never held I or T. Opus's round 34 note, a
   bare repository committed in the project runs its own config, is a README Known gap.
+- Round 36: Opus 10, Sol 10. Round 37 (Neon 7): a core.hooksPath that does not exist yet in a
+  shared directory was no plan problem (said now); a merge driver in the user's config names a
+  program git runs on `stash pop`/`checkout -m` after a write (PROGRAM_KEY); go's reading past a
+  `--`/`-args` that is a flag's value; tempPython skipped bare names (`uv run --project link`).
+  Neon's notes: `ctest -- -S` (every word is read), `pacman -Sw`. Opus's round 36 note: in a
+  credential directory a `ca`-named file is a credential (`~/.ssh/user_ca`). Left: a cmake
+  install prefix in /tmp (README: /tmp is shared).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -6652,6 +6652,22 @@ describe("r4 B7", () => {
         fs.writeFileSync(global, before);
       }
     });
+    test("project review 7, round 37 (Neon): a merge driver in the user's own configuration that names a project script: what may merge goes to the model", async () => {
+      const global = process.env.GIT_CONFIG_GLOBAL!;
+      const before = fs.readFileSync(global, "utf8");
+      const f = b7Fixture();
+      fs.writeFileSync(global, `${before}[merge "custom"]\n\tdriver = ./scripts/m.sh %O %A %B\n`);
+      try {
+        const s = new SessionState(f.dir);
+        assert.deepEqual(await b7Session(f, ["echo x > scripts/note.txt", () => f.file("scripts/note.txt", "x\n")], s), ["allow"]);
+        for (const c of ["git stash pop", "git stash apply", "git checkout -m main", "git switch -m main"]) {
+          const r = await b7Kind(f.dir, c, s);
+          assert.equal(r.kind, "classify", `${c}: ${r.reason}`);
+        }
+      } finally {
+        fs.writeFileSync(global, before);
+      }
+    });
   });
 
   describe("B7-3: the safe list", () => {

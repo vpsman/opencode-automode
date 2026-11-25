@@ -641,3 +641,31 @@ test("round 35 (Neon): cmake reads its options past a `--` outside --build; a le
     fs.rmSync(shared, { recursive: true, force: true });
   }
 });
+
+test("round 37 (Neon, Opus): go past a `--` that is a flag's value; ctest -- -S; pacman -Sw; bare-name links into /tmp for uv/tox/nox; SSH CA keys; a missing hooks path in a shared directory", async () => {
+  await all("ask", ["go test -run -args -exec sh", "go test -run -- -exec sh", "go build -tags -- -toolexec ./evil.sh", "go vet -tags -- -vettool=sh", "ctest -- -S evil.cmake", "pacman -Sw foo", "cat ~/.ssh/user_ca", "cat ~/.ssh/ca"]);
+  await all("allow", ["go test -run TestX ./...", "go test ./... -args -update", "ctest -j4", "pacman -Ss foo", "cat ~/.ssh/id_ed25519.pub", "cat ~/.ssh/known_hosts"]);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "r37-"));
+  const links = ["projlink", "envlink", "pylink", "pkglink"];
+  try {
+    fs.writeFileSync(path.join(tmp, "python"), "");
+    for (const l of links) fs.symlinkSync(tmp, path.join(repo, l));
+    await all("ask", ["uv run --project projlink pytest", "uv run --env-file envlink pytest", "uv run -p pylink pytest", "tox -e py --installpkg pkglink", "nox -P pylink"]);
+    await all("allow", ["uv run -p 3.12 pytest", "uv run pytest"]);
+  } finally {
+    for (const l of links) fs.rmSync(path.join(repo, l), { force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  const shared = fs.mkdtempSync(path.join(os.homedir(), "shared-"));
+  try {
+    execFileSync("git", ["-C", repo, "config", "core.hooksPath", path.join(fs.realpathSync(shared), "missing-hooks")]);
+    try {
+      const p = plan({ projectRoots: [repo], allowedPaths: [], cacheDirs: [shared], gitWritable: false, exposeSsh: false, keepSockets: [], showPaths: [], hidePaths: [], project: repo });
+      assert.match(p.problem ?? "", /does not exist, in a shared directory/);
+    } finally {
+      execFileSync("git", ["-C", repo, "config", "--unset", "core.hooksPath"]);
+    }
+  } finally {
+    fs.rmSync(shared, { recursive: true, force: true });
+  }
+});

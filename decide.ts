@@ -4807,7 +4807,8 @@ export function urlWordProblem(sub: string, rest: string[]): string | undefined 
   }
   return undefined;
 }
-const PROGRAM_KEY = (diff: boolean) => (diff ? /^(filter\..*\.(clean|smudge|process)|diff\.external|diff\..*\.(command|textconv))$/ : /^filter\..*\.(clean|smudge|process)$/);
+// (Project review 7, round 37, Neon: a merge driver runs on `git stash pop`, `checkout -m`.)
+const PROGRAM_KEY = (diff: boolean) => (diff ? /^(filter\..*\.(clean|smudge|process)|merge\..*\.driver|diff\.external|diff\..*\.(command|textconv))$/ : /^(filter\..*\.(clean|smudge|process)|merge\..*\.driver)$/);
 // B10-10: whether git skips an included file as one that is not there (config.c: access() fails
 // with ENOENT or ENOTDIR, and git reads nothing), and nothing on the way to it could lead elsewhere:
 // the deepest part of the path that is there is no symbolic link. (A link that leads nowhere is

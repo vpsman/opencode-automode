@@ -500,7 +500,9 @@ function isSecretPath(p: string): boolean {
   // Public keys, host lists, client settings, env templates and certificates hold nothing secret.
   if (/\.pub$|^known_hosts|^authorized_keys$|^\.env\.(example|sample|template|dist|defaults?)$/i.test(name)) return false;
   if (/\/\.(ssh|aws)\/config$/.test(p)) return false;
-  if (/cert|chain|public|(^|[._-])ca([._-]|$)/i.test(name) && !/priv|key/i.test(name.replace(/\.key$/i, ""))) return false;
+  // (Project review 7, round 36, Opus: not in a credential directory, where `ca`, `user_ca` name
+  // a CA's private key.)
+  if (/cert|chain|public|(^|[._-])ca([._-]|$)/i.test(name) && !/priv|key/i.test(name.replace(/\.key$/i, "")) && !SECRET_PLACES.some((place) => place.test(p))) return false;
   if (SECRET_PLACES.some((place) => place.test(p)) || SECRET_NAMES.test(name)) return true;
   // By prefix, on the resolved text: the sandbox's walk asks this of every dotfile it meets, and
   // `within` (path.relative) against each of these paths made a walk of a large tree miss its
@@ -4827,7 +4829,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     // upgrade, and round 2, Opus: `-Ssc` cleans the cache: a y, u or c letter with -S or -F, or a
     // long spelling of one, asks.)
     const sync = /^-[A-Za-z]*[SF]/.test(args[0] ?? "");
-    const refresh = args.some((a) => (sync && /^-[A-Za-z]*[yuc]/.test(a) && !a.startsWith("--")) || ["refresh", "sysupgrade", "downloadonly", "clean"].some((o) => longIs(a, o)));
+    const refresh = args.some((a) => (sync && /^-[A-Za-z]*[yucw]/.test(a) && !a.startsWith("--")) || ["refresh", "sysupgrade", "downloadonly", "clean"].some((o) => longIs(a, o)));
     return worst(verdict, /^-(Q|Ss|Si|Sl|Sg|F|T|V|h)/.test(args[0] ?? "-h") && !refresh ? ALLOW : ask(`${name} changes system packages`));
   }
   if (name === "npm" && operands(args)[0] === "config" && ["set", "delete", "edit"].includes(operands(args)[1])) {
@@ -5484,7 +5486,8 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // "$p"; done`, is a place the check cannot tell: the decider's.)
   const built = named.find((v) => /[$`]/.test(v));
   if (built !== undefined) return classify(`${name} names its python or package with ${built}, a word built when the command runs`);
-  for (const v of named.filter((v) => v.includes("/"))) {
+  // (Round 37, Neon: a bare name is a path too, `uv run --project projlink`, a link into /tmp.)
+  for (const v of named) {
     const p = resolveWord(v, scope);
     if (p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined) return classify(`${name} runs the python or installs the package at ${v}, in a temp directory, which another program may have put there`);
   }

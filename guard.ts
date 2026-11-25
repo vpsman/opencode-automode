@@ -4503,7 +4503,9 @@ const NPM_RUN = ["run", "run-script", "rum", "urn"];
 const NPM_SPEC = ["pack", "view", "info", "show", "v"];
 function managerProblem(name: string, args: string[]): string | undefined {
   const end = args.findIndex((a) => a === "--" || (name === "go" && /^--?args$/.test(a)));
-  const own = end < 0 ? args : args.slice(0, end);
+  // (Project review 7, round 37, Neon: go's flag reading takes the word after a flag with no `=`
+  // as its value, `go test -run -args -exec sh`: after an option word, every word is read.)
+  const own = end < 0 || (name === "go" && end > 0 && /^-[^=]*$/.test(args[end - 1])) ? args : args.slice(0, end);
   if (NPM_FAMILY.includes(name)) {
     const option = own.find((a) => abbreviates(a, PM_PROGRAM_OPTIONS) || /^--(script|node|init)_/.test(a) || /^--config\./.test(a));
     if (option) return `${name} ${option.split("=")[0]} picks the program scripts run with, or a config that does`;
@@ -4681,7 +4683,8 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     }
   }
   if (name === "ctest") {
-    const word = own.find((a) => /^(-S.*|--script|--script-new-process|--build-and-test|--test-command)(=.*)?$/.test(a));
+    // (Round 37, Neon: `ctest -- -S x.cmake`: every word is read.)
+    const word = args.find((a) => /^(-S.*|--script|--script-new-process|--build-and-test|--test-command)(=.*)?$/.test(a));
     if (word) return `ctest ${word} runs a script or a command the call names`;
   }
   if (name === "just") {

@@ -1279,7 +1279,9 @@ function gitPaths(found: Found, searchDirs: string[], rwDirs: string[], gitWrita
     if (!insideRw(real) && !insideRw(realpath(path.dirname(real)))) return; // not writable: nothing to plant
     if (!lexists(real)) {
       if (!create) return void missing(`${what} ${p} does not exist inside a writable directory, so it cannot be protected`, real);
-      if (!own.some((d) => within(real, d))) return; // nothing is created in a shared temp directory
+      // (Project review 7, round 37, Neon: nothing is created in a shared directory, and what is
+      // missing there a command could make and fill: said, as above.)
+      if (!own.some((d) => within(real, d))) return void missing(`${what} ${p} does not exist, in a shared directory where a command could make it`, real);
       if (!ensureDir(real, rwDirs)) return void problems.push(`${what} ${p} does not exist and could not be created safely`, real);
     }
     ro.push(real);
