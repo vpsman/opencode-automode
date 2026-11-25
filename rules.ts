@@ -5358,9 +5358,21 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       return values.length ? values : [""];
     }
     if (isLong(head) && a.includes("=")) return [a.slice(a.indexOf("=") + 1)];
-    if (short !== undefined && a.startsWith(short) && a.length > 2 && /^(uv|uvx|virtualenv|nox)$/.test(name)) return [a.slice(2).replace(/^=/, "")];
+    // (Round 14, Opus: the letter anywhere in a cluster of the tool's flags, `nox -rP /tmp/x`,
+    // `uv venv -qp/tmp/x`: the rest of the word, or the next word(s).)
+    if (short !== undefined && /^(uv|uvx|virtualenv|nox)$/.test(name) && /^-[A-Za-z]/.test(a) && a.slice(1).includes(short[1])) {
+      const rest = a.slice(a.indexOf(short[1]) + 1).replace(/^=/, "");
+      if (rest) return [rest];
+      const values: string[] = [];
+      for (let j = k + 1; j < args.length && (values.length === 0 || (many && !args[j].startsWith("-"))); j++) values.push(args[j]);
+      return values.length ? values : [""];
+    }
     return [];
   });
+  // (Round 14, Sol: a value bash builds when the command runs, `for p in /tmp/x; do nox -P
+  // "$p"; done`, is a place the check cannot tell: the decider's.)
+  const built = named.find((v) => /[$`]/.test(v));
+  if (built !== undefined) return classify(`${name} names its python or package with ${built}, a word built when the command runs`);
   for (const v of named.filter((v) => v.includes("/"))) {
     const p = resolveWord(v, scope);
     if (p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined) return classify(`${name} runs the python or installs the package at ${v}, in a temp directory, which another program may have put there`);

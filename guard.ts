@@ -3096,8 +3096,8 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
         const seen = arithFirst ? (words ? `${MARK_QUOTED}\${_}${words[k].slice(1)}` : `\${_}${word.slice(1)}`) : (words?.[k] ?? word);
         // (Project review 7, round 13, Opus: nm, strings and pytest read more arguments from an
         // `@NAME` word, and a bash glob can make one, `nm *.o` beside `@x.o`: a glob that matches
-        // such a name asks, one the check cannot list goes to the decider. nm's and strings' `--`
-        // ends that reading; pytest reads every word.)
+        // such a name asks, one the check cannot list goes to the decider. Before option parsing:
+        // only a `--` this check reads as an end spares nm and strings; pytest reads every word.)
         if ((rname === "nm" || rname === "strings" || rname === "pytest") && name !== "case" && (globs ? GLOB_MARKED.test(globs[k]) : GLOB.test(withoutExpansions(word))) && !(rname !== "pytest" && behindDashDash(cmd.argv, globs, p, k))) {
           const matches = cwd === undefined || /[$`]/.test(word) ? undefined : expandWord(word, cwd);
           const at = matches?.find((f) => path.basename(f).startsWith("@"));
@@ -3168,6 +3168,10 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
           if (text === word) {
             const option = looped.find((v) => v.text.startsWith("-"));
             if (option) add("ask", `${word} can be ${option.text}, which ${name} would read as an option`);
+            // (Round 14, Sol: and an `@` name, which nm, strings and pytest read as a file of
+            // more arguments, `for f in @opts a; do strings "$f"; done`.)
+            const at = (rname === "nm" || rname === "strings" || rname === "pytest") ? looped.find((v) => v.text.startsWith("@")) : undefined;
+            if (at) add("ask", `${word} can be ${at.text}, which ${name} reads as a file of more arguments`);
           }
           const secret = NAMES_ONLY.has(name) ? undefined : looped.find((v) => readVerdict("read", v.file, scope));
           if (secret) add("ask", `${name} reads a credential file: ${word} can be ${secret.file}`);

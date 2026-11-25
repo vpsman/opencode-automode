@@ -126,6 +126,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   Notes left: `rustc @a.txt`, `rustfmt @a.txt` (the declined `gcc @file` class);
   `nox -f /tmp/x/noxfile.py`, `pytest /tmp/x/test_a.py`, `git -C /tmp/repo status` (README "/tmp
   is shared"); `systemPlace` relieves any root-only path for a dev tool, by design.
+- Round 14 (Opus 9, Sol 8): the temp-python ask read the interpreter letter only on its own or
+  first in its word (`nox -rP /tmp/x`, `uv venv -qp/tmp/x`), and a run-time value hid the path
+  (`for p in /tmp/x; do nox -P "$p"; done`, now to the decider; over-ask: `uv run pytest -p
+  "$plugin"`); a loop value that is an `@` name for nm, strings or pytest now asks.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

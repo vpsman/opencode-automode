@@ -502,3 +502,8 @@ test("round 13 (Opus): a glob that matches an @ name for nm, strings and pytest 
     for (const f of ["@x.o", "x.o", "@n.txt", "n.txt", "@t.py", "t.py"]) fs.rmSync(path.join(repo, f), { force: true });
   }
 });
+
+test("round 14 (Opus, Sol): the interpreter letter in a cluster, a run-time interpreter value, a loop value that is an @ name", async () => {
+  await all("ask", ["nox -rP /tmp/x/python", "nox -RP/tmp/x/python", "uv venv -qp /tmp/x/python", "uv venv -qp/tmp/x/python", 'for p in /tmp/qa-python; do nox -P "$p"; done', 'for f in @opts a.o; do strings "$f"; done']);
+  await all("allow", ["uv venv -q", "nox -r -s tests", "uv run -p3.12 pytest", 'for f in a.o x.o; do strings "$f"; done']);
+});
