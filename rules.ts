@@ -578,33 +578,13 @@ function patternFromOption(name: string, args: string[]): boolean {
 }
 
 // The credential file a simple command would read, if any.
-// Whether a git pathspec glob can match a credential file's name in what git holds: any of a list
-// of such names, at the glob's own directory or below it.
-const SECRET_SAMPLES = [".env", ".env.local", "id_rsa", "id_ed25519", "server.pem", "server.key", "credentials.json", "secrets.yaml", "secret.txt", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".bash_history", ".ssh/id_rsa", ".aws/credentials", "service-account.json", "cert.p12", "vault.kdbx"];
+// Whether a git pathspec that is not a plain name can match a credential file in what git holds
+// (project review 7, round 1 and its cross-checks: a list of sample names missed `*.yml`,
+// `credentials.[t]oml`, git's `\` escapes and `[[:alpha:]]` classes; a list of extensions missed
+// `*.local`, since git's `*` matches `.env.local`, and `**/*.npmrc`). Every glob, escape, bracket
+// or magic pathspec (`:(icase)...`, `:!...`) of git's content commands asks.
 function pathspecMaySecret(spec: string): boolean {
-  let s = spec;
-  if (s.startsWith(":")) s = s.replace(/^:(\([^)]*\)|[!^/]*)/, "");
-  const first = s.search(/[*?[]/);
-  const dir = s.slice(0, s.lastIndexOf("/", first) + 1);
-  let re = "";
-  for (let k = 0; k < s.length; k++) {
-    const c = s[k];
-    if (c === "*") re += ".*";
-    else if (c === "?") re += ".";
-    else if (c === "[") {
-      const close = s.indexOf("]", k + 2);
-      if (close < 0) return true;
-      re += `[${s.slice(k + 1, close).replace(/^!/, "^").replace(/\\/g, "\\\\")}]`;
-      k = close;
-    } else re += c.replace(/[.+^${}()|\\\]]/g, "\\$&");
-  }
-  let test: RegExp;
-  try {
-    test = new RegExp(`^${re}$`, "is");
-  } catch {
-    return true;
-  }
-  return SECRET_SAMPLES.some((n) => test.test(dir + n) || test.test(`${dir}x/${n}`));
+  return spec.startsWith(":") || /[\\[?*]/.test(spec);
 }
 
 function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope): string | undefined {
@@ -677,11 +657,18 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
     if (["log", "shortlog", "rev-list", "whatchanged"].includes(sub ?? "") && !args.some(shows)) return undefined;
     // (An unquoted glob that matches names where the command runs is bash's, and its names are
     // read as files below; one that matches none reaches git as it is.)
-    const bashGlobs = (a: string) => cmd.argv.some((w, k) => w === a && cmd.glob?.[k]) && !!globNames(a, scope)?.length;
+    // (Cross-check 2, Opus: globNames hands back the word itself where nothing matches.)
+    const bashGlobs = (a: string) => {
+      if (!cmd.argv.some((w, k) => w === a && cmd.glob?.[k])) return false;
+      const names = globNames(a, scope);
+      return !!names && !(names.length === 1 && names[0] === a);
+    };
+    // (Cross-check 2, Sol: past a real `--` every word is a pathspec, one that begins with `-` too.)
+    const dashes = args.indexOf("--", g + 1);
     // (Project review 7, from review 5: a pathspec glob names what git holds or held, not what the
     // work tree holds: `git log -p -- ".en*"` matches a `.env` committed and later removed. Read
     // as git reads it, `*` across `/` and in any case, against the names of credential files.)
-    const globbed = ["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff"].includes(sub ?? "") ? args.slice(g + 1).find((a) => !a.startsWith("-") && (/[*?[]/.test(a) || a.startsWith(":")) && !bashGlobs(a) && pathspecMaySecret(a)) : undefined;
+    const globbed = ["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff"].includes(sub ?? "") ? args.slice(g + 1).find((a, k) => (!a.startsWith("-") || (dashes >= 0 && g + 1 + k > dashes)) && /[*?[\\]|^:/.test(a) && !bashGlobs(a) && pathspecMaySecret(a)) : undefined;
     if (globbed !== undefined) return globbed;
   }
   // An in-place edit shows nothing unless `--debug` prints every input line.
@@ -4506,15 +4493,15 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // run shell commands; `-s`/`--structure` can add the Command module.
   if (name === "fastfetch" && args.some((a) => /^--(command|config|load-config|structure)/i.test(a) || /^-[cs]/.test(a))) return worst(verdict, classify("fastfetch with a config, a structure or a command module, which runs shell commands"));
   // journalctl's options that delete, move or write journal files, or write keys (any prefix).
-  if (name === "journalctl" && args.some((a) => ["vacuum-size", "vacuum-files", "vacuum-time", "rotate", "flush", "sync", "relinquish-var", "smart-relinquish-var", "setup-keys", "update-catalog"].some((o) => longIs(a, o) && a.split("=")[0].length >= 4))) return worst(verdict, ask("journalctl that removes, rotates or writes journal files or keys"));
+  if (name === "journalctl" && args.some((a) => ["vacuum-size", "vacuum-files", "vacuum-time", "rotate", "flush", "sync", "relinquish-var", "smart-relinquish-var", "setup-keys", "update-catalog"].some((o) => longIs(a, o)))) return worst(verdict, ask("journalctl that removes, rotates or writes journal files or keys"));
   // hostname with a name or a file sets the host name; only the printing options pass.
   if (name === "hostname" && args.some((a) => !/^(-[aAdfiIsyvV]+|--(alias|all-fqdns|all-ip-addresses|domain|fqdn|long|ip-address|ip-addresses|short|yp|nis|verbose|version|help)|-h)$/.test(a))) return worst(verdict, ask("hostname that sets the host name"));
   // ss -K / --kill closes the sockets it lists.
-  if (name === "ss" && args.some((a) => /^-[^-]*K/.test(a) || (a.split("=")[0].length >= 4 && longIs(a, "kill")))) return worst(verdict, ask("ss -K closes sockets"));
+  if (name === "ss" && args.some((a) => /^-[^-]*K/.test(a) || longIs(a, "kill"))) return worst(verdict, ask("ss -K closes sockets"));
   // date -s / --set or a time operand sets the clock; dmesg -c / -C / -D / -E / -n changes the
   // kernel log.
   if (name === "date" && dateSets(args)) return worst(verdict, ask("date that sets the system clock"));
-  if (name === "dmesg" && args.some((a) => /^-[^-]*[cCDEn]/.test(a) || ["clear", "read-clear", "console-off", "console-on", "console-level"].some((o) => a.split("=")[0].length >= 5 && longIs(a, o)))) return worst(verdict, ask("dmesg that clears the kernel log or changes its console level"));
+  if (name === "dmesg" && args.some((a) => /^-[^-]*[cCDEn]/.test(a) || ["clear", "read-clear", "console-off", "console-on", "console-level"].some((o) => longIs(a, o)))) return worst(verdict, ask("dmesg that clears the kernel log or changes its console level"));
   // GNU binutils read more options from `@file` (`nm @opts` can hold `--plugin=./p.so`).
   if ((name === "nm" || name === "strings") && args.some((a) => a.startsWith("@"))) return worst(verdict, classify(`${name} reads more options from an @file, which may load a plugin`));
   // less runs a less command given with `+` (`+!cmd` runs a shell command where less pages).
@@ -4710,7 +4697,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     // (Project review 7, from review 6, Neon: `-Fy`, `-Ssy`, `-Siu` refresh the databases or
     // upgrade: a y or u letter with -S or -F, or a long spelling of either, asks.)
     const sync = /^-[A-Za-z]*[SF]/.test(args[0] ?? "");
-    const refresh = args.some((a) => (sync && /^-[A-Za-z]*[yu]/.test(a) && !a.startsWith("--")) || ["refresh", "sysupgrade", "downloadonly"].some((o) => a.split("=")[0].length >= 5 && longIs(a, o)));
+    const refresh = args.some((a) => (sync && /^-[A-Za-z]*[yu]/.test(a) && !a.startsWith("--")) || ["refresh", "sysupgrade", "downloadonly"].some((o) => longIs(a, o)));
     return worst(verdict, /^-(Q|Ss|Si|Sl|Sg|F|T|V|h)/.test(args[0] ?? "-h") && !refresh ? ALLOW : ask(`${name} changes system packages`));
   }
   if (name === "npm" && operands(args)[0] === "config" && ["set", "delete", "edit"].includes(operands(args)[1])) {
@@ -5154,6 +5141,9 @@ const plainSpelling = (w: string) => !/['"\\]/.test(w) && !/(^|[=:,])~(?!\/)/.te
 // prettier's and eslint's glob libraries do); [] for a word with no glob, undefined for one too
 // large to follow.
 function toolGlobSpellings(word: string): string[] | undefined {
+  // (Round 1, Opus: an extglob, `!(README).md`, `.?(claude)`, is not read.)
+  // (Cross-check 2, Opus: picomatch reads `(a|b)` as either.)
+  if (/[?*+@!]\(/.test(word) || word.includes("[:") || /\(.*\|/.test(word)) return undefined;
   if (!/[{*?[]/.test(word)) return [];
   if (!word.includes("{")) return [word];
   return expandBraces(word, "u".repeat(word.length))?.map(([w]) => w);
@@ -5161,7 +5151,94 @@ function toolGlobSpellings(word: string): string[] | undefined {
 // Whether a glob part (between `/`, `=`, `,`, `:` or blanks) that does not begin with `*` can
 // match a protected file or directory's name: `[A]GENTS.md`, `AGENT?.md`, `.cl*`. A part that
 // begins with `*` (`*.md`, `**`) matches every name of a kind, and no dot file.
-const PROTECTED_BASENAMES = ["AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD", "AGENTS.override.md", ".git", ".claude", ".opencode"];
+const PROTECTED_BASENAMES = ["AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD", "AGENTS.override.md", ".git", ".claude", ".opencode", ".agents", ".pi", "opencode.json", "opencode.jsonc", ".husky", ".lefthook", ".pre-commit-config.yaml", ".pre-commit-config.yml", ".overcommit.yml", ...["lefthook", ".lefthook", "lefthook-local", ".lefthook-local"].flatMap((n) => ["yml", "yaml", "toml", "json"].map((e) => `${n}.${e}`))];
+// A glob part as a regular expression, in the reading of the glob libraries dev tools use (dot
+// names match, `[!...]` negates, a `\` escapes); undefined where it holds an extglob.
+function toolGlobPart(part: string): RegExp | undefined {
+  // (Cross-check, Opus: picomatch reads POSIX classes, `[[:punct:]]husky`; not read here.)
+  if (/[?*+@!]\(/.test(part) || part.includes("[:")) return undefined;
+  let re = "";
+  for (let k = 0; k < part.length; k++) {
+    const c = part[k];
+    if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else if (c === "\\") re += (part[k + 1] ?? "").replace(/[.+^${}()|[\]\\*?]/g, "\\$&"), k++;
+    else if (c === "[") {
+      const close = part.indexOf("]", k + 2);
+      if (close < 0) {
+        re += "\\[";
+        continue;
+      }
+      const body = part.slice(k + 1, close).replace(/^!/, "^").replace(/\\/g, "\\\\");
+      re += `[${body}]`;
+      k = close;
+    } else re += c.replace(/[.+^${}()|\]]/g, "\\$&");
+  }
+  try {
+    return new RegExp(`^${re}$`);
+  } catch {
+    return undefined;
+  }
+}
+// (Project review 7, round 1, Sol: a dev tool's own glob matches dot names, `prettier --write
+// "[.]husky/pre-commit"`. It is expanded on disk as its glob library does, dot names and `**` at
+// any depth included, and each match is held to the protected checks: the first match that is
+// protected, null where the glob holds an extglob or the walk passes 20,000 entries, undefined
+// for none.)
+const isSymlinkAt = (p: string) => {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+function toolGlobHit(spellings: string[], scope: Scope): string | null | undefined {
+  let budget = 20000;
+  for (const w of spellings) {
+    if (!/[*?[\\]/.test(w)) continue;
+    if (scope.cwd === undefined && !w.startsWith("/")) return null;
+    const parts = w.split("/").filter((p, k) => p !== "" || k === 0);
+    let at = w.startsWith("/") ? "/" : scope.cwd!;
+    let i = w.startsWith("/") ? 1 : 0;
+    for (; i < parts.length && !/[*?[\\]/.test(parts[i]); i++) at = path.join(at, parts[i]);
+    const found: string[] = [];
+    const walk = (dir: string, k: number): boolean => {
+      if (k === parts.length) {
+        if (fs.existsSync(dir) || isSymlinkAt(dir)) found.push(dir);
+        return true;
+      }
+      const part = parts[k];
+      if (!/[*?[\\]/.test(part)) return walk(path.join(dir, part), k + 1);
+      let names: fs.Dirent[];
+      try {
+        names = fs.readdirSync(dir, { withFileTypes: true });
+      } catch (e) {
+        return (e as NodeJS.ErrnoException).code === "ENOENT" || (e as NodeJS.ErrnoException).code === "ENOTDIR";
+      }
+      budget -= names.length;
+      if (budget < 0) return false;
+      if (part === "**") {
+        if (!walk(dir, k + 1)) return false;
+        // (As prettier and eslint do: no node_modules or .git directory matches a glob part;
+        // one named in full is read as any other name.)
+        for (const n of names) if (n.isDirectory() && n.name !== "node_modules" && n.name !== ".git" && !walk(path.join(dir, n.name), k)) return false;
+        return true;
+      }
+      const re = toolGlobPart(part);
+      if (!re) return false;
+      for (const n of names) if (re.test(n.name) && n.name !== ".git" && n.name !== "node_modules" && !walk(path.join(dir, n.name), k + 1)) return false;
+      return true;
+    };
+    if (!walk(at, i)) return null;
+    // (Cross-check, Sol, Opus: a match is judged where it leads too, `hooks-*/pre-commit` with
+    // `hooks-link -> .husky`; one that leads out of the project goes to the decider.)
+    const protectedAt = (p: string) => protectedPlace(p, scope) || p.split("/").some((n) => PROTECTED_BASENAMES.includes(n));
+    const hit = found.find((p) => protectedAt(p) || protectedAt(realish(p)));
+    if (hit) return hit;
+    if (found.some((p) => !isLocal(realish(p), scope))) return null;
+  }
+  return undefined;
+}
 function globNamesProtected(spellings: string[]): boolean {
   for (const w of spellings) {
     for (const part of w.split(/[\/=,:;\s]+/)) {
@@ -5257,7 +5334,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Project review 7, from review 6, Opus r10: and each spelling of a glob the tool expands
     // itself, prettier's `"{AGENTS,README}.md"`, `"[A]GENTS.md"`, `".cl*/settings.json"`.)
     const spelled = toolGlobSpellings(a);
-    if (spelled === undefined) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob too large for the check to read`);
+    const globHit = spelled?.length ? toolGlobHit(spelled, scope) : undefined;
+    if (globHit) return ask(`${name} ${a.slice(0, 60)}: a glob the tool expands to ${globHit}, a protected file or directory it may read as config or write`);
+    if (spelled === undefined || globHit === null) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob the check does not read in full`);
     else if ([a, ...spelled].some((w) => /(^|[^\w.])\.(git|claude|opencode)([^\w.-]|$)/.test(w) || /(^|[^\w.-])(AGENTS|CLAUDE)\.(md|MD)|AGENTS\.override\.md/.test(w)) || globNamesProtected(spelled)) return ask(`${name} ${a.slice(0, 60)}: names a protected file or directory, which it may read as config or write`);
     // (Round 7, Sol: a structured value with an escape the tool decodes, `{"rootDir":"\u002e\u002e"}`,
     // is one the check does not read: it goes to the decider.)
@@ -5275,6 +5354,11 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     const read = (v: string, depth: number, full: boolean, self: boolean): void => {
       v = v.replace(/^[\[\]{}'"]+|[\[\]{}'"]+$/g, "");
       if (!v || depth > 6) return;
+      // (Project review 7, round 1 cross-checks, Sol, Opus: a compiler's `-i...` option with an
+      // absolute path attached, `-isystem-after/x`, `-cxx-isystem/x`, `-ivfsoverlay/x.yaml`: the
+      // path is held to every check. Not any letters, `-obuild/app` is `-o` and a relative name.)
+      const attached = /^-(i[A-Za-z-]+|cxx-isystem|fmodules-cache-path)(\/.*)$/s.exec(v);
+      if (attached) read(attached[2], depth + 1, full, true);
       if (self) (full ? words : tails).add(v);
       if (/[\s,:;]/.test(v)) for (const part of v.split(/[\s,:;]+/)) read(part, depth + 1, full, true);
       if (v.includes("=")) {
@@ -5287,7 +5371,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
         read(v.slice(2), depth + 1, full, true);
         for (let k = 3; k < Math.min(v.length, 24) && /^[A-Za-z]+$/.test(v.slice(1, k)); k++) {
           const rest = v.slice(k);
-          read(rest, depth + 1, full && (/^[.~]/.test(rest) || (k <= 3 && rest[0] === "/")), true);
+          // (Project review 7, round 1, Opus: and after a compiler's long attached option,
+          // `-isystem/x`, `-include/x.h`, `-isysroot/x`.)
+          read(rest, depth + 1, full && (/^[.~]/.test(rest) || (k <= 3 && rest[0] === "/") || (rest[0] === "/" && /^-(isystem|iquote|idirafter|include|imacros|isysroot|iprefix|iwithprefix|iwithprefixbefore|imultilib|isystem-after|iframework|F)$/.test(v.slice(0, k)))), true);
         }
       }
     };
@@ -5318,7 +5404,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Round 2, Opus: a plain name that is a link out of the project, `go test -C ext ./...`.)
     const w = walked(value, scope);
     if (w && protectedPlace(w, scope)) return ask(`${name} names ${value}, which leads to ${w}, a protected file or directory it may read as config or write`);
-    if (((pathy(value) && !isLocal(p, scope)) || !isLocal(realish(p), scope) || (!!w && !isLocal(w, scope))) && p !== "/dev/null" && !systemPlace(p)) verdict ??= classify(`${name} names ${value}, outside the project: a place it may load code or config from, or write`);
+    if (((pathy(value) && !isLocal(p, scope)) || !isLocal(realish(p), scope) || (!!w && !isLocal(w, scope))) && p !== "/dev/null" && !(systemPlace(p) && !/(^|\/)\.\.(\/|$)/.test(value))) verdict ??= classify(`${name} names ${value}, outside the project: a place it may load code or config from, or write`);
   }
   return verdict;
 }

@@ -916,9 +916,10 @@ message), which is why pushes and ssh use deterministic rules instead.
 - **Credentials are found by name.** A secret in a file the rules do not recognise is
   readable, and so is `.git/config` with a token in a remote URL, and a credential file that
   was committed to the repository: `git diff`, `git show` and `git log -p` read it from git's
-  object store, which is not searched. Their pathspecs are read for one: a glob that can match
-  a credential file's name, in git's reading (`git log -p -- '.en*'`), asks, and a path built
-  at run time behind their `--` (`git log -p -- "$f"`) goes to the model. `cat "$(printf .env)"` is
+  object store, which is not searched. Their pathspecs are read for one: a glob, an escape or a
+  magic pathspec (`git log -p -- '*.local'`, `':(icase).ENV'`), which git matches against
+  every file it ever held, asks, and a path built at run time behind their `--` (`git log -p --
+  "$f"`) goes to the model. `cat "$(printf .env)"` is
   not an ask by rule: it goes to the model, and the sandbox hides the file. Credential files in
   the temp directories are not searched for, nor are sockets elsewhere under `$HOME`.
   **Names are judged as the tree stands before the call.** A path is judged where the kernel's

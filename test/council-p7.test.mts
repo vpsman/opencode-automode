@@ -142,6 +142,27 @@ test("git's content commands: a path named at run time behind `--`, and a pathsp
     'git log -p -- "src/*"',
     'git diff -- "*"',
     'git show -- ":(icase).ENV"',
+    // (Round 1, Opus, Sol: every glob, escape, bracket or magic but a plain `*.<ext>` of a
+    // harmless extension.)
+    'git log -p -- "*.yml"',
+    'git log -p -- "config/*.toml"',
+    'git log -p -- ".h*"',
+    "git log -p -- '.e\\nv'",
+    "git log -p -- '.[[:alpha:]]nv'",
+    "git log -p HEAD '.[[:alpha:]]nv'",
+    'git show -- "credentials.[t]oml"',
+    'git log -p -- ".env.prod[0-9]"',
+    "git log -p -- ':!README.md'",
+    // (Cross-checks: git's `*` matches `.env.local` and bare dotfiles; every glob asks.)
+    'git log -p -- "*.local"',
+    'git log -p -- "**/*.npmrc"',
+    'git log -p -- "*.ts"',
+    'git diff -- "*.md"',
+    // (Cross-check 2: past `--` a word that begins with `-`; an unquoted glob that matches nothing
+    // here reaches git as it is.)
+    "git log -p -- '-*.local'",
+    "git show -- '-*/credentials.[t]oml'",
+    "git log -p -- *.yml *.local",
   ]);
   await all("allow", [
     'git log -1 -- "$f"',
@@ -152,8 +173,6 @@ test("git's content commands: a path named at run time behind `--`, and a pathsp
     'git add -- "$f"',
     'git status -- "$f"',
     'for f in a b; do git log -p -- "$f"; done',
-    'git log -p -- "*.ts"',
-    'git diff -- "*.md"',
     "git branch --list 'feat/*' 'fix/*'",
     "git diff -- src/a.ts",
     // (bash's own glob, which matches names here: those names are read as files.)
@@ -165,6 +184,24 @@ test("git's content commands: a path named at run time behind `--`, and a pathsp
 test("a dev tool's own glob that spells a protected name asks", async () => {
   await all("ask", ['prettier --write "{AGENTS,README}.md"', 'prettier --write "[A]GENTS.md"', 'prettier --write "AGENT?.md"', 'prettier --write ".cl*/settings.json"', 'eslint --fix "{.claude,src}/**/*.js"']);
   await all("allow", ['prettier --write "src/*.ts"', 'prettier --write "src/**/*.{ts,tsx}"', 'eslint "src/**/*.ts"', 'pytest "tests/test_x.py::test_a[flat]"', "eslint --ext .ts,.tsx src"]);
+});
+
+test("round 1 (Sol, Opus): a dev tool's own glob is expanded on disk with dot names; an extglob goes to the decider", async () => {
+  for (const f of [".husky/pre-commit", ".agents/skills/demo/SKILL.md", "docs/x.md"]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), "x\n");
+  }
+  try {
+    fs.symlinkSync(".husky", path.join(repo, "hooks-link"));
+    await all("ask", ['prettier --write "hooks-*/pre-commit"', 'prettier --write "[[:alpha:]]GENTS.md"', 'prettier --write "[[:punct:]]husky/pre-commit"', 'prettier --write "[.]husky/pre-commit"', 'prettier --write "[.]agents/skills/demo/SKILL.md"', 'prettier --write "*/pre-commit"', 'prettier --write "!(README).md"', "prettier --write '.?(claude)/settings.json'", "prettier --write '(AGENTS|README).md'", "prettier --write '((AGENTS)|README).md'"]);
+    await all("allow", ['prettier --write "docs/*.md"', 'prettier --write "src/*.ts"']);
+  } finally {
+    for (const d of [".husky", ".agents", "docs", "hooks-link"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
+  }
+});
+
+test("round 1 (Sol): any prefix of a system-changing long option asks", async () => {
+  await all("ask", ["ss --k", "dmesg --cl", "journalctl --vac=1s", "pacman -Ss foo --ref"]);
 });
 
 test("a python named by its path in a temp directory goes to the decider", async () => {
@@ -184,12 +221,14 @@ test("over-asks relieved: long flags before `--`, option letters, pytest express
     'journalctl --no-pager -- "$x"',
     "n=5; head -n$n a",
     'n=5; head -n "$n" a',
-    'pytest -k "$k"',
-    'pytest -m "$m" src',
-    'uv run pytest -k "$k"',
     'cmake -DCMAKE_BUILD_TYPE="$t" -B build',
     "gcc -I/usr/include/x a.c",
     "gcc -Wl,-rpath,/usr/lib a.c",
+    // (Cross-check 2, Sol: relative names attached to a letter stay allowed.)
+    "gcc -obuild/app a.c",
+    "gcc -Iinclude/project a.c",
+    "gcc -MFbuild/deps.d -c a.c",
+    "ninja -Cbuild/sub",
   ]);
   await all("ask", [
     'wc --lin -- "$f"',
@@ -197,6 +236,18 @@ test("over-asks relieved: long flags before `--`, option letters, pytest express
     'n="5 .env"; head -n$n a',
     "n=.env; head -n1 \"$n\"",
     "pytest -k $k",
+    // (Round 1, Opus, Sol: pytest reads `-p` from every word before argparse, and after `--`
+    // `-k` is an operand: a run-time value of `-k`/`-m` goes to the model again.)
+    'pytest -k "$k"',
+    'pytest -- -k "$f"',
+    // (Round 1, Opus: a system link followed by `..` leads elsewhere; gcc's long attached options.)
+    "gcc -I/usr/lib/ssl/certs/../../../home/x a.c",
+    "gcc -isystem/home/x -c a.c",
+    "gcc -include/home/x.h -c a.c",
+    "gcc -isysroot/home/x -c a.c",
+    "clang -isystem-after/home/x -c a.c",
+    "clang -cxx-isystem/home/x -c a.c",
+    "clang -ivfsoverlay/home/x.yaml -c a.c",
     'cmake -DCMAKE_C_FLAGS="$t" -B build',
     'cmake -DCMAKE_C_COMPILER="$t" -B build',
     "gcc -I/home/x a.c",

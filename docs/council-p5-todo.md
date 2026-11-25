@@ -42,7 +42,18 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   of it (`n=5; head -n$n a`); pytest's `-k` and `-m` values are expressions; `cmake
   -DCMAKE_BUILD_TYPE="$t"` (and BUILD_SHARED_LIBS, BUILD_TESTING and three switches); a system
   directory nobody but root can write is no outside place for a dev tool (`gcc
-  -I/usr/include/x`, `-Wl,-rpath,/usr/lib`, `-DCMAKE_INSTALL_PREFIX=/usr/local`).
+  -I/usr/include/x`, `-Wl,-rpath,/usr/lib`, `-DCMAKE_INSTALL_PREFIX=/usr/local`). (pytest's
+  relief was withdrawn in round 1, below.)
+- Round 1 (Opus 6, Sol 7) and three cross-checks: the pytest `-k`/`-m` relief is withdrawn
+  (pytest reads `-p` from every word before argparse, and after `--` `-k` is an operand); every
+  glob, escape, bracket or magic pathspec of git's content commands asks (a list of names or
+  extensions cannot cover `.env.<x>` and bare dotfiles, which git's `*` matches); a dev tool's
+  own glob is expanded on disk as fast-glob does (dot names, links followed) and held to the
+  protected checks, a POSIX class, extglob or `(a|b)` group to the model; a system directory
+  counts only without `..`; gcc's `-i...` options with an absolute path attached are placed.
+  Over-asks this leaves: `git log -p -- "*.ts"`, `git diff -- ':!package-lock.json'` (its reason
+  says "credential file"), `cd src && git log -p -- *.yml` where the glob matches there, `pytest
+  -k "$k"`.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

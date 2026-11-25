@@ -6066,10 +6066,15 @@ describe("r4 N3d-2: `--` exempts a glob only behind words known to take no value
   // The variant check's four hits (Sonnet F1), the reading's (Opus F5), and grep's and sort's.
   // (Council project review 2, round 62: a spelling the rules do not read (`unreadSpelling`) asks.)
   expectN3d("N3d-2", "plain", "ask", ["make && sort -y -- *"]);
-  expectN3d("N3d-2", "plain", "classify", [
+  // (Project review 7: a glob bash matches to nothing here reaches git's content commands as a
+  // pathspec, and asks.)
+  expectN3d("N3d-2", "plain", ["classify", "ask"], [
     "make && git blame -I -- --cont* f",
     "make && git blame {-n,-I} -- --cont* f",
     "make && git blame -I -- --ignore* f",
+  ]);
+  expectN3d("N3d-2", "plain", "ask", ["make && git log -p -- *.c"]);
+  expectN3d("N3d-2", "plain", "classify", [
     "make && git shortlog -I -- *",
     "make && git ls-files -x -- *",
     "make && grep -X -- *",
@@ -6094,7 +6099,6 @@ describe("r4 N3d-2: `--` exempts a glob only behind words known to take no value
     "make && git add -- *",
     "npm test && ls -- *.log",
     "make && ls -la -- *",
-    "make && git log -p -- *.c",
     "make && git grep -n x -- *",
     "make && git blame -w -- *",
     "make && head -5 -- *",

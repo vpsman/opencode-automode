@@ -3124,10 +3124,7 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
         // `-l`, `-O`.)
         // (Cross-check 2, Sol, Opus: for the read-only programs past the old list too, `dmesg
         // -F"$f"`, column's separators aside; and with an `=` after the expansion, `-c"../$f=x"`.)
-        // (Project review 7, from review 6: pytest's `-k` and `-m` take an expression, no file:
-        // `pytest -k "$k"`, `-m"$m"`.)
-        const expression = rname === "pytest" && (/^-[km]$/.test(cmd.argv[k - 1] ?? "") || /^-[km][^-]/.test(word)) && !(words?.[k] ?? word).includes(MARK_UNQUOTED);
-        if (word.startsWith("-") && !word.startsWith("--") && reads(rname) && !READERS.has(rname) && rname !== "column" && /^-[^DjlO$`]/.test(word) && !expression) {
+        if (word.startsWith("-") && !word.startsWith("--") && reads(rname) && !READERS.has(rname) && rname !== "column" && /^-[^DjlO$`]/.test(word)) {
           const mark = words?.[k];
           const value = mark === undefined ? word.slice(2) : mark.slice(2);
           if (mark === undefined ? /[$`]/.test(value) : MARKS.test(value)) add("classify", `${name} ${word}: an option whose value bash builds at run time, which may name a file ${name} loads`);
@@ -3137,7 +3134,6 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
         const text = strip(word);
         const mark = words ? strip(words[k]) : undefined;
         const dynamic = mark === undefined ? /[$`]/.test(text) : MARKS.test(mark);
-        if (dynamic && expression) continue;
         if (dynamic) {
           // (A compiler's macro definition, `gcc -DVERSION="$v"`, names no file (round 6, Sol: meson's
           // and cmake's `-D` hold flags and paths); a dev tool's other option
