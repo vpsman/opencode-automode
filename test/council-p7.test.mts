@@ -765,3 +765,8 @@ test("round 47 (Opus): git's hook reading (gitHooksRun) and its other option rea
     fs.writeFileSync(path.join(repo, "a.txt"), "x\n");
   }
 });
+
+test("round 48 (Sol, Opus): git's content reading takes a `--` an option takes as its value; a subcommand named like an Object member does not crash", async () => {
+  await all("ask", ['git log --grep -- -p -- "./$f"', 'for f in "*.local"; do git log --grep -- -p -- "./$f"; done', 'git reflog --grep -- -p -- "./$f"', 'git whatchanged --grep -- -p -- "./$f"', "git valueOf -m -- y", "git __proto__ -m -- y", "git constructor -x -- y"]);
+  await all("allow", ['git log --oneline -- "$f"', "git log -p -- a.txt"]);
+});

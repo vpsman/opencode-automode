@@ -259,6 +259,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   push -m -- -k` runs post-checkout after a write). Every git reader that cut at the first `--`
   now asks `gitOptionsEnd` (rules.ts): add's plain staging list, checkout's branch relief, the
   `--output` targets, checkout's ref writes, the hooks.
+- Round 48 (Opus 10, Sol 8): gitShowsContent cut at that `--` (`git log --grep -- -p -- "$f"`):
+  gitOptionsEnd. Opus's note: the tables were read without `Object.hasOwn` (`git valueOf -m --
+  y` threw, then asked): own keys only.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

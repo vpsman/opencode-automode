@@ -683,10 +683,12 @@ export function gitOptionsEnd(rest: string[], sub?: string): number {
   const end = rest.indexOf("--");
   if (end <= 0) return end;
   const before = rest[end - 1];
-  if (!/^-[^=]*$/.test(before)) return end;
-  const letters = sub !== undefined ? GIT_DASH_DASH[sub] : undefined;
+  // (A count, `-1`, `-20`, takes no value.)
+  if (!/^-[^=]*$/.test(before) || /^-\d+$/.test(before)) return end;
+  // (Round 48, Opus: own keys only, `git valueOf -m -- y` found Object's valueOf.)
+  const letters = sub !== undefined && Object.hasOwn(GIT_DASH_DASH, sub) ? GIT_DASH_DASH[sub] : undefined;
   if (letters && /^-[A-Za-z0-9]+$/.test(before) && [...before.slice(1)].every((c) => letters.includes(c))) return end;
-  if (sub !== undefined && (GIT_DASH_DASH_LONG[sub] ?? []).includes(before)) return end;
+  if (sub !== undefined && Object.hasOwn(GIT_DASH_DASH_LONG, sub) && GIT_DASH_DASH_LONG[sub].includes(before)) return end;
   return -1;
 }
 export const GIT_LOG_NO_CONTENT = /^(-\d+|-n\d*|-s|-[1-9]\d*|--(oneline|stat(=\S*)?|shortstat|numstat|name-only|name-status|dirstat(=\S*)?|summary|graph|decorate(=\S*)?|no-decorate|all|branches(=\S*)?|tags(=\S*)?|remotes(=\S*)?|reverse|follow|no-merges|merges|first-parent|abbrev-commit|no-abbrev-commit|abbrev(=\d+)?|topo-order|date-order|author-date-order|relative-date|date(=\S+)?|format(=.*)?|pretty(=.*)?|author(=.*)?|committer(=.*)?|since(=.*)?|until(=.*)?|after(=.*)?|before(=.*)?|grep(=.*)?|max-count(=\d+)?|skip(=\d+)?|count|no-patch|source|left-right|boundary|cherry-pick|cherry-mark|left-only|right-only|no-walk(=\S*)?|walk-reflogs|ignore-missing|numbered|email|show-signature|use-mailmap|no-color|color(=\S*)?|no-pager|full-history|simplify-merges|ancestry-path|parents|children|timestamp|objects|objects-edge|quiet|no-renames|invert-grep|regexp-ignore-case|basic-regexp|extended-regexp|fixed-strings|perl-regexp|all-match))$/;

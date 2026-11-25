@@ -2145,7 +2145,10 @@ function gitShowsContent(args: string[]): number | undefined {
   // (Round 17, Opus: modes that print a diff of the files named, status/commit `-v`, and the
   // interactive `-p` of add, reset, restore, commit, checkout, read as content commands.)
   if (!GIT_CONTENT.has(args[i] ?? "") && !gitDiffMode(args[i] ?? "", args.slice(i + 1))) return undefined;
-  const own = args.slice(i + 1, args.indexOf("--", i + 1) < 0 ? undefined : args.indexOf("--", i + 1));
+  // (Round 48, Sol: a `--` an option takes as its value ends nothing, `git log --grep -- -p --
+  // "$f"`: gitOptionsEnd. The pathspecs are read from the first `--` on, more words, not fewer.)
+  const optsEnd = gitOptionsEnd(args.slice(i + 1), args[i]);
+  const own = optsEnd < 0 ? args.slice(i + 1) : args.slice(i + 1, i + 1 + optsEnd);
   // (diff, show and stash show none with only a summary asked for and no patch.)
   // (Round 2, Sol: only where every option is one of these; `--check` beside `--stat` prints
   // lines.)
@@ -2155,7 +2158,7 @@ function gitShowsContent(args: string[]): number | undefined {
   // reads it: any option that may ask for one counts.)
   // (Round 15, Sol: shortlog and rev-list read content with the pickaxe, as log does.)
   // (Round 16, Opus: and reflog, which takes log's options.)
-  if (["log", "whatchanged", "shortlog", "rev-list", "reflog"].includes(args[i]) && !own.some((a) => a.startsWith("-") && !GIT_LOG_NO_CONTENT.test(a))) return undefined;
+  if (["log", "whatchanged", "shortlog", "rev-list", "reflog"].includes(args[i]) && !own.some((a) => a.startsWith("-") && a !== "--" && !GIT_LOG_NO_CONTENT.test(a))) return undefined;
   const dashes = args.indexOf("--", i + 1);
   return dashes < 0 ? undefined : dashes + 1;
 }
@@ -2741,7 +2744,7 @@ const DASH_DASH_LONG: Record<string, string[]> = {
 DASH_DASH_LONG.egrep = DASH_DASH_LONG.fgrep = DASH_DASH_LONG.grep;
 // A long flag of `name` (git's subcommand `sub`) that takes no value: a `--` after it ends the
 // options.
-const longFlagEnds = (name: string, sub: string | undefined, before: string) => (name === "git" ? (GIT_DASH_DASH_LONG[sub ?? ""] ?? []) : (DASH_DASH_LONG[name] ?? [])).includes(before);
+const longFlagEnds = (name: string, sub: string | undefined, before: string) => (name === "git" ? (Object.hasOwn(GIT_DASH_DASH_LONG, sub ?? "") ? GIT_DASH_DASH_LONG[sub ?? ""] : []) : Object.hasOwn(DASH_DASH_LONG, name) ? DASH_DASH_LONG[name] : []).includes(before);
 // Whether word k of a command stands behind a `--` that ends the options of the program at p:
 // the first plain `--` after the program (for git, after its subcommand), where the word before
 // it is the program (or git's subcommand), an operand, a long option with `=`, or a cluster made
@@ -8590,7 +8593,7 @@ function listOptions(name: string, args: string[]): string[] {
     // with `=`, a count or a cluster of the program's known flag letters ends the reading.)
     if (a === "--" && name !== "find") {
       const before = words[i - 1] ?? "";
-      const flags = call ? GIT_DASH_DASH[call.sub ?? ""] : DASH_DASH[name];
+      const flags = call ? (Object.hasOwn(GIT_DASH_DASH, call.sub ?? "") ? GIT_DASH_DASH[call.sub ?? ""] : undefined) : DASH_DASH[name];
       const ends = !before.startsWith("-") || before === "--" || /^-\d+$/.test(before) || (before.startsWith("--") && before.includes("=")) || longFlagEnds(name, call ? call.sub : undefined, before) || (flags !== undefined && /^-[^-]/.test(before) && [...before.slice(1)].every((l) => flags.includes(l)));
       if (ends) break;
       continue;
