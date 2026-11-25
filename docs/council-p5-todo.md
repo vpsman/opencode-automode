@@ -205,6 +205,13 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 33 (Opus 8, Sol 8): a `$` in a less pattern given as the next word (`less -p
   'error$--lesskey-src=k'`; less 668 reads that word whole, older ones may not) goes to the
   decider; `bat cache` (writes or removes bat's cache files in a `--target` directory) asks.
+- Round 34: Opus 10, Sol 10. Round 35 (Neon 8): under the user's `commit.verbose`, `git commit
+  --dry-run`/`--long`/through the editor ran a session-written textconv after a write (every commit
+  is now held to the diff programs); the push-side core.hooksPath dropped a replaceable link in a
+  shared directory (said like the others); cmake reads `-D`/`-C`/`--toolchain` past a `--`
+  outside `--build` (read). Neon's notes: a less reset of a value option and `!|#` in any less
+  pattern spelling go to the decider; `DASH_DASH.ls` never held I or T. Opus's round 34 note, a
+  bare repository committed in the project runs its own config, is a README Known gap.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

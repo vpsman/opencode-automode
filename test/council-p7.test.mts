@@ -621,3 +621,23 @@ test("round 33 (Sol, Opus): a `$` in a less pattern given as the next word goes 
   await all("ask", ["less -p 'error$--lesskey-src=keys' a", "less --pattern 'error$--lesskey-src=keys' a", "less -ip 'error$--lesskey-src=keys' a", "bat cache --build --target /tmp/x", "bat cache --clear --target ~/x", "bat cache --build --target .", "bat cache --build"]);
   await all("allow", ["less -p error a", "less --pattern error a", "bat -n a", "bat --style=plain a"]);
 });
+
+test("round 35 (Neon): cmake reads its options past a `--` outside --build; a less reset of a value option, and !|# in a pattern; a push's hooks path through a link in a shared directory is a plan problem", async () => {
+  await all("ask", ["cmake -S . -B build -- -DCMAKE_C_COMPILER=sh", "cmake -B build -- -DCMAKE_PROJECT_INCLUDE=evil.cmake", "cmake . -- --toolchain=evil.cmake", "cmake . -- -C evil.cmake", "less -+p -T.env a.txt", "less -+p '!id' a.txt", "less -~p '!id' a.txt", "less -+x 4 a"]);
+  await all("allow", ["cmake -S . -B build", "cmake --build build -- -j4", "less -p error a.txt", "less -+F a"]);
+  const shared = fs.mkdtempSync(path.join(os.homedir(), "shared-"));
+  try {
+    fs.mkdirSync(path.join(shared, "realhooks"));
+    fs.symlinkSync(path.join(shared, "realhooks"), path.join(shared, "hlink"));
+    const rel = path.relative(path.join(fs.realpathSync(repo), ".git"), path.join(fs.realpathSync(shared), "hlink"));
+    execFileSync("git", ["-C", repo, "config", "core.hooksPath", rel]);
+    try {
+      const p = plan({ projectRoots: [repo], allowedPaths: [], cacheDirs: [shared], gitWritable: false, exposeSsh: false, keepSockets: [], showPaths: [], hidePaths: [], project: repo });
+      assert.match(p.problem ?? "", /symbolic link/);
+    } finally {
+      execFileSync("git", ["-C", repo, "config", "--unset", "core.hooksPath"]);
+    }
+  } finally {
+    fs.rmSync(shared, { recursive: true, force: true });
+  }
+});

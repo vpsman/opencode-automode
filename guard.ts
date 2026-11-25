@@ -4594,6 +4594,7 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
   // --shell ./evil`: the tool's own options go on past it, so every word is read.)
   const cut = args.indexOf("--");
   const own = cut < 0 || (cut > 0 && /^-[^=]*$/.test(args[cut - 1])) ? args : args.slice(0, cut);
+  const ownWords = own;
   const operands = own.filter((a) => !a.startsWith("-"));
   // (Council project review 2, round 35, Mythos: an `@file` of options, or clang's `--config`,
   // read from standard input, a descriptor, a device or a process substitution holds options the
@@ -4649,6 +4650,9 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     if (args.some((a) => /^(-[a-zA-Z]*o|--set-config)/.test(a))) return "ccache -o sets ccache's config, which can name a program to run (compiler, prefix_command)";
   }
   if (name === "cmake") {
+    // (Project review 7, round 35, Neon: outside `cmake --build` (its first word) and script
+    // mode, cmake ignores a `--` and reads the options after it, `cmake -B b -- -DCMAKE_C_COMPILER=sh`.)
+    const own = args[0] === "--build" ? ownWords : args;
     const word = own.find((a) => /^-[EPC]/.test(a) || /^--toolchain(=|$)/.test(a));
     if (word) return `cmake ${word.slice(0, 2)} runs a command or a script the call names`;
     // (Round 2, Opus: a compiler, launcher or toolchain file named on the command line is run.)
@@ -8472,7 +8476,10 @@ function safeAfterWrite(name: string, args: string[], cmd: Simple, ctx: ArgvCont
   // show one, held to those as well.)
   // (Cross-check, Opus: git takes a long option by a prefix, `--v`, `--pat`, `--inter`.)
   const showsDiff = (rest: string[]) => rest.some((w) => /^-[a-zA-Z]*[vpi]/.test(w) || (w.startsWith("--") && w.split("=")[0].length >= 3 && ["--verbose", "--patch", "--interactive"].some((n) => n.startsWith(w.split("=")[0]))));
-  if (FILTER_GIT.has(sub)) return config(showsDiff(call.rest));
+  // (Project review 7, round 35, Neon: under the user's `commit.verbose`, `git commit --dry-run`,
+  // `--long` and a commit through the editor show the diff too: a commit is held to the diff
+  // programs in every form.)
+  if (FILTER_GIT.has(sub)) return config(sub === "commit" || showsDiff(call.rest));
   if (DIFF_GIT.has(sub)) return config(true);
   // `git stash` in every form saves and restores files of the work tree (a smudge filter may
   // run); `list` and `show` print a log or a diff.

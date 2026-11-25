@@ -6638,7 +6638,8 @@ describe("r4 B7", () => {
       try {
         const s = new SessionState(f.dir);
         assert.deepEqual(await b7Session(f, ["echo x > scripts/note.txt", () => f.file("scripts/note.txt", "x\n")], s), ["allow"]);
-        for (const c of ["git cat-file --textconv HEAD:f", "git cat-file --batch --textconv", "git diff", "git log -p -1"]) {
+        // (Project review 7, round 35, Neon: under commit.verbose every commit shows the diff.)
+        for (const c of ["git cat-file --textconv HEAD:f", "git cat-file --batch --textconv", "git diff", "git log -p -1", "git commit --dry-run", "git commit --long", "git commit", "git commit --amend"]) {
           const r = await b7Kind(f.dir, c, s);
           assert.equal(r.kind, "classify", r.reason);
         }

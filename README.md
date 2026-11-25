@@ -914,7 +914,9 @@ message), which is why pushes and ssh use deterministic rules instead.
   `formatter` set in an opencode config, a formatter the project names (`./vendor/bin/pint`
   for a `composer.json` that requires it, prettier and its config, `mix format` and
   `.formatter.exs`), and with `lsp` set, the servers you name. Leave both unset where calls
-  are auto-allowed.
+  are auto-allowed. A bare repository committed inside the project (a directory holding
+  `HEAD`, `objects/`, `refs/` and a `config`) is a git directory of its own: git run in it, or
+  with `-C` to it, runs what that config names (`core.fsmonitor` and the rest), in the sandbox.
 - **Credentials are found by name.** A secret in a file the rules do not recognise is
   readable, and so is `.git/config` with a token in a remote URL, and a credential file that
   was committed to the repository: `git diff`, `git show` and `git log -p` read it from git's

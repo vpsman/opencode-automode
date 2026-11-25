@@ -1416,7 +1416,9 @@ function gitPaths(found: Found, searchDirs: string[], rwDirs: string[], gitWrita
     for (const text of new Set(failed)) say(text, gitDir);
     if (pushHooks !== undefined && pushHooks !== gitDir) {
       if (lexists(pushHooks)) {
-        held(protect(pushDir!, "core.hooksPath for a push into the repository"));
+        // (Project review 7, round 35, Neon: a link on the way is said wherever it lies, as for
+        // core.hooksPath above.)
+        held(protect(pushDir!, "core.hooksPath for a push into the repository", false, say));
         runFrom.add(pushHooks);
       }
       else if (insideRw(firstMissing(pushHooks)) && !within(firstMissing(pushHooks), gitDir)) watch.push(firstMissing(pushHooks));

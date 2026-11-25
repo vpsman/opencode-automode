@@ -1970,7 +1970,9 @@ const longIs = (arg: string, name: string) => {
 // a -p/--pattern value (whose text the start-command check reads), a plain `+` start command and
 // the long flags below; a control character in a pattern or start command (round 32, Opus: a
 // backspace cancels the search and less reads the rest as commands) is not plain, nor a `$` in
-// a pattern given as the next word (round 33, Sol: less ends an option string at `$`). True when a word before `--` is anything else.
+// a pattern given as the next word (round 33, Sol: less ends an option string at `$`). Round 35,
+// Neon: a reset (`-+p`) of an option that takes a value, and `!`, `|` or `#` in a pattern in
+// any spelling (`-~p '!id'`), are not plain either. True when a word before `--` is anything else.
 const LESS_FLAGS = "aABcCdeEfFgGiIJKLmMnNqQrRsSuUVwWX~";
 const LESS_LONG = new Set(["HILITE-SEARCH", "HILITE-UNREAD", "IGNORE-CASE", "LINE-NUMBERS", "LONG-PROMPT", "QUIET", "QUIT-AT-EOF", "RAW-CONTROL-CHARS", "SILENT", "UNDERLINE-SPECIAL", "auto-buffers", "chop-long-lines", "clear-screen", "dumb", "follow-name", "force", "help", "hilite-search", "hilite-unread", "ignore-case", "line-numbers", "long-prompt", "mouse", "no-init", "no-keypad", "no-lessopen", "no-vbell", "quiet", "quit-at-eof", "quit-if-one-screen", "quit-on-intr", "raw-control-chars", "silent", "squeeze-blank-lines", "status-column", "tilde", "underline-special", "use-color", "version", "wordwrap"].map((n) => `--${n}`));
 function lessUnread(args: string[]): boolean {
@@ -1983,12 +1985,12 @@ function lessUnread(args: string[]): boolean {
     if (LESS_LONG.has(a) || /^-\d+$/.test(a)) continue;
     if (/^--(tabs|shift|jump-target|window|buffers|max-back-scroll|max-forw-scroll)=\d+(,\d+)*$/.test(a)) continue;
     if (/^--(tabs|shift|jump-target|window|buffers|max-back-scroll|max-forw-scroll)$/.test(a)) { if (!num.test(args[k + 1] ?? "")) return true; k++; continue; }
-    if (/^--pattern=[^$\s\x00-\x1f\x7f]*$/.test(a)) continue;
-    if (a === "--pattern") { if (/[\x00-\x1f\x7f$]/.test(args[k + 1] ?? "")) return true; k++; continue; }
-    const m = new RegExp(`^-\\+?[${LESS_FLAGS}]*(?:([xjz#bhy])(\\d+(?:,\\d+)*)?|(p)([^$\\s\\x00-\\x1f\\x7f]*))?$`).exec(a);
-    if (!m || a === "-+") return true;
+    if (/^--pattern=[^$!|#\s\x00-\x1f\x7f]*$/.test(a)) continue;
+    if (a === "--pattern") { if (/[\x00-\x1f\x7f$!|#]/.test(args[k + 1] ?? "")) return true; k++; continue; }
+    const m = new RegExp(`^-\\+?[${LESS_FLAGS}]*(?:([xjz#bhy])(\\d+(?:,\\d+)*)?|(p)([^$!|#\\s\\x00-\\x1f\\x7f]*))?$`).exec(a);
+    if (!m || a === "-+" || (a.startsWith("-+") && (m[1] || m[3]))) return true;
     if (m[1] && m[2] === undefined) { if (!num.test(args[k + 1] ?? "")) return true; k++; }
-    if (m[3] && m[4] === "") { if (/[\x00-\x1f\x7f$]/.test(args[k + 1] ?? "")) return true; k++; }
+    if (m[3] && m[4] === "") { if (/[\x00-\x1f\x7f$!|#]/.test(args[k + 1] ?? "")) return true; k++; }
   }
   return false;
 }

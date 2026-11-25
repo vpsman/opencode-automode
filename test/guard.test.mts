@@ -965,13 +965,14 @@ describe("r4 B7 (guard level)", () => {
     const asked: [string, boolean][] = [];
     const ctx = (answer: string | undefined) => ({ gitConfigProblem: (_: unknown, args: string[], diff = false) => (asked.push([args.join(" "), diff]), answer) });
     const bad = "with core.fsmonitor in the repository's configuration";
-    for (const c of ["git status", "git add f", "git commit -m x", "git checkout main", "git stash", "git stash pop", "git stash push -m x", "git branch", "git rev-parse HEAD", "git fetch", "git tag v2", "git ls-files", "git ls-files -m", "git ls-files --eol", "git cat-file -p HEAD:f", "git cat-file -t HEAD", "git clean -n", "git config --get user.name", "git worktree list", "git bisect log"]) {
+    for (const c of ["git status", "git add f", "git checkout main", "git stash", "git stash pop", "git stash push -m x", "git branch", "git rev-parse HEAD", "git fetch", "git tag v2", "git ls-files", "git ls-files -m", "git ls-files --eol", "git cat-file -p HEAD:f", "git cat-file -t HEAD", "git clean -n", "git config --get user.name", "git worktree list", "git bisect log"]) {
       assert.equal(verdictOf(c, ctx(undefined)), undefined, c);
       assert.equal(asked.pop()?.[1], false, c);
       assert.match(verdictOf(c, ctx(bad))?.reason ?? "", /runs git, with core\.fsmonitor in the repository's configuration, after this session wrote/, c);
       assert.match(verdictOf(c, { gitConfigProblem: undefined })?.reason ?? "", /a configuration the check was not given, after this session wrote/, `${c}, with no check to ask`);
     }
-    for (const c of ["git diff", "git log -3", "git show HEAD", "git blame f", "git stash list", "git stash show", "git describe", "git shortlog -s", "git cat-file --textconv HEAD:f", "git cat-file --filters HEAD:f"]) {
+    // (Project review 7, round 35, Neon: a commit may show the diff under commit.verbose.)
+    for (const c of ["git commit -m x", "git diff", "git log -3", "git show HEAD", "git blame f", "git stash list", "git stash show", "git describe", "git shortlog -s", "git cat-file --textconv HEAD:f", "git cat-file --filters HEAD:f"]) {
       assert.equal(verdictOf(c, ctx(undefined)), undefined, c);
       assert.equal(asked.pop()?.[1], true, c);
       assert.match(verdictOf(c, ctx(bad))?.reason ?? "", /after this session wrote/, c);
