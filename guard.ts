@@ -9284,7 +9284,10 @@ const KEYED: Record<string, Keyed> = {
   // word an expansion turns into an option goes to the decider, `x=lesskey-src; less --$x k`.)
   // (Round 28, Opus, Sol: `-p` is a pattern less types as keys, and `-T` names a tags file: both
   // checked, `less -p"$x"`.)
-  less: { values: ["-x", "--tabs", "-j", "--jump-target", "-z", "--window", "-b", "--buffers", "-h", "--max-back-scroll", "-y", "--max-forw-scroll", "-P", "--prompt", "-t", "--tag", "-#", "--shift"], checked: ["-o", "-O", "--log-file", "--LOG-FILE", "-k", "--lesskey-file", "--lesskey-src", "-p", "--pattern", "-T", "--tag-file"], letters: "oOkpT" },
+  // (Round 29, Opus, Sol: less reads on after an attached value, a number up to its first
+  // non-digit, a string up to `$`, so a run-time value can hold more options, `x='4
+  // --lesskey-src=k'; less -x"$x"`: every option that takes a value is checked.)
+  less: { checked: ["-o", "-O", "--log-file", "--LOG-FILE", "-k", "--lesskey-file", "--lesskey-src", "-p", "--pattern", "-T", "--tag-file", "-x", "--tabs", "-j", "--jump-target", "-z", "--window", "-b", "--buffers", "-h", "--max-back-scroll", "-y", "--max-forw-scroll", "-P", "--prompt", "-t", "--tag", "-#", "--shift"], letters: "oOkpTxjzbhyPt#" },
   bat: { values: ["-l", "--language", "-H", "--highlight-line", "-m", "--map-syntax", "-r", "--line-range", "--theme", "--style", "--tabs", "--wrap", "--terminal-width", "--color", "--decorations", "--italic-text", "--paging"], checked: ["--pager"] },
   fastfetch: {},
   dmesg: {},

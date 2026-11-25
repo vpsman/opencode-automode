@@ -591,3 +591,8 @@ test("round 28 (Opus, Sol): less's -p and -T with a run-time value", async () =>
   await all("ask", ['less -p"$x" a', 'more -p"$x" a', 'less -j"$x" -p"$y" a', 'less -T"$x" -tfoo']);
   await all("allow", ["less -p error a.txt", "less -N a", "less -x4 a"]);
 });
+
+test("round 29 (Opus, Sol): every less option that takes a value is checked: an attached run-time value can hold more options", async () => {
+  await all("ask", ['x="5+!date"; less -j"$x" a.txt', 'x=$(cat a.txt); less -x"$x" a.txt', 'less -P"$x" a.txt', 'less -j"${N:-5}" a.txt', 'more -P"$x" a']);
+  await all("allow", ["less -x4 a", "less -j5 a", "less -N a", "less -p error a", "less +G a"]);
+});

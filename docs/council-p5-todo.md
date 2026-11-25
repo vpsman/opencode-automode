@@ -186,6 +186,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   were plain values in its KEYED entry, so `less -p"$x"` skipped round 24's check: both are
   checked now. (less and bat have option tables since round 27, so the round 6 note below no
   longer lists them.)
+- Round 29 (Opus 8, Sol 9), also on main: less reads on after an attached value (a number up to
+  its first non-digit, a string up to `$`), so `x='4 --lesskey-src=k'; less -x"$x"` ran a
+  command even without a terminal: every less option that takes a value is now checked, a
+  run-time value goes to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
