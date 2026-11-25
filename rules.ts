@@ -1966,6 +1966,30 @@ const longIs = (arg: string, name: string) => {
   const head = arg.split("=")[0];
   return head.length > 2 && head.startsWith("--") && `--${name}`.startsWith(head);
 };
+// less/more options read from a list (round 31): flag letters, a number for the numeric options,
+// a -p/--pattern value (whose text the start-command check reads), a plain `+` start command and
+// the long flags below. True when a word before `--` is anything else.
+const LESS_FLAGS = "aABcCdeEfFgGiIJKLmMnNqQrRsSuUVwWX~";
+const LESS_LONG = new Set(["HILITE-SEARCH", "HILITE-UNREAD", "IGNORE-CASE", "LINE-NUMBERS", "LONG-PROMPT", "QUIET", "QUIT-AT-EOF", "RAW-CONTROL-CHARS", "SILENT", "UNDERLINE-SPECIAL", "auto-buffers", "chop-long-lines", "clear-screen", "dumb", "follow-name", "force", "help", "hilite-search", "hilite-unread", "ignore-case", "line-numbers", "long-prompt", "mouse", "no-init", "no-keypad", "no-lessopen", "no-vbell", "quiet", "quit-at-eof", "quit-if-one-screen", "quit-on-intr", "raw-control-chars", "silent", "squeeze-blank-lines", "status-column", "tilde", "underline-special", "use-color", "version", "wordwrap"].map((n) => `--${n}`));
+function lessUnread(args: string[]): boolean {
+  const num = /^\d+(,\d+)*$/;
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (a === "--") return false;
+    if (a === "-" || !/^[-+]/.test(a)) continue;
+    if (a.startsWith("+")) { if (!/^\+(\+)?([GFgq]|\d+[gGjp%]?|[/?][^!|#$\s]*)$/.test(a)) return true; continue; }
+    if (LESS_LONG.has(a) || /^-\d+$/.test(a)) continue;
+    if (/^--(tabs|shift|jump-target|window|buffers|max-back-scroll|max-forw-scroll)=\d+(,\d+)*$/.test(a)) continue;
+    if (/^--(tabs|shift|jump-target|window|buffers|max-back-scroll|max-forw-scroll)$/.test(a)) { if (!num.test(args[k + 1] ?? "")) return true; k++; continue; }
+    if (/^--pattern=[^$\s]*$/.test(a)) continue;
+    if (a === "--pattern") { k++; continue; }
+    const m = new RegExp(`^-\\+?[${LESS_FLAGS}]*(?:([xjz#bhy])(\\d+(?:,\\d+)*)?|(p)([^$\\s]*))?$`).exec(a);
+    if (!m || a === "-+") return true;
+    if (m[1] && m[2] === undefined) { if (!num.test(args[k + 1] ?? "")) return true; k++; }
+    if (m[3] && m[4] === "") k++;
+  }
+  return false;
+}
 // A short letter in a cluster such as `-fd`, read up to the first letter that takes a value.
 const shortIn = (arg: string, letter: string, valued = "") => {
   if (!/^-[A-Za-z0-9]/.test(arg) || arg.startsWith("--")) return false;
@@ -4577,6 +4601,17 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // `$` ends one option and starts the next, `less '-N --lesskey-src=k' a`, `less '+/x$-kk' a`:
   // an option or start-command word before `--` holding one goes to the decider.)
   if ((name === "less" || name === "more") && (() => { const end = args.indexOf("--"); return (end < 0 ? args : args.slice(0, end)).some((a) => /^[-+]/.test(a) && /[\s$]/.test(a.slice(1))); })()) return worst(verdict, classify(`${name} with an option word that holds more options`));
+  // (Round 31, Sol: `--+lesskey-src=k` resets the option and still reads its value; reviews 24 to
+  // 31 found a less spelling each round, so less/more read their options from a list: flag
+  // letters, a number for -x/-j/-z/-#/-b/-h/-y, a -p pattern, a plain `+` start command and
+  // these long flags. Any other option word goes to the decider.)
+  if ((name === "less" || name === "more") && lessUnread(args)) return worst(verdict, classify(`${name} with an option outside the plain list`));
+  // (Round 31, Opus: `file -C` compiles a magic file into `<name>.mgc` in the working directory;
+  // `tree -R` with -L writes 00Tree.html into each directory at that depth; `bat
+  // --generate-config-file` writes bat's config file. None is read as a write: they ask.)
+  if (name === "file" && (args.indexOf("--") < 0 ? args : args.slice(0, args.indexOf("--"))).some((a) => /^-[^-]*C/.test(a) || (a.startsWith("--co") && longIs(a, "compile")))) return worst(verdict, ask("file -C writes a compiled magic file"));
+  if (name === "tree" && (args.indexOf("--") < 0 ? args : args.slice(0, args.indexOf("--"))).some((a) => /^-[^-]*R/.test(a))) return worst(verdict, ask("tree -R writes 00Tree.html into the directories it lists"));
+  if (name === "bat" && args.some((a) => /^--gen/.test(a))) return worst(verdict, ask("bat --generate-config-file writes bat's config file"));
   // bat runs the pager the call names (with --paging=always, also where there is no terminal).
   if (name === "bat" && args.some((a) => /^--pager(=|$)/.test(a))) return worst(verdict, classify("bat --pager runs the program the call names"));
   // ldd may run the program it reads (its own loader); only system programs pass.

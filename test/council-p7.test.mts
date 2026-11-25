@@ -599,5 +599,15 @@ test("round 29 (Opus, Sol): every less option that takes a value is checked: an 
 
 test("round 30 (Opus, Sol): less reads an option word as it reads $LESS: a space, a tab or `$` starts another option", async () => {
   await all("ask", ["less '-N --lesskey-src=k' a", "less '+/x$-kk' a", "less '--use-color --lesskey-src=k' a", "more '-N --lesskey-src=k' a", "less -N' -kk' a", "less '-# 4 -kk' a"]);
-  await all("allow", ["less 'my file.txt'", "less -x '4 x' a", "less -- '-N x' a", "less -N a", "less +G a", "less -p error a"]);
+  await all("allow", ["less 'my file.txt'", "less -p 'a b' a", "less -- '-N x' a", "less -N a", "less +G a", "less -p error a"]);
+});
+
+test("round 31 (Sol): less/more read their options from a plain list; `--+name`, unknown long options and anything else go to the decider", async () => {
+  await all("ask", ["less --+lesskey-src=k a", "less --lesskey-context=x a", "less -+k a", "less --save-marks a", "less --tab=4 a", "more --+lesskey-src=k a"]);
+  await all("allow", ["less -N a", "less -FRX a", "less -+F a", "less -x4 a", "less -x 4 a", "less -j5 a", "less --line-numbers a", "less -ip error a", "less --pattern=error a", "less +G a", "less +/foo a", "more -10 a", "less -S -R -N a.log"]);
+});
+
+test("round 31 (Opus): file -C, tree -R and bat --generate-config-file write files the rules do not read: they ask", async () => {
+  await all("ask", ["file -C -m a", "file -Cm a", "file --compile -m a", "tree -R -L 1", "tree -aRL1", "bat --generate-config-file"]);
+  await all("allow", ["file -b a", "tree -L 2", "tree -a -I node_modules", "bat -n a"]);
 });

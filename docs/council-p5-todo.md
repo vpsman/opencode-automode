@@ -193,6 +193,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 30 (Opus 8, Sol 8): less reads each option word as it reads `$LESS`, so a space, a tab or a
   `$` in a static word starts another option (`less '-N --lesskey-src=k' a`, `less '+/x$-kk' a`).
   A less/more word before `--` that starts with `-` or `+` and holds one goes to the decider.
+- Round 31 (Opus 8, Sol 8): `less --+lesskey-src=k` (a reset that still reads its value), after
+  eight rounds of less spellings: less/more read their options from a plain list (flag letters, a
+  number for the numeric options, a -p pattern, a plain `+` start command, a list of long flags);
+  anything else goes to the decider. `file -C` (writes `<name>.mgc`), `tree -R` (writes
+  00Tree.html with -L) and `bat --generate-config-file` ask. Left: pam_krb5's
+  `/tmp/krb5cc_<uid>_XXXXXX` caches are not in the credential list (the sandbox lists them).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
