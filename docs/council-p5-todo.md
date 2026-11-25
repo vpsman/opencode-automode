@@ -235,6 +235,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `.pem` passes only when its text, read, holds no `PRIVATE KEY`, and never under a `private`
   directory; one that cannot be read asks. (Asking on every `.pem` would hide a project's
   certificate test fixtures in the sandbox.)
+- Round 42 (Opus 8, Sol 9): the PEM read blocked on a FIFO (every decision froze) and read only
+  the first 1 MiB: only a regular file of at most 1 MiB, opened without blocking and read whole,
+  proves it holds no key.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

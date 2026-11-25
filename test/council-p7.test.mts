@@ -701,3 +701,16 @@ test("round 41 (Opus, Sol): a certificate-named PEM file passes only when its te
     fs.rmSync(path.join(repo, "pki"), { recursive: true, force: true });
   }
 });
+
+test("round 42 (Opus, Sol): a certificate-named PEM proves nothing unless it is a regular file read whole: a FIFO asks without blocking, a bundle over 1 MiB asks", async () => {
+  const cert = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+  try {
+    execFileSync("mkfifo", [path.join(repo, "ca-chain.pem")]);
+    fs.writeFileSync(path.join(repo, "fullchain.pem"), cert.repeat(40000) + "-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n");
+    fs.writeFileSync(path.join(repo, "cert.pem"), cert);
+    await all("ask", ["cat ca-chain.pem", "cat fullchain.pem"]);
+    await all("allow", ["ls", "cat cert.pem"]);
+  } finally {
+    for (const f of ["ca-chain.pem", "fullchain.pem", "cert.pem"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+});

@@ -498,17 +498,22 @@ export const SECRET_PATHS = [
 // A credential's own name: no public-key or certificate spelling makes it a public file
 // (project review 7, rounds 38 and 39, Opus, Sol: `.env.ca`, `.env.pub`, `service-account-ca.json`).
 const CREDENTIAL_OWN = /^(\.env(\.|$)|credentials\.|secrets?\.)|service[-_]?(account|principal)/i;
-// Whether a PEM file holds no private key: its text is read (at most 1 MiB). A path that is not
-// absolute is resolved by another call of isSecretPath, so it is not read here; one that cannot be
-// read holds no proof.
+// Whether a PEM file holds no private key: its whole text is read. A path that is not absolute is
+// resolved by another call of isSecretPath, so it is not read here. Only a regular file of at most
+// 1 MiB, read whole, proves it: anything else (round 42, Opus: a FIFO, whose open would block every
+// decision; Sol: a bundle with its key past what was read) holds no proof. Opened without
+// blocking, and judged by what was opened.
 function pemHoldsNoKey(p: string): boolean {
   if (!path.isAbsolute(p)) return true;
   let fd: number | undefined;
   try {
-    fd = fs.openSync(p, "r");
-    const buf = Buffer.alloc(Math.min(fs.fstatSync(fd).size, 1 << 20));
-    const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    return !/PRIVATE KEY/.test(buf.subarray(0, n).toString("latin1"));
+    fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.size > 1 << 20) return false;
+    const buf = Buffer.alloc(st.size);
+    let n = 0;
+    for (let got = -1; n < buf.length && got !== 0; n += got) got = fs.readSync(fd, buf, n, buf.length - n, n);
+    return n === st.size && !/PRIVATE KEY/.test(buf.toString("latin1"));
   } catch {
     return false;
   } finally {
