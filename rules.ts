@@ -603,6 +603,11 @@ function gitDiffModeRules(sub: string, rest: string[]): boolean {
   return ["add", "reset", "restore", "commit", "checkout", "stash"].includes(sub) && rest.some((a) => short(a, "p") || long(a, "--patch"));
 }
 
+// The log family's options known to print no file content (project review 7, round 20): counts,
+// formats, filters on commits and refs, summaries by name or number. Any other option word of
+// log, whatchanged, rev-list, shortlog or reflog is read as one that may print what files hold.
+export const GIT_LOG_NO_CONTENT = /^(-\d+|-n\d*|-s|-[1-9]\d*|--(oneline|stat(=\S*)?|shortstat|numstat|name-only|name-status|dirstat(=\S*)?|summary|graph|decorate(=\S*)?|no-decorate|all|branches(=\S*)?|tags(=\S*)?|remotes(=\S*)?|reverse|follow|no-merges|merges|first-parent|abbrev-commit|no-abbrev-commit|abbrev(=\d+)?|topo-order|date-order|author-date-order|relative-date|date(=\S+)?|format(=.*)?|pretty(=.*)?|author(=.*)?|committer(=.*)?|since(=.*)?|until(=.*)?|after(=.*)?|before(=.*)?|grep(=.*)?|max-count(=\d+)?|skip(=\d+)?|count|no-patch|source|left-right|boundary|cherry-pick|cherry-mark|left-only|right-only|no-walk(=\S*)?|walk-reflogs|ignore-missing|numbered|email|show-signature|use-mailmap|no-color|color(=\S*)?|no-pager|full-history|simplify-merges|ancestry-path|parents|children|timestamp|objects|objects-edge|quiet|no-renames|invert-grep|regexp-ignore-case|basic-regexp|extended-regexp|fixed-strings|perl-regexp|all-match))$/;
+
 function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope): string | undefined {
   if (NAMES_ONLY.has(name)) return undefined;
   // (Round 51, Sol and Astra: a call that only prints its help or version reads no file. Round 54,
@@ -668,7 +673,11 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
     const patchLong = ["patch", "unified", "cc", "dd", "remerge-diff", "binary", "word-diff", "color-words", "function-context", "check", "patch-with-stat", "patch-with-raw"];
     // (Project review 7, round 10, Neon: and the pickaxe, `-S`/`-G`, which answers whether a
     // committed credential file held a string.)
+    // (Project review 7, round 20, Opus: and in any cluster, `-wU3`, `-wSAKIA`. Rounds 15 to 20
+    // each found one more spelling that prints content; the log family is now read from a list of
+    // the options known to print none, every other option word counting as one that may.)
     const shows = (a: string) =>
+      (a.startsWith("-") && a !== "--" && !GIT_LOG_NO_CONTENT.test(a)) ||
       /^(-[a-zA-Z0-9]*[pumcW][a-zA-Z0-9]*|-U\d*|-L.*|-[SG].*|--pickaxe.*)$/.test(a) ||
       (/^--diff-merges(=|$)/.test(a) && !/^--diff-merges=(off|none)$/.test(a)) ||
       patchLong.some((name) => longIs(a, name));

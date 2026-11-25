@@ -16,7 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
+import { GIT_LOG_NO_CONTENT, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
 import { gitArgs, gitEnv } from "./sandbox.ts";
 
 const HOME = os.homedir();
@@ -2150,7 +2150,7 @@ function gitShowsContent(args: string[]): number | undefined {
   // reads it: any option that may ask for one counts.)
   // (Round 15, Sol: shortlog and rev-list read content with the pickaxe, as log does.)
   // (Round 16, Opus: and reflog, which takes log's options.)
-  if (["log", "whatchanged", "shortlog", "rev-list", "reflog"].includes(args[i]) && !own.some((a) => /^(-[a-zA-Z0-9]*[pumcWSG].*|-U\d*|-L.*|--.*)$/.test(a) && !/^--(oneline|stat|shortstat|numstat|name-only|name-status|graph|decorate|no-decorate|all|reverse|follow|no-merges|first-parent|abbrev-commit|date=\S+|format=\S+|pretty=\S+|author=.*|since=.*|until=.*|grep=.*|max-count=\d+|summary|topo-order|date-order|relative-date)$/.test(a))) return undefined;
+  if (["log", "whatchanged", "shortlog", "rev-list", "reflog"].includes(args[i]) && !own.some((a) => a.startsWith("-") && !GIT_LOG_NO_CONTENT.test(a))) return undefined;
   const dashes = args.indexOf("--", i + 1);
   return dashes < 0 ? undefined : dashes + 1;
 }

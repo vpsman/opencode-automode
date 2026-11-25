@@ -532,3 +532,8 @@ test("round 19 (Sol, Opus): journalctl's file options built at run time; commit'
   await all("ask", ['journalctl --file="$f"', 'for f in .env; do journalctl --file="$f"; done', 'journalctl -D "$d"', 'git commit --dry-run -- ":(icase).ENV"', 'git commit --long -- ".en*"']);
   await all("allow", ["journalctl -u x --since today", 'journalctl -u "$svc"', "journalctl --file=a.journal", "git commit -m x -- a.txt"]);
 });
+
+test("round 20 (Opus): the log family is read from a list of options that print no content; a cluster with U, S or G is no such option", async () => {
+  await all("ask", ["git log -wU3 -- .env", "git log -bU0 -- .env", "git reflog -wU1 -- .env", "git log -wSAKIA -- .env", "git log -aGAKIA -- .env", "git rev-list --all -wSAKIA -- .env"]);
+  await all("allow", ["git log --oneline -- .env", "git log -5 -- .env", "git log -n 3 --stat -- .env", "git log --author=me -- .env", 'git log --oneline -- "$f"', 'git log -1 -- "$f"']);
+});

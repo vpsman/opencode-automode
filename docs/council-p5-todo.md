@@ -147,6 +147,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 19 (Opus 8, Sol 9): journalctl's `--file`/`-D`/`--root`/`--image`/`-M` with a value
   built at run time (also on main); `git commit --dry-run`/`--long` print the diff under a
   user's `commit.verbose`, so they are diff modes (over-ask: with `--no-verbose`).
+- Round 20 (Opus 8, Sol 10): `-U`, `-S` and `-G` inside a cluster (`git log -wU3 -- .env`,
+  `-wSAKIA`). Rounds 15 to 20 each found one more git spelling that prints content; the log family
+  (log, whatchanged, rev-list, shortlog, reflog) is now read from a list of the options known to
+  print none (rules.ts GIT_LOG_NO_CONTENT), any other option word counting as one that may.
+  Over-ask: `git shortlog -sn -- .env`. Notes left: a loop value given to `pytest --junitxml`
+  (the sandbox holds the write; also on main).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
