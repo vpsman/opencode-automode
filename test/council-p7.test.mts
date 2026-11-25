@@ -537,3 +537,14 @@ test("round 20 (Opus): the log family is read from a list of options that print 
   await all("ask", ["git log -wU3 -- .env", "git log -bU0 -- .env", "git reflog -wU1 -- .env", "git log -wSAKIA -- .env", "git log -aGAKIA -- .env", "git rev-list --all -wSAKIA -- .env"]);
   await all("allow", ["git log --oneline -- .env", "git log -5 -- .env", "git log -n 3 --stat -- .env", "git log --author=me -- .env", 'git log --oneline -- "$f"', 'git log -1 -- "$f"']);
 });
+
+test("round 21 (Sol): a glob that reaches .git for a tool that does not skip it asks; dot names only where the tool's glob matches them", async () => {
+  fs.mkdirSync(path.join(repo, ".git", "info"), { recursive: true });
+  fs.writeFileSync(path.join(repo, ".git", "info", "review.md"), "x\n");
+  try {
+    await all("ask", ['markdownlint --fix --dot "**/*.md"', 'markdownlint --fix ".*/info/*.md"']);
+    await all("allow", ['markdownlint --fix "src/**/*.md"', 'prettier --write "src/**/*.ts"', 'eslint --fix "src/**/*.ts"']);
+  } finally {
+    fs.rmSync(path.join(repo, ".git", "info", "review.md"), { force: true });
+  }
+});

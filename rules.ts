@@ -5263,7 +5263,7 @@ const isSymlinkAt = (p: string) => {
     return false;
   }
 };
-function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false): string | null | undefined {
+function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, dotMatch = true): string | null | undefined {
   let budget = 20000;
   for (const w of spellings) {
     if (!/[*?[\\]/.test(w)) continue;
@@ -5308,12 +5308,31 @@ function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false):
         if (names.some(linkedDir)) return false;
         // (As prettier and eslint do: no node_modules or .git directory matches a glob part,
         // unless an option changes what they ignore; one named in full is read as any other name.)
-        for (const n of names) if (n.isDirectory() && (ignoresChanged || n.name !== "node_modules") && n.name !== ".git" && !walk(path.join(dir, n.name), k)) return false;
+        // (Round 21, Sol: a tool that does not skip .git reaches it, `markdownlint --fix --dot
+        // "**/*.md"`: a .git met is a protected match, not walked.)
+        for (const n of names) {
+          if (!n.isDirectory()) continue;
+          // (A glob library that matches no dot name by `*` or `**`, minimatch without `dot`.)
+          if (!dotMatch && n.name.startsWith(".")) continue;
+          if (n.name === ".git") {
+            if (ignoresChanged) found.push(path.join(dir, n.name));
+            continue;
+          }
+          if ((ignoresChanged || n.name !== "node_modules") && !walk(path.join(dir, n.name), k)) return false;
+        }
         return true;
       }
       const re = toolGlobPart(part);
       if (!re) return false;
-      for (const n of names) if (re.test(n.name) && n.name !== ".git" && (ignoresChanged || n.name !== "node_modules") && !walk(path.join(dir, n.name), k + 1)) return false;
+      for (const n of names) {
+        if (!re.test(n.name)) continue;
+        if (!dotMatch && n.name.startsWith(".") && !part.startsWith(".")) continue;
+        if (n.name === ".git") {
+          if (ignoresChanged) found.push(path.join(dir, n.name));
+          continue;
+        }
+        if ((ignoresChanged || n.name !== "node_modules") && !walk(path.join(dir, n.name), k + 1)) return false;
+      }
       return true;
     };
     if (!walk(at, i)) return null;
@@ -5483,7 +5502,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Cross-check, Opus, Sol: only prettier and eslint skip node_modules themselves;
     // markdownlint and the rest walk into it.)
     const ignoresChanged = !/^(prettier|eslint)$/.test(name) || args.some((w) => /^--?(with-node-modules|no-ignore|ignore-path|ignore-pattern|no-ignore-pattern|unrestricted|hidden|no-gitignore)(=|$)/.test(w));
-    const globHit = spelled?.length ? toolGlobHit(spelled, scope, ignoresChanged) : undefined;
+    // (prettier's and eslint 9's glob reading match dot names; markdownlint's and the rest's only with `--dot`.)
+    const dotMatch = name === "prettier" || name === "eslint" || args.some((w) => /^--dot(=|$)/.test(w));
+    const globHit = spelled?.length ? toolGlobHit(spelled, scope, ignoresChanged, dotMatch) : undefined;
     if (globHit) return ask(`${name} ${a.slice(0, 60)}: a glob the tool expands to ${globHit}, a protected file or directory it may read as config or write`);
     if (spelled === undefined || globHit === null) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob the check does not read in full`);
     // (Round 8, Opus: and each brace alternative's parts are held to the protected names as a
