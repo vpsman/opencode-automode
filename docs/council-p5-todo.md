@@ -269,6 +269,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `format-patch --to --stdout` wrote files unrecorded: `--stdout` counts only as an option of its
   own. `git stash -m list` is a push: the subcommand is the first word. The remaining git tables
   in decide.ts are read by own keys (Opus's round 49 note).
+- Round 51 (Opus 8, Sol 8): git keeps the last spelling (`--stdout --no-stdout` wrote a test file
+  that `npm test` ran), and `--staged` may be cancelled or an option's value (`--staged
+  --no-staged`, `--pathspec-from-file --staged`): restore is index-only only from a short list
+  (`restoreStagedOnly`), `--stdout` only with no `--no-stdout` prefix in the call, and a relief
+  flag in heldRewritten only where no word negates it.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

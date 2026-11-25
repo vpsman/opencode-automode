@@ -39,6 +39,7 @@ import {
   unreadSpelling,
   within,
   gitOptionsEnd,
+  restoreStagedOnly,
   type Action,
   type Matcher,
   type Scope,
@@ -3306,7 +3307,14 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
   const words = c.rest.filter((w) => !w.startsWith("-"));
   // (Round 50, Neon: relief flags only before the first `--` and not as another option's value.)
   const reliefEnd = c.rest.indexOf("--");
-  const hasRelief = (...names: string[]) => (reliefEnd < 0 ? c.rest : c.rest.slice(0, reliefEnd)).some((w, k, ws) => names.includes(w) && (k === 0 || !/^-[^=]*$/.test(ws[k - 1]) || names.includes(ws[k - 1]) || /^-\d+$/.test(ws[k - 1])));
+  // (Round 51, Opus: git keeps the last spelling, `--quit --no-quit`: a flag that a word of the
+  // call may negate, by its `--no-` form or the plain form of a `--no-` flag, any prefix, is none.)
+  const negates = (name: string) => (w: string) => {
+    const head = w.split("=")[0];
+    const other = name.startsWith("--no-") ? `--${name.slice(5)}` : name.startsWith("--") ? `--no-${name.slice(2)}` : undefined;
+    return other !== undefined && head.length >= 5 && other.startsWith(head);
+  };
+  const hasRelief = (...names: string[]) => !names.some((n) => c.rest.some(negates(n))) && (reliefEnd < 0 ? c.rest : c.rest.slice(0, reliefEnd)).some((w, k, ws) => names.includes(w) && (k === 0 || !/^-[^=]*$/.test(ws[k - 1]) || names.includes(ws[k - 1]) || /^-\d+$/.test(ws[k - 1])));
   const has = (...names: string[]) => c.rest.some((w) => names.includes(w));
   // A stash's `-u`/`-a` in any spelling git takes: in a cluster of short options, a long one by
   // any prefix (thirteenth pass; run with git 2.47.3: `-qu`, `push -ku`, `--incl`, `--al` stash
@@ -3437,7 +3445,7 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
       case "rm":
         return hasRelief("--cached") ? "none" : { paths: words.filter((w) => w !== "--"), pathspecs: true };
       case "restore":
-        return hasRelief("--staged", "-S") && !has("--worktree", "-W") ? "none" : "cannot tell";
+        return restoreStagedOnly(c.rest) ? "none" : "cannot tell";
       case "apply":
         // (`--apply` by any prefix git takes for it: `--ap` is no other option of apply.)
         return hasRelief("--cached") || (hasRelief("--check", "--stat", "--numstat", "--summary") && !c.rest.some((w) => w.length >= 4 && "--apply".startsWith(w))) ? "none" : "cannot tell";

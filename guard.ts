@@ -5782,7 +5782,8 @@ function unnamedWrite(name: string, args: string[], filesOnly?: (sources: string
     // an option word that may take it as its value, `--to --stdout`.)
     const out = call.rest.indexOf("--stdout");
     const firstDash = call.rest.indexOf("--");
-    const toStdout = out >= 0 && (firstDash < 0 || out < firstDash) && (out === 0 || !/^-[^=]*$/.test(call.rest[out - 1]) || /^-\d+$/.test(call.rest[out - 1]));
+    // (Round 51, Opus: and not turned off again, `--stdout --no-stdout`, by any prefix git takes.)
+    const toStdout = out >= 0 && (firstDash < 0 || out < firstDash) && (out === 0 || !/^-[^=]*$/.test(call.rest[out - 1]) || /^-\d+$/.test(call.rest[out - 1])) && !call.rest.some((w) => w.length >= 6 && "--no-stdout".startsWith(w.split("=")[0]));
     if (sub === "format-patch" && !toStdout) return "git format-patch writes files the command shapes";
     // A new branch at HEAD changes no file (round 4, finding 4: the mark it would leave lasts).
     const end = gitOptionsEnd(call.rest, sub);

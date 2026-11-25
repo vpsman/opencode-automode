@@ -679,6 +679,26 @@ export const GIT_DASH_DASH_LONG: Record<string, string[]> = {
 // may take it as its value, which git's option parser does (project review 7, rounds 46 and 47,
 // Neon, Opus: `git branch --format -- -D x`, `git stash push -m -- -k`); -1 then, and every word is
 // read as the options. A flag of the tables above, which takes no value, ends them as before.
+// Whether `git restore` touches only the index (project review 7, rounds 50 and 51, Neon, Sol:
+// `--staged --no-staged`, `--pathspec-from-file --staged`, `-s --staged`): read from a short list,
+// before the first `--`: `--staged`/`-S`, `-q`/`--quiet`, a source given as `--source=<rev>`,
+// `-s <rev>` or `-s<rev>`, and pathspecs. Any other option word, `--worktree` included, is no proof.
+export function restoreStagedOnly(rest: string[]): boolean {
+  const end = rest.indexOf("--");
+  const own = end < 0 ? rest : rest.slice(0, end);
+  let staged = false;
+  for (let k = 0; k < own.length; k++) {
+    const w = own[k];
+    if (w === "--staged" || /^-[Sq]*S[Sq]*$/.test(w)) staged = true;
+    else if (w === "-q" || w === "--quiet" || /^--source=/.test(w) || /^-[Sq]*s.+$/.test(w)) {
+      if (/^-[Sq]*S/.test(w)) staged = true;
+    } else if (/^-[Sq]*s$/.test(w)) {
+      if (w.includes("S")) staged = true;
+      k++;
+    } else if (w.startsWith("-")) return false;
+  }
+  return staged;
+}
 export function gitOptionsEnd(rest: string[], sub?: string): number {
   const end = rest.indexOf("--");
   if (end <= 0) return end;
@@ -4080,10 +4100,8 @@ function gitCall(args: string[], scope: Scope): Verdict {
   }
   if (sub === "switch") return force || opt("discard-changes") || opt("force-create", "C", "cC") ? ask("git switch discards local changes or resets a branch") : ALLOW;
   // Only --staged alone keeps the working tree; --worktree with it still discards changes.
-  // (Round 50, Neon: `--staged` only before the first `--` and not as `-s`'s value, `git restore -s
-  // --staged a.txt` restores a.txt from the commit `--staged` in the work tree.)
-  const staged = relief.some((a, k) => (longIs(a, "staged") || shortIn(a, "S", "s")) && !/^(-[A-Za-z]*s|--source)$/.test(relief[k - 1] ?? ""));
-  if (sub === "restore" && (!staged || opt("worktree", "W", "s"))) return ask("git restore discards local changes");
+  // (Round 50, Neon; round 51, Sol: read from a short list, restoreStagedOnly.)
+  if (sub === "restore" && !restoreStagedOnly(rest)) return ask("git restore discards local changes");
   // Without --force git refuses to remove a worktree or submodule that has local changes.
   if (sub === "worktree" && words[0] === "remove" && force) return ask("git worktree remove --force deletes the worktree with its uncommitted changes");
   if (sub === "submodule" && words[0] === "deinit" && force) return ask("git submodule deinit --force deletes submodule working trees with their local changes");

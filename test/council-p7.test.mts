@@ -787,3 +787,18 @@ test("round 50 (Neon): relief reads only up to the first `--`; format-patch --st
     fs.writeFileSync(path.join(repo, "a.txt"), "x\n");
   }
 });
+
+test("round 51 (Sol, Opus): restore is index-only only from a short list of options; a relief flag a later word negates is none (`--stdout --no-stdout`)", async () => {
+  fs.writeFileSync(path.join(repo, "a.txt"), "changed\n");
+  try {
+    await all("ask", ["git restore --staged --no-staged a.txt", "git restore -S --no-staged a.txt", "git restore --pathspec-from-file --staged", "git restore -s --staged a.txt", "git restore --staged --worktree a.txt"]);
+    await all("allow", ["git restore --staged a.txt", "git restore -S a.txt", "git restore --staged -- a.txt", "git restore --staged --source=HEAD a.txt", "git restore -s HEAD --staged a.txt", "git restore -q --staged a.txt"]);
+    for (const [c, after] of [["git format-patch --stdout --no-stdout -1", "ask"], ["git format-patch --stdout -1 --no-stdo", "ask"], ["git format-patch --stdout --no-signature -1", "allow"]] as const) {
+      const s = new SessionState(repo);
+      assert.equal((await decideShell(guard, s, repo, c)).effect, "allow", c);
+      assert.equal((await decideShell(guard, s, repo, "node --test")).effect, after, `node --test after ${c}`);
+    }
+  } finally {
+    fs.writeFileSync(path.join(repo, "a.txt"), "x\n");
+  }
+});
