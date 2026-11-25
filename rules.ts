@@ -4554,6 +4554,15 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // GNU binutils read more options from `@file` (`nm @opts` can hold `--plugin=./p.so`).
   if ((name === "nm" || name === "strings") && args.some((a) => a.startsWith("@"))) return worst(verdict, classify(`${name} reads more options from an @file, which may load a plugin`));
   // less runs a less command given with `+` (`+!cmd` runs a shell command where less pages).
+  // (Round 24, Opus, Sol: less reads a start command or a search pattern as typed keys, so a
+  // newline in one ends it and what follows runs, `less -p "x<NL>!id"`; a `+` inside a cluster
+  // starts one too, `-N+!date`; and `-p`/`--pattern` holds the same text `+/` does.)
+  if ((name === "less" || name === "more") && args.some((a, k) => {
+    if (/[\n\r]/.test(a)) return true;
+    if (/^-[^-]/.test(a) && a.slice(1).includes("+") && !/^-\+[A-Za-z]$/.test(a)) return true;
+    const value = /^-[A-Za-z]*p$/.test(a) || /^--pa(t(t(e(rn?)?)?)?)?$/.test(a) ? (args[k + 1] ?? "") : /^-[A-Za-z]*p./.test(a) && !a.startsWith("--") ? a.slice(a.indexOf("p") + 1) : /^--pa[a-z]*=/.test(a) ? a.slice(a.indexOf("=") + 1) : undefined;
+    return value !== undefined && /[!|#\n\r]/.test(value);
+  })) return worst(verdict, classify(`${name} with a start command, a pattern or a cluster the check does not read`));
   // (Round 23, Sol: `+#cmd` runs a shell command and `+s file` saves the input: a start command
   // passes only as plain moving or searching, `+G`, `+F`, `+g`, `+42`, `+/text`, `+?text`.)
   if ((name === "less" || name === "more") && args.some((a) => (/^\+/.test(a) && !/^\+(\+)?([GFgq]|\d+[gGjp%]?|[/?][^!|#]*)$/.test(a)) || /^--?(lesskey|lesskey-src|lesskey-file)/.test(a) || /^-[^-]*k/.test(a) || /^--lessk/.test(a))) return worst(verdict, classify(`${name} with a start command that may run a shell command`));

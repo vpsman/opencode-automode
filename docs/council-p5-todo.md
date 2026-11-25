@@ -162,6 +162,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   only as moving or searching (`+G`, `+F`, `+42`, `+/text`). Opus's note taken: eslint ignores
   only the top `.git`, so a nested one is a protected match (over-ask: `eslint --fix "**/*.ts"`
   beside a nested repository).
+- Round 24 (Opus 8, Sol 8): less reads a start command or a `-p` pattern as typed keys, so a
+  newline in one runs what follows, and a `+` inside a cluster starts one (`less -N+!date`); now
+  to the decider, as a `-p` value with `!`, `|` or `#`. Note left: eslint's top `.git` is the
+  config file's directory, not the call's (`cd sub && eslint "**/*.js"` beside a repository in
+  sub; matters only for a matching file inside that `.git`).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

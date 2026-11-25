@@ -560,3 +560,8 @@ test("round 23 (Sol, Opus): less start commands pass only as moving or searching
     fs.rmSync(path.join(repo, "nested"), { recursive: true, force: true });
   }
 });
+
+test("round 24 (Opus, Sol): less's newline in a start command or pattern, a + inside a cluster, a -p value", async () => {
+  await all("ask", ["less -N+!date a", 'less -p "x\n!id" a', 'less -ip"x\n!id" a', 'less --pattern="x\n!id" a', 'more -p "x\n!id" a', 'less "+/x\nsout"', 'less -p "x!id" a']);
+  await all("allow", ["less -p error a.txt", "less -ip error a.txt", "less -+F a", "less -N a", "less +/error a"]);
+});
