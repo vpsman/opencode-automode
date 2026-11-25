@@ -108,6 +108,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   an empty or /dev/null GIT_CONFIG_SYSTEM is none; a relative git config is a plan problem; the
   pickaxe (`git log -S`/`-G`) on a credential path asks. Left: hard links to your own or the
   system's git config are not looked for (they are for `.git/config` and its includes).
+- Round 11 (Opus 8, Sol 10; back to Opus and Sol after Neon's findings, the maintainer's rule):
+  a loop value given to git's content commands was held to the file names on disk only, not to
+  git's pathspec reading (`for f in '.env*'; do git log -p -- "$f"; done`): a glob, escape or
+  magic value now asks. Over-ask (both cross-checks): `for f in *; do git log -p -- "$f"; done`
+  asks even where `*` matches ordinary files on disk (the pattern counts as a possible value).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -479,3 +479,8 @@ test("round 10 (Neon): less -k, a paren-only tool glob, pytest past a `--` value
     fs.rmSync(shared, { recursive: true, force: true });
   }
 });
+
+test("round 11 (Opus): a loop value that is a glob, escape or magic pathspec of git's content commands asks", async () => {
+  await all("ask", ["for f in '.env*'; do git log -p -- \"$f\"; done", 'for f in ".en*"; do git show HEAD -- "$f"; done', 'for f in "[.]env"; do git log --all -p -- "$f"; done', 'for f in ":(icase).ENV"; do git log -p -- "$f"; done']);
+  await all("allow", ['for f in a b; do git log -p -- "$f"; done', 'for f in src/a.ts README.md; do git diff -- "$f"; done', 'for f in "*.ts"; do git log -1 -- "$f"; done']);
+});

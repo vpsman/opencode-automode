@@ -3157,6 +3157,11 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
           }
           const secret = NAMES_ONLY.has(name) ? undefined : looped.find((v) => readVerdict("read", v.file, scope));
           if (secret) add("ask", `${name} reads a credential file: ${word} can be ${secret.file}`);
+          // (Project review 7, round 11, Opus: for git's content commands a loop value is a
+          // pathspec, and a glob, escape or magic one asks as the word itself does: `for f in
+          // '.env*'; do git log -p -- "$f"; done`.)
+          const pathspec = gitSub !== undefined && k > p + gitSub ? looped.find((v) => /[*?[\\]|^:/.test(v.text)) : undefined;
+          if (pathspec) add("ask", `git reads ${word}, which can be ${pathspec.text}: a pathspec git matches against every file it ever held`);
           continue;
         }
         // A `$` or backtick bash leaves as it is: any character, as far as matching files goes.
