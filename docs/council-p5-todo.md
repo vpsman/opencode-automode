@@ -276,6 +276,13 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   flag in heldRewritten only where no word negates it.
 - Round 52 (Opus 8, Sol 8): restoreStagedOnly's `-s` took the `--` as its value (`--staged -s --
   --worktree a.txt`): an `-s` with no word before the first `--` is no proof.
+- Round 53: Opus 10, Sol 10. Round 54 (Neon 7): xz/zstd take the last mode (`xz -t -d f.xz`
+  decompresses): a test or a listing reads only with no decompression in the call. The `--env-file
+  .env` exemption held for any program and any position (`git log -p --line-prefix --env-file .env
+  test` printed it): only the runners that take it (uv, node, bun, deno, docker, podman, tsx), and
+  only as an option of its own. Neon's notes: git's `--au` prefix negates (four characters); sort's
+  plain list had `human-readable` for `human-numeric-sort`. Left: `git checkout <deleted file>`
+  restores it from the index (recorded as a write).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

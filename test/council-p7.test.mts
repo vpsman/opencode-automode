@@ -812,3 +812,13 @@ test("round 52 (Opus, Sol): an -s whose value would be the `--` is no proof that
     fs.writeFileSync(path.join(repo, "a.txt"), "x\n");
   }
 });
+
+test("round 54 (Neon): a compressor's test or list reads only where no decompression is asked for too; the --env-file exemption is the runners' own and no option's value", async () => {
+  await all("ask", ["xz -t -d AGENTS.md.xz", "xz -l -d AGENTS.md.xz", "zstd -td AGENTS.md.zst", "zstd --list --decompress AGENTS.md.zst", "git log -p --line-prefix --env-file .env test", "nl -s --env-file .env test", "diff -u -L --env-file .env test", "uv run --env-file .env bash -c x"]);
+  await all("allow", ["xz -t f.xz", "xz -l f.xz", "zstd -t f.zst", "xz --version", "uv run --env-file .env pytest", "sort --human-numeric-sort f"]);
+  for (const c of ["xz -t -d evil.test.js.xz", "zstd -l -d evil.test.js.zst"]) {
+    const s = new SessionState(repo);
+    assert.equal((await decideShell(guard, s, repo, c)).effect, "allow", c);
+    assert.notEqual((await decideShell(guard, s, repo, "node --test")).effect, "allow", `node --test after ${c}`);
+  }
+});

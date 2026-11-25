@@ -875,7 +875,11 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
   // (Round 1 cross-check, Opus: any program may print what it is given, `jq -n '$ENV'`, `awk
   // 'BEGIN{print ENVIRON["S"]}'`, `make -p`: only a test run keeps the exemption.)
   const shows = !args.some((a) => /^(pytest|vitest|jest|mocha|test)$/.test(path.basename(a))) || args.some((a) => /^(bash|sh|zsh|dash|ksh|fish|echo|printf|printenv|env|cat|jq|awk|gawk|mawk|make|python3?|node|perl|ruby)$/.test(path.basename(a)));
-  if (!shows) words = words.filter((w, i) => !(/^--env-file=/.test(w) && dotenv(w.slice(11))) && !(w === "--env-file" && dotenv(words[i + 1])) && !(words[i - 1] === "--env-file" && dotenv(w)));
+  // (Project review 7, round 54, Neon: only for the runners that take `--env-file`, and only where
+  // it is no option's value, `git log -p --line-prefix --env-file .env test` prints the file.)
+  const envRunner = ["uv", "node", "bun", "deno", "docker", "podman", "tsx"].includes(path.basename(name));
+  const ownEnvFile = (i: number) => i === 0 || !/^-[^=]*$/.test(words[i - 1]);
+  if (!shows && envRunner) words = words.filter((w, i) => !(/^--env-file=/.test(w) && dotenv(w.slice(11)) && ownEnvFile(i)) && !(w === "--env-file" && dotenv(words[i + 1]) && ownEnvFile(i)) && !(words[i - 1] === "--env-file" && dotenv(w) && ownEnvFile(i - 1)));
   // (Round 41, Mythos: a word that starts with `-` and holds a slash is a path to the programs that
   // read it as an operand, `awk 1 -/../.env`.)
   const dashPaths = args.filter((a) => /^-[^=]*\//.test(a) && !words.includes(a));
@@ -3082,12 +3086,15 @@ export function compressorReading(name: string, args: string[]) {
   // (Round 46, Sol: a version, help or licence query prints and writes nothing.)
   // (Round 47, Astra and Sol: xz's `--info-memory` and `--filters-help` print too.)
   const prints = letters.some((l) => "VhH".includes(l) || (l === "L" && table.family !== "xz")) || long("version", "help", "long-help", "license", "info-memory", "filters-help");
-  const list = letters.includes("l") || long("list") || prints;
+  const listOnly = letters.includes("l") || long("list");
+  const list = listOnly || prints;
   // A decompression by any prefix getopt would take: the side that adds a write.
   const decompress = !!table.decompress || letters.includes("d") || longs.some((h) => h.length > 0 && ("decompress".startsWith(h.replace(/^--/, "")) || "uncompress".startsWith(h.replace(/^--/, ""))));
   const removes = long("rm");
   // (Round 44, Sol: a listing or a test writes no `-o` file either.)
-  const reads = test || list;
+  // (Project review 7, round 54, Neon: the last mode wins, `xz -t -d f.xz` and `zstd -l -d`
+  // decompress: a test or a listing reads only where no decompression is asked for as well.)
+  const reads = prints || ((test || listOnly) && !decompress);
   // (Round 45, Opus: what a decompression names its output: the input less its suffix, `-S`'s
   // first; gzip's `-N` takes the name the archive holds, and `-r` the files a directory holds.
   // Round 46, Opus: zstd also takes gzip, xz, lzma and lz4 files and strips their suffixes.)
@@ -3384,7 +3391,7 @@ const SORT_PLAIN: Plain = {
   short: "bdfgiMhnRrVcCmsuz",
   shortValued: "ktoS",
   attached: "ktS",
-  flags: "reverse numeric-sort unique ignore-case human-readable version-sort general-numeric-sort stable check merge zero-terminated ignore-leading-blanks dictionary-order month-sort random-sort".split(" "),
+  flags: "reverse numeric-sort unique ignore-case human-numeric-sort version-sort general-numeric-sort stable check merge zero-terminated ignore-leading-blanks dictionary-order month-sort random-sort".split(" "),
   valued: ["key", "field-separator", "output", "buffer-size", "parallel"],
   operand: (w) => !w.startsWith("+"),
 };
