@@ -570,3 +570,14 @@ test("round 25 (Sol, Opus): git add read from its plain staging options; less's 
   await all("ask", ["git add -e -- '*.local'", "git add --edit -- '*.local'", 'git add -e -- "$(date)"', "cat a | less --LOG=AGENTS.md", "cat a | less --log=.git/hooks/pre-commit", "cat a | less -j5o AGENTS.md"]);
   await all("allow", ["git add -A", 'git add -u -- "$f"', "git add -N new.txt", "git add .", "less --line-numbers a", "less -x4 a"]);
 });
+
+test("round 26 (Opus, Sol): a dev tool's glob that reaches a credential file asks; less -~O", async () => {
+  fs.mkdirSync(path.join(repo, "src", "a", "b"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "src", "a", "b", "credentials.json"), "x\n");
+  try {
+    await all("ask", ['prettier "**/*.json"', 'prettier "src/**/*.json"', "printf text | less -~O AGENTS.md"]);
+    await all("allow", ['prettier --check "src/*.ts"', "less -~ a"]);
+  } finally {
+    fs.rmSync(path.join(repo, "src", "a"), { recursive: true, force: true });
+  }
+});

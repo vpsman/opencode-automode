@@ -171,6 +171,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   list of its plain staging options, any other option counting as a diff mode); less's log file
   by a prefix of `--log-file`/`--LOG-FILE` (`--log=`, `--LOG=`) or after a number in a cluster
   (`-j5o FILE`), which the write check and the write record missed: to the decider.
+- Round 26 (Opus 8, Sol 9): a dev tool's own `**` glob reached a nested credential file that the
+  credential check (bash's one-level `**`) missed (`prettier "**/*.json"` prints it; also on
+  main): the glob walk now holds each match to the credential names too (over-ask: `prettier
+  --write "**/*.json"` beside a credentials.json). less `-~O FILE`: a cluster with `o`/`O` and
+  any character but a letter goes to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

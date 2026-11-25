@@ -4558,8 +4558,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if ((name === "nm" || name === "strings") && args.some((a) => a.startsWith("@"))) return worst(verdict, classify(`${name} reads more options from an @file, which may load a plugin`));
   // less runs a less command given with `+` (`+!cmd` runs a shell command where less pages).
   // (Round 25, Opus: less's log file by any prefix of `--log-file`/`--LOG-FILE` (`--log=`,
-  // `--LOG=`), or after a number in a cluster (`-j5o FILE`), which the write check does not read.)
-  if ((name === "less" || name === "more") && args.some((a) => (/^--/.test(a) && a.split("=")[0].length >= 4 && "--log-file".startsWith(a.split("=")[0].toLowerCase())) || (/^-[^-]/.test(a) && /\d/.test(a) && /[oO]/.test(a)))) return worst(verdict, classify(`${name} with a log file option the check does not read`));
+  // `--LOG=`), or after a number or any other character but a letter in a cluster (`-j5o FILE`,
+  // round 26, Sol: `-~O FILE`), which the write check does not read.)
+  if ((name === "less" || name === "more") && args.some((a) => (/^--/.test(a) && a.split("=")[0].length >= 4 && "--log-file".startsWith(a.split("=")[0].toLowerCase())) || (/^-[^-]/.test(a) && /[^A-Za-z]/.test(a.slice(1)) && /[oO]/.test(a)))) return worst(verdict, classify(`${name} with a log file option the check does not read`));
   // (Round 24, Opus, Sol: less reads a start command or a search pattern as typed keys, so a
   // newline in one ends it and what follows runs, `less -p "x<NL>!id"`; a `+` inside a cluster
   // starts one too, `-N+!date`; and `-p`/`--pattern` holds the same text `+/` does.)
@@ -5356,7 +5357,9 @@ function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, 
     if (!walk(at, i)) return null;
     // (Cross-check, Sol, Opus: a match is judged where it leads too, `hooks-*/pre-commit` with
     // `hooks-link -> .husky`; one that leads out of the project goes to the decider.)
-    const protectedAt = (p: string) => protectedPlace(p, scope) || p.split("/").some((n) => PROTECTED_BASENAMES.includes(n));
+    // (Round 26, Opus: and a credential file, which the tool may print, `prettier "**/*.json"`
+    // beside a nested credentials.json; the credential check reads `**` as bash's `*`.)
+    const protectedAt = (p: string) => protectedPlace(p, scope) || p.split("/").some((n) => PROTECTED_BASENAMES.includes(n)) || isSecretPath(p);
     const hit = found.find((p) => protectedAt(p) || protectedAt(realish(p)));
     if (hit) return hit;
     if (found.some((p) => !isLocal(realish(p), scope))) return null;
