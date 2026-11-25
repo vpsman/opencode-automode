@@ -1131,6 +1131,10 @@ function constantsOf(tokens: Token[], text: string, unspelled: boolean): Map<str
       const at = m.index!;
       const after = text.slice(at + name.length, at + name.length + 2);
       if (text[at - 1] === "$" || (text.slice(at - 2, at) === "${" && after[0] === "}")) continue;
+      // (Project review 7, from review 5: an option letter of the same name, the `n` of `head -n`,
+      // is no other mention of the variable; no builtin sets a variable named by a word that
+      // begins with `-`.)
+      if (text[at - 1] === "-" && /[\s;&|(]/.test(text[at - 2] ?? " ") && !/^[=[]/.test(after)) continue;
       if (after[0] === "=") assigned++;
       else ok = false;
     }

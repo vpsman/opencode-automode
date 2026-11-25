@@ -2028,11 +2028,10 @@ test("project review 5, round 2 (Opus, Mythos): methods, files and subcommand wo
     "make --dir=sub all",
     "make --no-print-directory -C sub all",
     "make --debug=b all",
-    // (Declined, README Known gaps: a path git reads from its own store.)
-    'git log -p -- "$f"',
-    'git diff -- "$f"',
-    'git show HEAD -- ".env$u"',
   ]) assert.equal(await decide6(command), "allow", command);
+  // (Declined here, closed by project review 7: a path git's content commands read, built at run
+  // time behind their `--`, goes to the model.)
+  for (const command of ['git log -p -- "$f"', 'git diff -- "$f"', 'git show HEAD -- ".env$u"']) assert.notEqual(await decide6(command), "allow", command);
   // (Project review 6: a dev tool's operand built at run time goes to the model, a place it writes too.)
   assert.notEqual(await decide6('cmake -B "build-$t"'), "allow");
   assert.notEqual(await decide6('uv run pytest "tests/$f"'), "allow");
@@ -2345,11 +2344,13 @@ test("project review 5, round 7 (Opus, Sol): `set -` sets the positionals, and a
     "git log --decorate-refs -- --output ../outside.txt -1",
     "git format-patch --to -- -o .git/hooks -1",
     "git format-patch --to -- --output-directory=../out -1",
-    // (Accepted over-asks: git is read bluntly after a `--` behind a long option.)
-    'git log --oneline -- "$f"',
+    // (Accepted over-asks: git is read bluntly after a `--` behind a long option. Project review
+    // 7: an exact long flag that takes no value ends the options, `git log --oneline -- "$f"`
+    // allows; `git diff --cached -- "$f"` shows what the file holds, a path named at run time.)
     'git diff --cached -- "$f"',
+    'git show HEAD -- "$f"',
   ]) assert.notEqual(await decide10(command), "allow", command);
-  for (const command of ["set -euo pipefail; ls", 'set -e; npm test -- "$@"', "diff -u a b", 'diff -I "^#" a b', "rg -n -- --foo src", 'rg -- "-foo$x" src', 'wc -l -- "$f"', 'du -sh -- "$dir"', 'git log -1 -- "$f"', 'git show HEAD -- "$f"', 'git add -A -- "$f"']) {
+  for (const command of ['git log --oneline -- "$f"', "set -euo pipefail; ls", 'set -e; npm test -- "$@"', "diff -u a b", 'diff -I "^#" a b', "rg -n -- --foo src", 'rg -- "-foo$x" src', 'wc -l -- "$f"', 'du -sh -- "$dir"', 'git log -1 -- "$f"', 'git add -A -- "$f"']) {
     assert.equal(await decide10(command), "allow", command);
   }
 });
@@ -2644,7 +2645,8 @@ test("project review 6, round 7 (Opus, Sol): a `$` that is text in a structured 
     "meson setup build '-Dc_args=-I../inc -DV=$v'",
     "go build -ldflags '-X main.v=$v -L ../lib' ./...",
     `jest --config '{"rootDir":"\\u002e\\u002e/shared"}'`,
-    'cmake -S . -B build "-DCMAKE_C_FLAGS=-Icmake;-I/opt/x"',
+    // (Project review 7: a system directory root owns is no outside place; `../x` is.)
+    'cmake -S . -B build "-DCMAKE_C_FLAGS=-Icmake;-I../x"',
   ]) assert.notEqual(await decide19(command), "allow", command);
   for (const command of ['go test -run "Test$" ./...']) assert.equal(await decide19(command), "allow", command);
   // (After review 6, the plain-spelling gate: a structured value, a `$` that is text.)

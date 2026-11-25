@@ -578,6 +578,35 @@ function patternFromOption(name: string, args: string[]): boolean {
 }
 
 // The credential file a simple command would read, if any.
+// Whether a git pathspec glob can match a credential file's name in what git holds: any of a list
+// of such names, at the glob's own directory or below it.
+const SECRET_SAMPLES = [".env", ".env.local", "id_rsa", "id_ed25519", "server.pem", "server.key", "credentials.json", "secrets.yaml", "secret.txt", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".bash_history", ".ssh/id_rsa", ".aws/credentials", "service-account.json", "cert.p12", "vault.kdbx"];
+function pathspecMaySecret(spec: string): boolean {
+  let s = spec;
+  if (s.startsWith(":")) s = s.replace(/^:(\([^)]*\)|[!^/]*)/, "");
+  const first = s.search(/[*?[]/);
+  const dir = s.slice(0, s.lastIndexOf("/", first) + 1);
+  let re = "";
+  for (let k = 0; k < s.length; k++) {
+    const c = s[k];
+    if (c === "*") re += ".*";
+    else if (c === "?") re += ".";
+    else if (c === "[") {
+      const close = s.indexOf("]", k + 2);
+      if (close < 0) return true;
+      re += `[${s.slice(k + 1, close).replace(/^!/, "^").replace(/\\/g, "\\\\")}]`;
+      k = close;
+    } else re += c.replace(/[.+^${}()|\\\]]/g, "\\$&");
+  }
+  let test: RegExp;
+  try {
+    test = new RegExp(`^${re}$`, "is");
+  } catch {
+    return true;
+  }
+  return SECRET_SAMPLES.some((n) => test.test(dir + n) || test.test(`${dir}x/${n}`));
+}
+
 function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope): string | undefined {
   if (NAMES_ONLY.has(name)) return undefined;
   // (Round 51, Sol and Astra: a call that only prints its help or version reads no file. Round 54,
@@ -646,6 +675,14 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
       (/^--diff-merges(=|$)/.test(a) && !/^--diff-merges=(off|none)$/.test(a)) ||
       patchLong.some((name) => longIs(a, name));
     if (["log", "shortlog", "rev-list", "whatchanged"].includes(sub ?? "") && !args.some(shows)) return undefined;
+    // (An unquoted glob that matches names where the command runs is bash's, and its names are
+    // read as files below; one that matches none reaches git as it is.)
+    const bashGlobs = (a: string) => cmd.argv.some((w, k) => w === a && cmd.glob?.[k]) && !!globNames(a, scope)?.length;
+    // (Project review 7, from review 5: a pathspec glob names what git holds or held, not what the
+    // work tree holds: `git log -p -- ".en*"` matches a `.env` committed and later removed. Read
+    // as git reads it, `*` across `/` and in any case, against the names of credential files.)
+    const globbed = ["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff"].includes(sub ?? "") ? args.slice(g + 1).find((a) => !a.startsWith("-") && (/[*?[]/.test(a) || a.startsWith(":")) && !bashGlobs(a) && pathspecMaySecret(a)) : undefined;
+    if (globbed !== undefined) return globbed;
   }
   // An in-place edit shows nothing unless `--debug` prints every input line.
   let words = args;
@@ -1882,6 +1919,32 @@ function leadingOptions(args: string[], table: OptionTable, from = 0): number {
 
 // A long option as git and argp read it: the full name, or an unambiguous prefix of it (any prefix
 // here, which errs toward asking), with or without `=value`.
+// date sets the clock with -s/--set, or with an operand that is not a +FORMAT (MMDDhhmm...).
+// Short letters are read up to one that takes a value (d f r s I).
+function dateSets(args: string[]): boolean {
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (a === "--") return args.slice(k + 1).some((w) => !w.startsWith("+"));
+    if (a.startsWith("--")) {
+      const head = a.split("=")[0];
+      if (head.length >= 3 && "--set".startsWith(head)) return true;
+      if (!a.includes("=") && ["--date", "--file", "--reference"].some((o) => head.length >= 5 && o.startsWith(head))) k++;
+      continue;
+    }
+    if (a.startsWith("-") && a.length > 1) {
+      for (let i = 1; i < a.length; i++) {
+        if (a[i] === "s") return true;
+        if ("dfrI".includes(a[i])) {
+          if (i === a.length - 1 && a[i] !== "I") k++;
+          break;
+        }
+      }
+      continue;
+    }
+    if (!a.startsWith("+")) return true;
+  }
+  return false;
+}
 const longIs = (arg: string, name: string) => {
   const head = arg.split("=")[0];
   return head.length > 2 && head.startsWith("--") && `--${name}`.startsWith(head);
@@ -3733,7 +3796,25 @@ const GIT_FLAGS = /^(-p|--paginate|-P|--no-pager|--no-replace-objects|--bare|--l
 // Configuration that changes how git shows or records things, never what it runs.
 const GIT_PLAIN_CONFIG = /^(user\.(name|email)|author\.(name|email)|committer\.(name|email)|color\.[\w.-]+|core\.(quotepath|autocrlf|safecrlf|filemode|ignorecase|abbrev|eol)|advice\.\w+|init\.defaultbranch|commit\.(gpgsign|verbose|status)|tag\.gpgsign|log\.[\w.-]+|format\.pretty|diff\.(noprefix|renames|algorithm|colormoved|context|indentheuristic|mnemonicprefix|relative|statgraphwidth|submodule|wserrorhighlight)|merge\.(conflictstyle|ff|log|stat|renames)|pull\.(rebase|ff)|rebase\.(autosquash|autostash|stat|updaterefs)|push\.(autosetupremote|default|followtags)|fetch\.(prune|prunetags|parallel)|status\.[\w.-]+|column\.[\w.-]+|i18n\.[\w.-]+|gc\.auto|branch\.autosetup\w*|help\.autocorrect|rerere\.enabled|blame\.[\w.-]+|grep\.(linenumber|patterntype|extendedregexp|column|fullname)|feature\.\w+|index\.\w+|pack\.\w+|checkout\.defaultremote)$/i;
 
+// (Project review 7, from review 6, Opus: git run after a `cd` out of the working directory,
+// `cd .. && git status`, works on that repository, its config and hooks (core.fsmonitor runs a
+// program), as `git -C ..` does, and goes to the decider as that does; the subcommand's own
+// verdict still counts, `cd && git push` asks.)
 function git(args: string[], scope: Scope): Verdict {
+  const verdict = gitCall(args, scope);
+  let cwd = scope.cwd;
+  let i = 0;
+  for (; i < args.length && args[i].startsWith("-"); i++) {
+    const a = args[i];
+    if (a === "--version" || a === "--help" || a === "-h" || a === "-v") return verdict;
+    if (a === "-C") cwd = cwd === undefined ? undefined : resolveWord(args[i + 1] ?? "", { ...scope, cwd });
+    if (/^(-C|-c|--git-dir|--work-tree|--namespace|--attr-source|--config-env)$/.test(a)) i++;
+  }
+  if (args[i] === undefined || cwd === undefined || isLocal(cwd, scope)) return verdict;
+  return worst(verdict, classify("git on a repository outside the working directory"));
+}
+
+function gitCall(args: string[], scope: Scope): Verdict {
   // Global options, read as git reads them; the directory git works in follows `-C`.
   let dir: Scope = scope;
   let i = 0;
@@ -4364,6 +4445,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
         if (built !== undefined) verdict = worst(verdict, classify(`${name} ${RUNNERS[name]} ${built}: a word built at run time, which may name the program or the project it runs`));
         const own = projectToolPlaces(name, args.slice(0, k), scope, dyn);
         if (own) verdict = worst(verdict, own);
+        const py = tempPython(name, args.slice(0, k), scope);
+        if (py) verdict = worst(verdict, py);
         if (verdict.action === "ask") return verdict;
       }
       const inner = args.slice(k);
@@ -4416,7 +4499,30 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // [FILE]` writes a config, its own by default, whose commands later runs execute. Any such
   // option asks, in any spelling: a cluster holding D, a long one by any prefix.)
   if (name === "ss" && args.some((a) => (/^-[^-]*D/.test(a)) || (a.startsWith("--") && a.split("=")[0].length >= 3 && "--diag".startsWith(a.split("=")[0])))) return worst(verdict, ask("ss -D writes raw socket data to a file"));
-  if (name === "fastfetch" && args.some((a) => /^--gen/.test(a))) return worst(verdict, ask("fastfetch --gen-config writes a config file, which later runs read"));
+  if (name === "fastfetch" && args.some((a) => /^--gen/i.test(a))) return worst(verdict, ask("fastfetch --gen-config writes a config file, which later runs read"));
+  // (Project review 7, deferred from reviews 5 and 6: read-only programs with options that change
+  // the system, run a command, or read options from a file the call names.) fastfetch reads its
+  // long options in any case: `--command-text` and a config (`-c`, `--config`, `--load-config`)
+  // run shell commands; `-s`/`--structure` can add the Command module.
+  if (name === "fastfetch" && args.some((a) => /^--(command|config|load-config|structure)/i.test(a) || /^-[cs]/.test(a))) return worst(verdict, classify("fastfetch with a config, a structure or a command module, which runs shell commands"));
+  // journalctl's options that delete, move or write journal files, or write keys (any prefix).
+  if (name === "journalctl" && args.some((a) => ["vacuum-size", "vacuum-files", "vacuum-time", "rotate", "flush", "sync", "relinquish-var", "smart-relinquish-var", "setup-keys", "update-catalog"].some((o) => longIs(a, o) && a.split("=")[0].length >= 4))) return worst(verdict, ask("journalctl that removes, rotates or writes journal files or keys"));
+  // hostname with a name or a file sets the host name; only the printing options pass.
+  if (name === "hostname" && args.some((a) => !/^(-[aAdfiIsyvV]+|--(alias|all-fqdns|all-ip-addresses|domain|fqdn|long|ip-address|ip-addresses|short|yp|nis|verbose|version|help)|-h)$/.test(a))) return worst(verdict, ask("hostname that sets the host name"));
+  // ss -K / --kill closes the sockets it lists.
+  if (name === "ss" && args.some((a) => /^-[^-]*K/.test(a) || (a.split("=")[0].length >= 4 && longIs(a, "kill")))) return worst(verdict, ask("ss -K closes sockets"));
+  // date -s / --set or a time operand sets the clock; dmesg -c / -C / -D / -E / -n changes the
+  // kernel log.
+  if (name === "date" && dateSets(args)) return worst(verdict, ask("date that sets the system clock"));
+  if (name === "dmesg" && args.some((a) => /^-[^-]*[cCDEn]/.test(a) || ["clear", "read-clear", "console-off", "console-on", "console-level"].some((o) => a.split("=")[0].length >= 5 && longIs(a, o)))) return worst(verdict, ask("dmesg that clears the kernel log or changes its console level"));
+  // GNU binutils read more options from `@file` (`nm @opts` can hold `--plugin=./p.so`).
+  if ((name === "nm" || name === "strings") && args.some((a) => a.startsWith("@"))) return worst(verdict, classify(`${name} reads more options from an @file, which may load a plugin`));
+  // less runs a less command given with `+` (`+!cmd` runs a shell command where less pages).
+  if ((name === "less" || name === "more") && args.some((a) => /^\+.*[!|]/.test(a) || /^--?(lesskey|lesskey-src|lesskey-file)/.test(a))) return worst(verdict, classify(`${name} with a start command that may run a shell command`));
+  // bat runs the pager the call names (with --paging=always, also where there is no terminal).
+  if (name === "bat" && args.some((a) => /^--pager(=|$)/.test(a))) return worst(verdict, classify("bat --pager runs the program the call names"));
+  // ldd may run the program it reads (its own loader); only system programs pass.
+  if (name === "ldd" && args.some((a) => !a.startsWith("-") && (/(^|\/)\.\.(\/|$)/.test(a) || !/^\/(usr\/)?(s?bin|lib(32|64|x32)?)\/[\w.+-]+(\/[\w.+-]+)*$/.test(a)))) return worst(verdict, classify("ldd on a program outside the system's directories, which it may run"));
   // Files written by an option (round 39, Mythos): held to the write test.
   // Long options by any prefix the tool takes (round 40, Mythos: `--cursor-fil=`).
   const optionWrites: Record<string, { short: RegExp; long: string[] }> = { journalctl: { short: /^$/, long: ["cursor-file"] }, zip: { short: /^-(O|b)$/, long: ["out", "temp-path"] }, docker: { short: /^$/, long: ["iidfile", "metadata-file"] } };
@@ -4458,6 +4564,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     const places = projectToolPlaces(`${name} -m ${args[1]}`, args.slice(2), scope, (k) => dyn(k + 2));
     if (places) verdict = worst(verdict, places);
   }
+  const py = tempPython(name, args, scope);
+  if (py) verdict = worst(verdict, py);
   if (PROJECT_TOOLS.has(name)) {
     const places = projectToolPlaces(name, args, scope, dyn);
     if (places) verdict = worst(verdict, places);
@@ -4599,7 +4707,11 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if (name === "crontab") return worst(verdict, args.length === 1 && args[0] === "-l" ? ALLOW : ask("crontab changes scheduled jobs"));
   if (name === "sysctl") return worst(verdict, args.some((a) => a === "-w" || a.includes("=")) ? ask("sysctl changes kernel settings") : ALLOW);
   if (name === "pacman" || name === "paru" || name === "yay") {
-    return worst(verdict, /^-(Q|Ss|Si|Sl|Sg|F|T|V|h)/.test(args[0] ?? "-h") ? ALLOW : ask(`${name} changes system packages`));
+    // (Project review 7, from review 6, Neon: `-Fy`, `-Ssy`, `-Siu` refresh the databases or
+    // upgrade: a y or u letter with -S or -F, or a long spelling of either, asks.)
+    const sync = /^-[A-Za-z]*[SF]/.test(args[0] ?? "");
+    const refresh = args.some((a) => (sync && /^-[A-Za-z]*[yu]/.test(a) && !a.startsWith("--")) || ["refresh", "sysupgrade", "downloadonly"].some((o) => a.split("=")[0].length >= 5 && longIs(a, o)));
+    return worst(verdict, /^-(Q|Ss|Si|Sl|Sg|F|T|V|h)/.test(args[0] ?? "-h") && !refresh ? ALLOW : ask(`${name} changes system packages`));
   }
   if (name === "npm" && operands(args)[0] === "config" && ["set", "delete", "edit"].includes(operands(args)[1])) {
     return worst(verdict, ask("npm config changes settings outside the project"));
@@ -4918,7 +5030,10 @@ function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
   });
   const attached = (name: string) => dynamicSetter || new RegExp(`(^|[^\\w$])-[A-Za-z]*${name}(?!\\w)`).test(setters);
   const defaulted = (name: string) => !!parsed.assigns?.has(name) || !!scope.reassigned?.has(name) || new RegExp(`\\$\\{${name}(\\[[^\\]]*\\])?:?=`).test(words) || attached(name);
-  const namedOnce = (name: string) => !defaulted(name) && (words.match(new RegExp(`(^|[^$\\w{])${name}(?!\\w)`, "g")) ?? []).length === 1;
+  // (Project review 7, from review 5: an option letter of the same name, the `n` of `-n`, is no
+  // other mention of the variable: `n=5; head -n$n a`. No bash builtin sets a variable named by a
+  // word that begins with `-`.)
+  const namedOnce = (name: string) => !defaulted(name) && (words.match(new RegExp(`(^|[^$\\w{-])${name}(?!\\w)`, "g")) ?? []).length === 1;
   // (Project review 5, round 6, Mythos: a name bash sets by itself is never the environment's,
   // whatever the call shows of it: `read -r < names.txt; column -t "$REPLY"`, `[[ .env =~ .* ]];
   // column "$BASH_REMATCH"`, `column "$_"` after any command.)
@@ -5035,6 +5150,81 @@ function walked(raw: string, scope: Scope): string | undefined {
 const protectedPlace = (p: string, scope: Scope) => isGuarded(p, scope) || isPiFile(p, scope) || /(^|\/)\.git(\/|$)/.test(p);
 const PROJECT_TOOLS = new Set([...DEV_TOOLS, ..."go cargo npm npx pnpm pnpx yarn bun bunx uv uvx deno poetry pipenv pdm hatch".split(" ")]);
 const plainSpelling = (w: string) => !/['"\\]/.test(w) && !/(^|[=:,])~(?!\/)/.test(w);
+// The alternatives of the braces in a word a tool expands as a glob itself (all its braces, as
+// prettier's and eslint's glob libraries do); [] for a word with no glob, undefined for one too
+// large to follow.
+function toolGlobSpellings(word: string): string[] | undefined {
+  if (!/[{*?[]/.test(word)) return [];
+  if (!word.includes("{")) return [word];
+  return expandBraces(word, "u".repeat(word.length))?.map(([w]) => w);
+}
+// Whether a glob part (between `/`, `=`, `,`, `:` or blanks) that does not begin with `*` can
+// match a protected file or directory's name: `[A]GENTS.md`, `AGENT?.md`, `.cl*`. A part that
+// begins with `*` (`*.md`, `**`) matches every name of a kind, and no dot file.
+const PROTECTED_BASENAMES = ["AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD", "AGENTS.override.md", ".git", ".claude", ".opencode"];
+function globNamesProtected(spellings: string[]): boolean {
+  for (const w of spellings) {
+    for (const part of w.split(/[\/=,:;\s]+/)) {
+      if (!/[*?[]/.test(part) || part.startsWith("*")) continue;
+      let re = "";
+      for (let k = 0; k < part.length; k++) {
+        const c = part[k];
+        if (c === "*") re += "[^/]*";
+        else if (c === "?") re += "[^/]";
+        else if (c === "[") {
+          const close = part.indexOf("]", k + 2);
+          if (close < 0) {
+            re += "\\[";
+            continue;
+          }
+          const body = part.slice(k + 1, close).replace(/^!/, "^").replace(/\\/g, "\\\\");
+          re += `[${body}]`;
+          k = close;
+        } else re += c.replace(/[.+^${}()|\\\]]/g, "\\$&");
+      }
+      let test: RegExp;
+      try {
+        test = new RegExp(`^${re}$`);
+      } catch {
+        return true;
+      }
+      if (PROTECTED_BASENAMES.some((n) => test.test(n))) return true;
+    }
+  }
+  return false;
+}
+
+// (Project review 7, from review 6: `uv run -p /tmp/x/python` runs a python from a temp
+// directory, which counts as the project's for writes, but where any program may have put one.
+// A python named by its path there goes to the decider unless the session wrote it.)
+function tempPython(name: string, args: string[], scope: Scope): Verdict | undefined {
+  if (!/^(uv|uvx|pip3?|pipx|virtualenv|poetry|pdm|hatch|pipenv)$/.test(name)) return undefined;
+  const named = args.flatMap((a, k) => (/^(-p|--python|--interpreter)$/.test(a) ? [args[k + 1] ?? ""] : /^--(python|interpreter)=/.test(a) ? [a.slice(a.indexOf("=") + 1)] : /^-p./.test(a) && /^(uv|uvx|virtualenv)$/.test(name) ? [a.slice(2)] : []));
+  for (const v of named.filter((v) => v.includes("/"))) {
+    const p = resolveWord(v, scope);
+    if (p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined) return classify(`${name} runs the python at ${v}, in a temp directory, which another program may have put there`);
+  }
+  return undefined;
+}
+
+// (Project review 7, from review 6: a system directory the user cannot write, `gcc
+// -I/usr/include/x`, `-Wl,-rpath,/usr/lib`, `cmake -DCMAKE_INSTALL_PREFIX=/usr/local` where
+// /usr/local is root's: nothing there is the session's or another user's doing. Under /usr, /lib*
+// or /opt, where it leads, with neither it nor any directory above it writable.)
+function systemPlace(p: string): boolean {
+  const real = realish(p);
+  if (!/^\/(usr|lib|lib32|lib64|libx32|opt)(\/|$)/.test(real)) return false;
+  for (let d = real; ; d = path.dirname(d)) {
+    try {
+      fs.accessSync(d, fs.constants.W_OK);
+      return false;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EACCES" && (e as NodeJS.ErrnoException).code !== "ENOENT" && (e as NodeJS.ErrnoException).code !== "EROFS") return false;
+    }
+    if (d === "/") return true;
+  }
+}
+
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
   if (!scope.root) return undefined;
   if (scope.cwd !== undefined && !isLocal(scope.cwd, scope)) return classify(`${name} runs in ${scope.cwd}, outside the project, where it reads that directory's code and config`);
@@ -5064,7 +5254,11 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Before round 8: a backstop on the word's text, whatever the reading below makes of its
     // structure: a `.git`, `.claude` or `.opencode` component or a context file's name anywhere
     // asks.)
-    if (/(^|[^\w.])\.(git|claude|opencode)([^\w.-]|$)/.test(a) || /(^|[^\w.-])(AGENTS|CLAUDE)\.(md|MD)|AGENTS\.override\.md/.test(a)) return ask(`${name} ${a.slice(0, 60)}: names a protected file or directory, which it may read as config or write`);
+    // (Project review 7, from review 6, Opus r10: and each spelling of a glob the tool expands
+    // itself, prettier's `"{AGENTS,README}.md"`, `"[A]GENTS.md"`, `".cl*/settings.json"`.)
+    const spelled = toolGlobSpellings(a);
+    if (spelled === undefined) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob too large for the check to read`);
+    else if ([a, ...spelled].some((w) => /(^|[^\w.])\.(git|claude|opencode)([^\w.-]|$)/.test(w) || /(^|[^\w.-])(AGENTS|CLAUDE)\.(md|MD)|AGENTS\.override\.md/.test(w)) || globNamesProtected(spelled)) return ask(`${name} ${a.slice(0, 60)}: names a protected file or directory, which it may read as config or write`);
     // (Round 7, Sol: a structured value with an escape the tool decodes, `{"rootDir":"\u002e\u002e"}`,
     // is one the check does not read: it goes to the decider.)
     if (/\\/.test(a) && /[{[]/.test(a)) verdict ??= classify(`${name} ${a.slice(0, 60)}: a structured value with escapes the check does not decode`);
@@ -5124,7 +5318,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Round 2, Opus: a plain name that is a link out of the project, `go test -C ext ./...`.)
     const w = walked(value, scope);
     if (w && protectedPlace(w, scope)) return ask(`${name} names ${value}, which leads to ${w}, a protected file or directory it may read as config or write`);
-    if (((pathy(value) && !isLocal(p, scope)) || !isLocal(realish(p), scope) || (!!w && !isLocal(w, scope))) && p !== "/dev/null") verdict ??= classify(`${name} names ${value}, outside the project: a place it may load code or config from, or write`);
+    if (((pathy(value) && !isLocal(p, scope)) || !isLocal(realish(p), scope) || (!!w && !isLocal(w, scope))) && p !== "/dev/null" && !systemPlace(p)) verdict ??= classify(`${name} names ${value}, outside the project: a place it may load code or config from, or write`);
   }
   return verdict;
 }

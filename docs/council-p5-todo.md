@@ -1,9 +1,52 @@
-# opencode-automode: deferred council items (project reviews 5 and 6)
+# opencode-automode: deferred council items (project reviews 5, 6 and 7)
 
-Items the review 5 council raised that were left for later sessions: hard to close precisely,
-non-blocking by CONTRIBUTING.md "Reviewing the rules", or over-asks worth relief. Each was probed
-on main 927aa35 unless marked. Fix by asking on what the check cannot read; do not read one more
-spelling.
+Items the review 5 and 6 councils raised that were left for later sessions: hard to close
+precisely, non-blocking by CONTRIBUTING.md "Reviewing the rules", or over-asks worth relief. Each
+was probed on main 927aa35 unless marked. Fix by asking on what the check cannot read; do not read
+one more spelling.
+
+## Review 7: closed before its first round (main 9b29418)
+
+Every item below was probed on 9b29418 first; the tests are in `test/council-p7.test.mts`.
+
+- Read-only programs with options that change the system or run a command: journalctl's
+  `--vacuum-*`, `--rotate`, `--flush`, `--sync`, `--relinquish-var`, `--setup-keys`,
+  `--update-catalog` (any prefix); `hostname NAME`/`-F`/`-b`; `ss -K`/`--kill`; `date -s`,
+  `--set`, a time operand; `dmesg -c`/`-C`/`-D`/`-E`/`-n`; `pacman -Fy`, `-Ssy`, `--refresh`,
+  `--sysupgrade`: ask. fastfetch's command module and configs (`--command-*`, `-c`, `--config`,
+  `-s`, `--structure`, in any case), `nm @file`, `strings @file`, `less '+!cmd'`, `bat --pager`,
+  `ldd` of a program outside the system's directories: to the model. ss, pacman and hostname
+  are in the run-time option table (`x=-K; ss "$x"`).
+- `findmnt -F "$f"`: findmnt is a reader of files named at run time.
+- `NODE_COMPILE_CACHE` in the shell's environment and not in the plugin's: the shell gets the
+  plugin's own (or none), which the sandbox covers.
+- `prettier --write "{AGENTS,README}.md"`, `"[A]GENTS.md"`, `"AGENT?.md"`, `".cl*/x"`: a dev
+  tool's own glob, brace alternatives included, is held to the protected names.
+- `uv run -p /tmp/x/python`, `uv venv -p`, `virtualenv -p`: a python named by its path in a temp
+  directory, not written by the session, goes to the model. (`clang -gcc-toolchain /tmp/x`: the
+  one-dash spelling is read as `--gcc-toolchain`, which asks.)
+- git after a `cd` out of the project (`cd .. && git status`, in a subshell too): to the model,
+  as `git -C ..`.
+- Committed credentials: git's content commands (log/whatchanged with a patch, show, diff,
+  blame, grep, cat-file, archive, stash, format-patch, ...) read a path built at run time behind
+  a real `--` as a reader does (`git log -p -- "$f"`), and a pathspec glob or magic that can match
+  a credential name in git's reading asks (`git log -p -- '.en*'`, `':(icase).ENV'`). A whole
+  history read with no pathspec stays a README Known gap.
+- `nm @opts.txt` (round 10 note), `ctest -R -- -S x.cmake` and `just --dotenv-path -- --shell`:
+  buildToolProblem reads past a `--` that follows an option word; `rustfmt --files-with-diff` is
+  no longer listed as taking a value.
+- Over-asks relieved: a `--` right after an exact long flag of a per-program list ends the
+  options in all three `--` readers (`wc --lines -- "$f"`, `du --summarize -- "$dir"`, `git
+  restore --staged -- "$f"`, `git log --oneline -- "$f"`, `git status --short -- "$f"`,
+  `journalctl --no-pager -- "$x"`); an option letter of the variable's name is no other mention
+  of it (`n=5; head -n$n a`); pytest's `-k` and `-m` values are expressions; `cmake
+  -DCMAKE_BUILD_TYPE="$t"` (and BUILD_SHARED_LIBS, BUILD_TESTING and three switches); a system
+  directory nobody but root can write is no outside place for a dev tool (`gcc
+  -I/usr/include/x`, `-Wl,-rpath,/usr/lib`, `-DCMAKE_INSTALL_PREFIX=/usr/local`).
+- Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
+  gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
+  `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
+  "e$u"` (ask already).
 
 ## Possible gaps (allow where a sibling spelling asks)
 
@@ -28,48 +71,38 @@ Closed by review 6:
 - `go run -C /other .`, `cargo run --manifest-path /other/Cargo.toml`, `uv run -p ../x/python`:
   a place outside the project named by a dev tool or package manager goes to the decider.
 
-Still open:
-
-- `journalctl --vacuum-time=1s`, `--rotate`, `--flush`, `--setup-keys`; `hostname foo`; `ss -K`
-  (need root).
-- `clang -gcc-toolchain /tmp/x`, `uv run -p /tmp/x/python`: temp dirs count as the project's (a
-  file the session wrote there is held by the write record).
-- `fastfetch --command-text`, `bat --pager '...' --paging=always` (README: programs judged by name).
-- Committed credentials read from git history behind `--` (`git log -p -- "$f"`): README Known gap.
+Still open after review 7: none of these (see "Review 7" above); the whole-history read of a
+committed credential stays a README Known gap.
 
 ## From review 6 (left open, or new)
 
-- **Next step, agreed with the maintainer:** flip build, test, lint and format tools and package
-  managers to an allowlist (as `unreadSpelling` does for find, tar and rsync): auto-allow only a
-  call whose every word is a flag from a short per-tool table or a plain relative path in the
-  project (no `..`, link, `$`, quote, bracket or `=` value beyond a short list), run in the
-  project; everything else to the model. Rounds 2 to 11 of review 6 found only new spellings of
-  places hidden in these tools' values (attached letters, comma lists, `=` values, structured
-  JSON/list values, links before `..`); reading more spellings does not converge. Measure with the
-  bench differential before and after, then delete `projectToolPlaces`' value reader.
-- git after a `cd` out of the project (`cd ../other && git commit -am x`, `cd .. && git status`)
-  allows, while `git -C ../other ...` goes to the decider (Opus r9; with the sandbox on the other
-  `.git` is read-only).
-- `findmnt -F "$f"` (journal-format files only), `NODE_COMPILE_CACHE` set in a session's
-  `event.env` but not in the plugin's environment, `pacman -Fy` (Neon r1, non-blocking).
-- `prettier --write "{AGENTS,README}.md"`: prettier's own brace glob (Opus r10, a reformat only).
-- Over-asks introduced by review 6 (to the model): `npm pack ..`; `gcc -I/usr/include/x`,
-  `gcc -Wl,-rpath,/usr/lib`, `cmake -DCMAKE_INSTALL_PREFIX=/usr/local` (places outside the
-  project); `markdownlint AGENTS.md`, `prettier --check AGENTS.md`; `cd /tmp && make`; `column -t
-  "$f"`; `cmake -B "build-$t"`; `uv run pytest "tests/$f"`, `pytest -k "$k"`; `uv run --env-file
-  .env python app.py` (credential ask); a jest config with a regex escape; `cd .. && python -m
-  pytest`; `mkdir -p sub; x=$(cd sub && pwd)`.
+- The allowlist flip for build, test, lint and format tools and package managers was replaced
+  by the maintainer's choice of a temporary plain-spelling gate (PR #17, rules.ts
+  `plainSpelling`) in front of `projectToolPlaces`' value reader. Rounds 2 to 11 of review 6
+  found only new spellings of places hidden in these tools' values; reading more of them does not
+  converge. Delete the gate once the reading covers what it sends to the model.
+- Closed by review 7: git after a `cd` out of the project, `findmnt -F "$f"`,
+  `NODE_COMPILE_CACHE` in the shell's environment, `pacman -Fy`, prettier's brace glob, and the
+  system-directory over-asks.
+- Over-asks introduced by review 6, still to the model (by design: a place outside the project,
+  a protected name, a file or directory named at run time, a cd the checks do not follow):
+  `npm pack ..`; `markdownlint AGENTS.md`, `prettier --check AGENTS.md`; `cd /tmp && make`; `column
+  -t "$f"`; `cmake -B "build-$t"`; `uv run pytest "tests/$f"`; `uv run --env-file .env python
+  app.py` (credential ask); a jest config with a regex escape; `cd .. && python -m pytest`; `mkdir
+  -p sub; x=$(cd sub && pwd)`. Relieved by review 7: `gcc -I/usr/include/x`, `-Wl,-rpath,/usr/lib`,
+  `-DCMAKE_INSTALL_PREFIX=/usr/local` (where root owns them), `pytest -k "$k"`.
 
 ## Over-asks introduced by review 5 (to the model; relief only if common and small)
 
-`git add "src/$f"`, `git checkout "feature/$n"`, `git diff "origin/$b"`, `git show "HEAD~$n"`,
-`git tag -a "v$v" -m …`, `git log "-n$n"`, `git diff HEAD~1 -- "$a" "$b"`; `npm run --silent test --
-"$p"`, `npm test "tests/$f"`, `npm run build -w "$w"`, `pnpm --filter "$pkg" test`; `cargo build -p
-"$c"`, `--features "$f"`, `cargo test "name_$x"`; `go test "./$d/..."`, `go build "./cmd/$n"`;
-`make -j "$n" all`, `make "build-$x"`, `make -kC "build/$d"`; `cmake -DCMAKE_BUILD_TYPE="$t"`;
-`gcc -I"$d"`; unquoted `head -n$N a`, `tail -n+$start`, `cut -d: -f$n`, `chown -R $USER:$USER d`;
-`n=5; head -n$n a` (name equal to the option letter); `nm -C "$f"` in a glob loop;
-`journalctl -fu "$svc"`; `man "git-$x"`; `gh auth status --json hosts`; `ls -- *` beside `-rf`.
+Still to the model: `git add "src/$f"`, `git checkout "feature/$n"`, `git diff "origin/$b"`, `git
+show "HEAD~$n"`, `git tag -a "v$v" -m …`, `git log "-n$n"`, `git diff HEAD~1 -- "$a" "$b"`; `npm
+run --silent test -- "$p"`, `npm test "tests/$f"`, `npm run build -w "$w"`, `pnpm --filter "$pkg"
+test`; `cargo build -p "$c"`, `--features "$f"`, `cargo test "name_$x"`; `go test "./$d/..."`, `go
+build "./cmd/$n"`; `make -j "$n" all`, `make "build-$x"`, `make -kC "build/$d"`; `gcc -I"$d"`;
+unquoted `head -n$N a` (N from the environment), `tail -n+$start`, `cut -d: -f$n`, `chown -R
+$USER:$USER d`; `nm -C "$f"` in a glob loop; `journalctl -fu "$svc"`; `man "git-$x"`; `gh auth
+status --json hosts`. Relieved by review 7: `n=5; head -n$n a`, `cmake -DCMAKE_BUILD_TYPE="$t"`.
+(`ls -- *` beside `-rf` allows: past `--` the name is no option.)
 
 ## Council notes
 
@@ -85,6 +118,10 @@ Still open:
   cmp, comm, column, sha256sum, tac, paste, join, fold, truncate, shred, seq). No dangerous letter
   found among these; closing it bluntly costs `head -n"$n" a` (asserted allow in round 5).
 - `set -- x -delete; find . -name "$*"` and `find . -name "$(echo "$@")"` allow (one word in bash).
+- (Relieved by review 7 for the exact long flags in guard.ts DASH_DASH_LONG and
+  GIT_DASH_DASH_LONG; a prefix or an unlisted long option keeps the end soft. Still soft: `go test
+  -v -- "$x"`, `git stash push --keep-index -- "$f"`, `git rm --cached -- "$f"` (rm's own reading),
+  `pytest -x -- "$x"` (pytest runs the file).)
 - Round 8 over-ask: a long flag right before `--` makes the end soft, so `wc --lines -- "$f"`,
   `du --summarize -- "$dir"`, `git grep --line-number -- "$p"` go to the model (short clusters of
   known flags do not). Relief: a list of long flags per program.
@@ -116,4 +153,5 @@ Still open:
 - `rustfmt --files-with-diff` is listed as a value option but is a flag (table error only).
 - The three `--` readers (`behindDashDash`, `riskyWord`, `listOptions`) judge the word before a
   `--` slightly differently (Opus r10 note): a count, and expansions in that word. No allow
-  results; worth unifying if they are ever merged.
+  results; worth unifying if they are ever merged. (Review 7: they share the long-flag table.)
+- Closed by review 7: `nm @file`, the build tools' `--` after an option word, the rustfmt table.
