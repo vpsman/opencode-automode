@@ -223,6 +223,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   --overwrite and the dashboard modes (-T, -D, -M, --extra-submit) ask. The certificate exemption
   (`cert`, `chain`, `public`, `ca` in a name) passed `.env.ca`: a credential's own name
   (`.env.*`, `credentials.*`, `secrets.*`, `id_*`) keeps no exemption.
+- Round 39 (Opus 8, Sol 8): the exemption still passed `ca.key`, `cert.pfx`, `client-cert.p12`,
+  service-account JSON and `.env.pub`. It now holds only for a certificate's own file type
+  (`.crt`, `.cer`, `.pem`, `.der`, `.csr`) with no `key`/`priv` in the name, outside every
+  credential directory and path; `.pub` is public except for a credential's own name.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

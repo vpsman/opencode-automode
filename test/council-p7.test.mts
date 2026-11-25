@@ -674,3 +674,8 @@ test("round 38 (Opus): ctest's --overwrite and dashboard runs ask; a credential'
   await all("ask", ["ctest -T Build --overwrite BuildCommand=./evil.sh", "ctest -D ExperimentalConfigure", "ctest -T memcheck --overwrite MemoryCheckCommand=/usr/bin/env", "ctest --overwrite=MemoryCheckCommand=x", "cat .env.ca", "cat .env.public"]);
   await all("allow", ["ctest -j4 --output-on-failure", "ctest -R foo", "cat ca.pem", "cat cert.pem", "cat .env.example"]);
 });
+
+test("round 39 (Opus, Sol): the certificate exemption is for certificate file types only, never a credential's own name or a credential directory", async () => {
+  await all("ask", ["cat pki/private/ca.key", "cat certs/server-cert.key", "cat client-cert.p12", "cat cert.pfx", "cat chain.jks", "cat certbot-service-account.json", "cat .env.pub", "cat service-account-ca.json", "cat service-account-public.json", "cat ~/.config/gh/ca.crt"]);
+  await all("allow", ["cat ca.pem", "cat cert.pem", "cat fullchain.pem", "cat ca.crt", "cat id_rsa.pub", "cat ~/.ssh/id_ed25519.pub", "cat .env.example"]);
+});

@@ -495,21 +495,25 @@ export const SECRET_PATHS = [
   ...["fish/fish_history", "atuin"].map((p) => path.join(XDG_DATA_DIR, p)),
 ];
 
+// A credential's own name: no public-key or certificate spelling makes it a public file
+// (project review 7, rounds 38 and 39, Opus, Sol: `.env.ca`, `.env.pub`, `service-account-ca.json`).
+const CREDENTIAL_OWN = /^(\.env(\.|$)|credentials\.|secrets?\.)|service[-_]?(account|principal)/i;
 function isSecretPath(p: string): boolean {
   const name = path.basename(p);
-  // Public keys, host lists, client settings, env templates and certificates hold nothing secret.
-  if (/\.pub$|^known_hosts|^authorized_keys$|^\.env\.(example|sample|template|dist|defaults?)$/i.test(name)) return false;
-  if (/\/\.(ssh|aws)\/config$/.test(p)) return false;
-  // (Project review 7, round 36, Opus: not in a credential directory, where `ca`, `user_ca` name
-  // a CA's private key. Round 38, Opus: nor for a credential's own name, `.env.ca`, a region's
-  // env file.)
-  if (/cert|chain|public|(^|[._-])ca([._-]|$)/i.test(name) && !/priv|key/i.test(name.replace(/\.key$/i, "")) && !SECRET_PLACES.some((place) => place.test(p)) && !/^(\.env(\.|$)|credentials\.|secrets?\.|id_(rsa|dsa|ecdsa|ed25519))/i.test(name)) return false;
-  if (SECRET_PLACES.some((place) => place.test(p)) || SECRET_NAMES.test(name)) return true;
+  const at = path.resolve(p);
   // By prefix, on the resolved text: the sandbox's walk asks this of every dotfile it meets, and
   // `within` (path.relative) against each of these paths made a walk of a large tree miss its
   // time limit.
-  const at = path.resolve(p);
-  return SECRET_PATHS.some((d) => at === d || at.startsWith(d + "/"));
+  const inSecretPath = SECRET_PATHS.some((d) => at === d || at.startsWith(d + "/"));
+  const inPlace = SECRET_PLACES.some((place) => place.test(p));
+  // Public keys, host lists, client settings and env templates hold nothing secret.
+  if ((/\.pub$/i.test(name) && !CREDENTIAL_OWN.test(name)) || /^known_hosts|^authorized_keys$|^\.env\.(example|sample|template|dist|defaults?)$/i.test(name)) return false;
+  if (/\/\.(ssh|aws)\/config$/.test(p)) return false;
+  // Certificates: only a certificate's own file type, with no `key` or `priv` in its name, and not
+  // in a credential directory (round 36, Opus: `~/.ssh/user_ca` is a CA's private key; round 39,
+  // Opus: `ca.key`, `cert.pfx`, `client-cert.p12` hold keys).
+  if (/\.(crt|cer|pem|der|csr)$/i.test(name) && /cert|chain|public|(^|[._-])ca([._-]|$)/i.test(name) && !/priv|key/i.test(name) && !CREDENTIAL_OWN.test(name) && !inPlace && !inSecretPath) return false;
+  return inPlace || SECRET_NAMES.test(name) || inSecretPath;
 }
 
 // The home directory of a user by name, as bash's `~name` finds it (round 11, Opus).
