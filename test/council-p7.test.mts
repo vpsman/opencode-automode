@@ -522,3 +522,8 @@ test("round 17 (Opus): status/commit -v and the interactive -p modes are content
   await all("ask", ['git status --verbose -- "$(git diff --cached --name-only)"', 'git status -v -- "$f"', 'git status -v -- ":(icase).ENV"', 'git commit --dry-run -v -- ":(icase).ENV"', 'git add -p -- ":(icase).ENV"', 'git add -p -- "$f"', 'git reset -p -- ":(icase).ENV"', 'git restore --staged -p -- ":(icase).ENV"']);
   await all("allow", ["git status", "git status -sb", 'git status --short -- "$f"', 'git add -A -- "$f"', "git commit -am x", "git checkout -b feat", "git add -u"]);
 });
+
+test("round 18 (Opus, Sol): interactive add/commit and the --v prefix are diff modes", async () => {
+  await all("ask", ["git status --v -- ':(icase).ENV'", "git commit --v -- '*'", "printf 'd\\n1\\n\\nq\\n' | git add -i -- '*'", "git add --interactive -- ':(glob)*'", "git commit --interactive -- '*'", 'git add -Ni -- ".en*"']);
+  await all("allow", ["git commit -i -m x -- a.txt", "git status", "git commit -m x"]);
+});

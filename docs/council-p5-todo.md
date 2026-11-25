@@ -141,6 +141,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   checkout and stash (`git status -v -- ":(icase).ENV"`); the relief that let `--verbose`/`-v`
   end status's options is withdrawn. Notes left: `pytest -p <importable module>` past `--`
   (pytest's preparse); `GIT_CONFIG_NOSYSTEM=2` read as false (it only adds a file to read).
+- Round 18 (Opus 8, Sol 8), both also on main: interactive add (`-i`, `--interactive`) and
+  commit (`--interactive`) print the staged patch through their diff action; `--v` abbreviates
+  `--verbose`. Both are diff modes now. With no pathspec they stay the whole-history Known gap.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

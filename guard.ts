@@ -2125,8 +2125,11 @@ const GIT_CONTENT = new Set(["log", "show", "diff", "blame", "annotate", "grep",
 // restore, commit, checkout and stash.
 export function gitDiffMode(sub: string, rest: string[]): boolean {
   const short = (a: string, letter: string) => /^-[a-zA-Z]/.test(a) && !a.startsWith("--") && a.slice(1).includes(letter);
-  const long = (a: string, name: string) => a.split("=")[0].length >= 4 && name.startsWith(a.split("=")[0]);
+  const long = (a: string, name: string) => a.split("=")[0].length >= 3 && name.startsWith(a.split("=")[0]);
   if ((sub === "status" || sub === "commit") && rest.some((a) => short(a, "v") || long(a, "--verbose"))) return true;
+  // (Round 18, Opus, Sol: and interactive add/commit, whose diff action prints the staged
+  // patch; commit's `-i` is `--include`.)
+  if ((sub === "add" && rest.some((a) => short(a, "i") || long(a, "--interactive"))) || (sub === "commit" && rest.some((a) => long(a, "--interactive")))) return true;
   return ["add", "reset", "restore", "commit", "checkout", "stash"].includes(sub) && rest.some((a) => short(a, "p") || long(a, "--patch"));
 }
 function gitShowsContent(args: string[]): number | undefined {
