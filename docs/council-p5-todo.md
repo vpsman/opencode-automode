@@ -62,8 +62,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   cross-check 2): any git command given a blob's hash or a ref or note that points at one (`git
   show <hash>`, `git diff <hash> <hash>`, `git grep . <hash>`, `git tag x <hash>; git cat-file -p
   x`, `git notes add -C <hash>; git notes show`): asking on every hex word would catch `git show
-  abc1234` of a commit; #18's `configAsk` reads `/etc/gitconfig`, while a git built
-  with another prefix reads `$(prefix)/etc/gitconfig` (Opus r2 note: rare installs).
+  abc1234` of a commit; and (round 3, Opus, blocking) #18's `configAsk` read `/etc/gitconfig`, while a
+  git built with another prefix (Linuxbrew, conda, a source build, a wrapper) reads another
+  file: git is now asked, `git var GIT_CONFIG_SYSTEM`, and the hooksPath shortcut is taken only
+  where it answered. Round 3 notes left: `git add -- "$f"` allows by rule while `git add -- .env`
+  asks (staging shows nothing; the sandbox hides the file); with no pathspec or a directory
+  pathspec git's content commands read committed credentials (README Known gap).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

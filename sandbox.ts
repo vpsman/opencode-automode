@@ -666,6 +666,7 @@ function configAsk(file: string, word: RegExp): boolean {
 // your own, the common directory's and the git directory's own. Undefined when the common
 // directory cannot be told.
 function configFilesOf(gitDir: string): string[] | undefined {
+  if (!systemGitConfigSure()) return undefined;
   const files = [...(systemGitConfig() === undefined ? [] : [systemGitConfig()!]), ...globalGitConfigs(), path.join(gitDir, "config"), path.join(gitDir, "config.worktree")];
   let common: string;
   try {
@@ -755,9 +756,29 @@ export function globalGitConfigs(): string[] {
 // same: gitElsewhere): `GIT_CONFIG_SYSTEM` where set, `/etc/gitconfig` otherwise, none under
 // `GIT_CONFIG_NOSYSTEM` (a boolean to git; only a plain "yes" spelling of it is taken here, so
 // that what is not read is never one git reads).
+// (Project review 7, round 3, Opus: the file git reads is fixed when git is built, `$(prefix)/etc/
+// gitconfig` for Linuxbrew, conda or a source build, or a wrapper's GIT_CONFIG_SYSTEM: git is
+// asked, `git var GIT_CONFIG_SYSTEM`, once for each environment and PATH. `systemGitConfigSure`
+// says whether it answered; where it did not (git before 2.42) nothing that relies on knowing the
+// file, the hooksPath shortcut of #18, takes it for granted.)
+const systemConfigAnswers = new Map<string, string | undefined>();
+function askedSystemConfig(): string | undefined {
+  const key = `${process.env.GIT_CONFIG_SYSTEM ?? "\0"}\0${process.env.PATH ?? ""}`;
+  if (!systemConfigAnswers.has(key)) {
+    const r = gitRun(["var", "GIT_CONFIG_SYSTEM"]);
+    // (Cross-check, Sol: the name exactly as git prints it, less its newline; a name with blanks
+    // at either end is a name of its own.)
+    const out = r.status === 0 ? r.out.replace(/\n$/, "") : "";
+    systemConfigAnswers.set(key, out && !out.includes("\n") && path.isAbsolute(out) ? out : undefined);
+  }
+  return systemConfigAnswers.get(key);
+}
 export function systemGitConfig(): string | undefined {
   if (/^\s*(1|true|yes|on)\s*$/i.test(process.env.GIT_CONFIG_NOSYSTEM ?? "")) return undefined;
-  return process.env.GIT_CONFIG_SYSTEM ?? "/etc/gitconfig";
+  return askedSystemConfig() ?? process.env.GIT_CONFIG_SYSTEM ?? "/etc/gitconfig";
+}
+export function systemGitConfigSure(): boolean {
+  return /^\s*(1|true|yes|on)\s*$/i.test(process.env.GIT_CONFIG_NOSYSTEM ?? "") || askedSystemConfig() !== undefined;
 }
 
 // A core.hooksPath that a file read only under a condition sets (twelfth pass, the maintainer's

@@ -13,6 +13,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_ASK, decideShell, SessionState, takeMoment, type Guard } from "../decide.ts";
+import { plan } from "../sandbox.ts";
 SessionState.moment = takeMoment;
 import { compileRules } from "../rules.ts";
 import { DEFAULT_CLASSIFIER } from "../kev.ts";
@@ -279,4 +280,34 @@ test("over-asks relieved: long flags before `--`, option letters, pytest express
     "gcc -I/home/x a.c",
     "gcc -I/usr/../home/x a.c",
   ]);
+});
+
+test("round 3 (Opus): a git whose system config is not /etc/gitconfig, and names a hooks path there, gets it protected", () => {
+  // (A wrapper on PATH stands for a git built with another prefix; it sits in the home, as the
+  // plugin's own git leaves temp directories out of its PATH.)
+  const work = fs.mkdtempSync(path.join(os.homedir(), "sysgit-"));
+  const project = path.join(work, "proj");
+  try {
+    fs.mkdirSync(path.join(project, ".githooks"), { recursive: true });
+    execFileSync("git", ["init", "-q", project]);
+    // (Cross-check, Sol: a name that ends in a blank is git's name, not one trimmed of it.)
+    fs.writeFileSync(path.join(work, "gitconfig "), "[core]\n\thooksPath = .githooks\n");
+    const gitExe = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    fs.mkdirSync(path.join(work, "bin"));
+    fs.writeFileSync(path.join(work, "bin", "git"), `#!/bin/sh\nGIT_CONFIG_SYSTEM='${path.join(work, "gitconfig ")}' exec '${gitExe}' "$@"\n`, { mode: 0o755 });
+    const before = process.env.PATH;
+    const nosystem = process.env.GIT_CONFIG_NOSYSTEM;
+    process.env.PATH = `${path.join(work, "bin")}:${before}`;
+    // (test/run.mjs keeps git from every system file; this test needs the wrapper's one read.)
+    delete process.env.GIT_CONFIG_NOSYSTEM;
+    try {
+      const p = plan({ projectRoots: [project], allowedPaths: [], cacheDirs: [], gitWritable: false, exposeSsh: false, keepSockets: [], showPaths: [], hidePaths: [], project });
+      assert.ok(p.problem !== undefined || p.ro.includes(path.join(fs.realpathSync(project), ".githooks")), `ro: ${p.ro.join(" ")}`);
+    } finally {
+      process.env.PATH = before;
+      if (nosystem !== undefined) process.env.GIT_CONFIG_NOSYSTEM = nosystem;
+    }
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 });
