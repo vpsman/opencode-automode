@@ -919,7 +919,11 @@ message), which is why pushes and ssh use deterministic rules instead.
   object store, which is not searched. Their pathspecs are read for one: a glob, an escape or a
   magic pathspec (`git log -p -- '*.local'`, `':(icase).ENV'`), which git matches against
   every file it ever held, asks, and a path built at run time behind their `--` (`git log -p --
-  "$f"`) goes to the model. `cat "$(printf .env)"` is
+  "$f"`) goes to the model, as do objects and paths they read from their input (`git cat-file
+  --batch`, `git log -p --stdin`) and `git cat-file` of what an object named by hash, peeled to a blob
+  or read from its input holds. Any other git command given a blob's hash, or a ref or
+  note that points at one (`git show <hash>`, `git diff <hash> <hash>`, `git grep . <hash>`, a
+  tag made for it), is not caught: the hash names no file the check could read. `cat "$(printf .env)"` is
   not an ask by rule: it goes to the model, and the sandbox hides the file. Credential files in
   the temp directories are not searched for, nor are sockets elsewhere under `$HOME`.
   **Names are judged as the tree stands before the call.** A path is judged where the kernel's

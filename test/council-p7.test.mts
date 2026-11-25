@@ -204,6 +204,32 @@ test("round 1 (Sol): any prefix of a system-changing long option asks", async ()
   await all("ask", ["ss --k", "dmesg --cl", "journalctl --vac=1s", "pacman -Ss foo --ref"]);
 });
 
+test("round 2 (Sol, Opus): summary flags beside one that prints lines; objects and paths read from git's input or named by hash; pacman -Ssc", async () => {
+  await all("ask", [
+    'for f in .env a; do git diff --stat --check -- "$f"; done',
+    "echo HEAD~1:.env | git cat-file --batch",
+    "printf 'contents HEAD~1:.env\\n' | git cat-file --batch-command",
+    "git cat-file --batch-all-objects --batch",
+    "printf 'HEAD\\n--\\n.env\\n' | git log -p --stdin",
+    "git show --stdin < revs.txt",
+    "git whatchanged -p --stdin < revs.txt",
+    "git cat-file -p 7c1c8c33",
+    "pacman -Ssc foo",
+    // (Cross-checks: abbreviations, a hash with a suffix, `--stdin` of every content command,
+    // `--clean`.)
+    "printf 'contents HEAD~1:.env\\n' | git cat-file --batch-co",
+    "git cat-file -p -- 39bae2e938d7ee2bd59415b39a044456d0ffcb16",
+    "git cat-file -p 65ec2679^{blob}",
+    "git cat-file -p v1^{}",
+    "git cat-file blob v1",
+    "printf 'HEAD~1\\nHEAD\\n--\\n.env\\n' | git diff --stdin",
+    "git format-patch --stdout --stdin -1 < x",
+    "pacman -Ss --clean foo",
+    "pacman -Ss --cle foo",
+  ]);
+  await all("allow", ['git diff --stat -- "$f"', 'git diff --cached --name-only -- "$f"', "git cat-file -t HEAD", "git cat-file -s HEAD", "git cat-file -p HEAD", "git cat-file -p HEAD:src/a.ts", "git cat-file --batch-check < x", "git show HEAD", "pacman -Ss foo", "pacman -Ss --color=never foo"]);
+});
+
 test("a python named by its path in a temp directory goes to the decider", async () => {
   await all("ask", ["uv run -p /tmp/x/python pytest", "uv run --python=/tmp/x/python pytest", "uv venv -p /tmp/x/python", "virtualenv -p /tmp/x/py v"]);
   await all("allow", ["uv run -p3.12 pytest", "uv run pytest"]);

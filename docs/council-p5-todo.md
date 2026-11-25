@@ -54,6 +54,16 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   Over-asks this leaves: `git log -p -- "*.ts"`, `git diff -- ':!package-lock.json'` (its reason
   says "credential file"), `cd src && git log -p -- *.yml` where the glob matches there, `pytest
   -k "$k"`.
+- Round 2 (Opus 9, Sol 9): `git diff --stat --check -- "$f"` (a summary flag beside one that
+  prints lines) and, also on main, git's objects and paths read from its input (`cat-file
+  --batch`, `log -p --stdin`, for every content command) and `cat-file` of any object but its
+  type, size or existence (`-t`, `-s`, `-e`, `--batch-check`), `pacman -Ssc`, `--clean`:
+  closed. Left (README Known gap, Opus r2
+  cross-check 2): any git command given a blob's hash or a ref or note that points at one (`git
+  show <hash>`, `git diff <hash> <hash>`, `git grep . <hash>`, `git tag x <hash>; git cat-file -p
+  x`, `git notes add -C <hash>; git notes show`): asking on every hex word would catch `git show
+  abc1234` of a commit; #18's `configAsk` reads `/etc/gitconfig`, while a git built
+  with another prefix reads `$(prefix)/etc/gitconfig` (Opus r2 note: rare installs).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

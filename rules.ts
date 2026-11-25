@@ -3843,6 +3843,27 @@ function gitCall(args: string[], scope: Scope): Verdict {
     opts.some((a) => (long !== undefined && longIs(a, long)) || (letter !== undefined && shortIn(a, letter, valued)));
   const words = operands(opts);
   if (rest.some((a) => /^[\w+.-]+::/.test(a))) return classify(`git ${sub} through a remote helper, which runs a program`);
+  // (Project review 7, round 2, Opus: objects and paths git reads from its input, `echo
+  // HEAD~1:.env | git cat-file --batch`, `git log -p --stdin`, and a blob named by its hash, `git
+  // cat-file -p 7c1c8c3`, are places the credential check cannot read.)
+  // (Cross-checks, Opus, Sol: `--batch-co` abbreviates `--batch-command`, `<hash>^{blob}`
+  // names a blob too; `diff` and `format-patch` read `--stdin` as well.) cat-file passes only
+  // where it prints what an object is, not what it holds: `-t`, `-s`, `-e`, `--batch-check`.
+  if (sub === "cat-file") {
+    const meta = (a: string) => /^-[tse]$/.test(a) || (a.split("=")[0].length >= 10 && "--batch-check".startsWith(a.split("=")[0])) || /^--(batch-all-objects|buffer|unordered|follow-symlinks|allow-unknown-type)$/.test(a) || a === "-Z";
+    // Content (`-p`, a type, `--textconv`, `--filters`) only of objects named `<rev>:<path>`,
+    // whose path the credential check reads, or by a ref name: not by a hash, not peeled to a
+    // blob (`^{blob}`, `^{}`), and never from the input (`--batch`, `--batch-command`).
+    const named = (w: string) => !/^[0-9a-f]{4,}/i.test(w) && !/\^\{(blob|)\}/.test(w);
+    const content = (a: string) => a === "-p" || /^--(textconv|filters)$/.test(a) || /^--path=/.test(a);
+    const flags = opts.filter((a) => a.startsWith("-"));
+    const metaOnly = flags.some((a) => /^-[tse]$/.test(a) || /^--batch-ch/.test(a)) && flags.every(meta);
+    // (Every word, those behind `--` too; `cat-file blob <tag>` peels the tag to its blob.)
+    const objects = rest.filter((a) => !a.startsWith("-"));
+    const plainContent = flags.every((a) => content(a) || a === "--") && objects.every(named) && !(objects[0] === "blob" && !(objects[1] ?? "").includes(":"));
+    if (!metaOnly && !plainContent) return classify("git cat-file that prints what objects hold, named on its input, by hash or by a name the credential check cannot place");
+  }
+  if (["log", "show", "whatchanged", "diff-tree", "diff", "format-patch", "blame", "annotate", "grep", "archive", "stash", "range-diff", "difftool"].includes(sub) && opts.some((a) => a === "--stdin" || (a.length >= 5 && "--stdin".startsWith(a)))) return classify(`git ${sub} --stdin reads the revisions and paths it shows from its input`);
   // Options that run a program: upload-pack and receive-pack for the transports, --exec for
   // archive and rebase, --template hooks.
   if (opt("upload-pack") || opt("receive-pack") || opt("template") || (sub === "clone" && opt(undefined, "u", "obcj")) || (["archive", "ls-remote"].includes(sub) && opt("exec"))) {
@@ -4695,9 +4716,10 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if (name === "sysctl") return worst(verdict, args.some((a) => a === "-w" || a.includes("=")) ? ask("sysctl changes kernel settings") : ALLOW);
   if (name === "pacman" || name === "paru" || name === "yay") {
     // (Project review 7, from review 6, Neon: `-Fy`, `-Ssy`, `-Siu` refresh the databases or
-    // upgrade: a y or u letter with -S or -F, or a long spelling of either, asks.)
+    // upgrade, and round 2, Opus: `-Ssc` cleans the cache: a y, u or c letter with -S or -F, or a
+    // long spelling of one, asks.)
     const sync = /^-[A-Za-z]*[SF]/.test(args[0] ?? "");
-    const refresh = args.some((a) => (sync && /^-[A-Za-z]*[yu]/.test(a) && !a.startsWith("--")) || ["refresh", "sysupgrade", "downloadonly"].some((o) => longIs(a, o)));
+    const refresh = args.some((a) => (sync && /^-[A-Za-z]*[yuc]/.test(a) && !a.startsWith("--")) || ["refresh", "sysupgrade", "downloadonly", "clean"].some((o) => longIs(a, o)));
     return worst(verdict, /^-(Q|Ss|Si|Sl|Sg|F|T|V|h)/.test(args[0] ?? "-h") && !refresh ? ALLOW : ask(`${name} changes system packages`));
   }
   if (name === "npm" && operands(args)[0] === "config" && ["set", "delete", "edit"].includes(operands(args)[1])) {

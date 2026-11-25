@@ -2126,8 +2126,10 @@ function gitShowsContent(args: string[]): number | undefined {
   if (!GIT_CONTENT.has(args[i] ?? "")) return undefined;
   const own = args.slice(i + 1, args.indexOf("--", i + 1) < 0 ? undefined : args.indexOf("--", i + 1));
   // (diff, show and stash show none with only a summary asked for and no patch.)
-  const patch = (a: string) => /^-[a-zA-Z0-9]*[pu][a-zA-Z0-9]*$|^-U\d*$|^--(patch|unified|patch-with-stat|patch-with-raw|word-diff|color-words|function-context|binary)(=|$)/.test(a);
-  if (["diff", "show", "stash"].includes(args[i]) && own.some((a) => /^(-s|--(stat|shortstat|numstat|name-only|name-status|no-patch|quiet|dirstat|summary|raw))(=.*)?$/.test(a)) && !own.some(patch)) return undefined;
+  // (Round 2, Sol: only where every option is one of these; `--check` beside `--stat` prints
+  // lines.)
+  const summary = /^(-s|--(stat|shortstat|numstat|name-only|name-status|no-patch|quiet|dirstat|summary|raw))(=.*)?$/;
+  if (["diff", "show", "stash"].includes(args[i]) && own.some((a) => summary.test(a)) && own.every((a) => summary.test(a) || /^--(cached|staged|no-color|no-renames)$/.test(a) || !a.startsWith("-"))) return undefined;
   // (log and whatchanged show what files hold only with a patch, as credentialRead in rules.ts
   // reads it: any option that may ask for one counts.)
   if ((args[i] === "log" || args[i] === "whatchanged") && !own.some((a) => /^(-[a-zA-Z0-9]*[pumcW][a-zA-Z0-9]*|-U\d*|-L.*|--.*)$/.test(a) && !/^--(oneline|stat|shortstat|numstat|name-only|name-status|graph|decorate|no-decorate|all|reverse|follow|no-merges|first-parent|abbrev-commit|date=\S+|format=\S+|pretty=\S+|author=.*|since=.*|until=.*|grep=.*|max-count=\d+|summary|topo-order|date-order|relative-date)$/.test(a))) return undefined;
