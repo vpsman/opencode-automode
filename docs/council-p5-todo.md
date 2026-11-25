@@ -133,6 +133,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 15 (Opus 10, Sol 9): `git shortlog`/`git rev-list` with the pickaxe are content
   commands too (also on main); Opus's notes taken: uv's `--project`/`--directory`/`--env-file`
   in a temp directory join the temp-python ask.
+- Round 16 (Opus 8, Sol 9), both also on main: `git reflog` (log's options, `-p` included) is a
+  content command too; rev-list, shortlog and reflog with `--stdin` go to the decider (over-ask:
+  `git shortlog --stdin` with no pickaxe).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

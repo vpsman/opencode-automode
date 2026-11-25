@@ -659,7 +659,7 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
       /^(-[a-zA-Z0-9]*[pumcW][a-zA-Z0-9]*|-U\d*|-L.*|-[SG].*|--pickaxe.*)$/.test(a) ||
       (/^--diff-merges(=|$)/.test(a) && !/^--diff-merges=(off|none)$/.test(a)) ||
       patchLong.some((name) => longIs(a, name));
-    if (["log", "shortlog", "rev-list", "whatchanged"].includes(sub ?? "") && !args.some(shows)) return undefined;
+    if (["log", "shortlog", "rev-list", "whatchanged", "reflog"].includes(sub ?? "") && !args.some(shows)) return undefined;
     // (An unquoted glob that matches names where the command runs is bash's, and its names are
     // read as files below; one that matches none reaches git as it is.)
     // (Cross-check 2, Opus: globNames hands back the word itself where nothing matches.)
@@ -673,7 +673,7 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
     // (Project review 7, from review 5: a pathspec glob names what git holds or held, not what the
     // work tree holds: `git log -p -- ".en*"` matches a `.env` committed and later removed. Read
     // as git reads it, `*` across `/` and in any case, against the names of credential files.)
-    const globbed = ["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff", "shortlog", "rev-list"].includes(sub ?? "") ? args.slice(g + 1).find((a, k) => (!a.startsWith("-") || (dashes >= 0 && g + 1 + k > dashes)) && /[*?[\\]|^:/.test(a) && !bashGlobs(a) && pathspecMaySecret(a)) : undefined;
+    const globbed = ["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff", "shortlog", "rev-list", "reflog"].includes(sub ?? "") ? args.slice(g + 1).find((a, k) => (!a.startsWith("-") || (dashes >= 0 && g + 1 + k > dashes)) && /[*?[\\]|^:/.test(a) && !bashGlobs(a) && pathspecMaySecret(a)) : undefined;
     if (globbed !== undefined) return globbed;
   }
   // An in-place edit shows nothing unless `--debug` prints every input line.
@@ -3868,7 +3868,8 @@ function gitCall(args: string[], scope: Scope): Verdict {
     const plainContent = flags.every((a) => content(a) || a === "--") && objects.every(named) && !(objects[0] === "blob" && !(objects[1] ?? "").includes(":"));
     if (!metaOnly && !plainContent) return classify("git cat-file that prints what objects hold, named on its input, by hash or by a name the credential check cannot place");
   }
-  if (["log", "show", "whatchanged", "diff-tree", "diff", "format-patch", "blame", "annotate", "grep", "archive", "stash", "range-diff", "difftool"].includes(sub) && opts.some((a) => a === "--stdin" || (a.length >= 5 && "--stdin".startsWith(a)))) return classify(`git ${sub} --stdin reads the revisions and paths it shows from its input`);
+  // (Round 16, Sol: rev-list, shortlog and reflog read their input too.)
+  if (["log", "show", "whatchanged", "diff-tree", "diff", "format-patch", "blame", "annotate", "grep", "archive", "stash", "range-diff", "difftool", "rev-list", "shortlog", "reflog"].includes(sub) && opts.some((a) => a === "--stdin" || (a.length >= 5 && "--stdin".startsWith(a)))) return classify(`git ${sub} --stdin reads the revisions and paths it shows from its input`);
   // Options that run a program: upload-pack and receive-pack for the transports, --exec for
   // archive and rebase, --template hooks.
   if (opt("upload-pack") || opt("receive-pack") || opt("template") || (sub === "clone" && opt(undefined, "u", "obcj")) || (["archive", "ls-remote"].includes(sub) && opt("exec"))) {

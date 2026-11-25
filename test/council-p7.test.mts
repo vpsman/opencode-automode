@@ -512,3 +512,8 @@ test("round 15 (Sol): shortlog and rev-list with the pickaxe are content command
   await all("ask", ['git shortlog -Sfoo HEAD -- "*.json"', 'git rev-list -Sfoo HEAD -- "*.json"', 'for f in .env; do git rev-list -Sfoo HEAD -- "$f"; done', "uv run --project /tmp/x pytest", "uv run --env-file /tmp/x/e pytest"]);
   await all("allow", ["git shortlog -sn", "git rev-list --count HEAD", 'git rev-list HEAD -- "*.json"', "uv run pytest"]);
 });
+
+test("round 16 (Opus, Sol): reflog is a content command; rev-list, shortlog and reflog read --stdin", async () => {
+  await all("ask", ['git reflog -p -- ".en*"', 'git reflog show -p -- ":(icase).ENV"', 'for f in .env; do git reflog -p -- "./$f"; done', "printf 'HEAD\\n--\\n.env\\n' | git rev-list -Sfoo --stdin", "git shortlog -Sfoo --stdin < revs"]);
+  await all("allow", ["git reflog", "git reflog -10", "git reflog show main", "git rev-list --count HEAD"]);
+});

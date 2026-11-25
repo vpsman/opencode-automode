@@ -2119,7 +2119,7 @@ const READS_NO_FILE = new Set("true false : pwd echo printf test [ export unset 
 // For git's commands that show what files hold (`log` with its patches, `show`, `diff`, `blame`,
 // `grep`, ...): the place of their real `--` in the words after `git`, counted from 1; undefined
 // for any other call. git's own options before the command are read as git reads them.
-const GIT_CONTENT = new Set(["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff", "shortlog", "rev-list"]);
+const GIT_CONTENT = new Set(["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff", "shortlog", "rev-list", "reflog"]);
 function gitShowsContent(args: string[]): number | undefined {
   let i = 0;
   for (; i < args.length && args[i].startsWith("-"); i++) if (/^-[Cc]$/.test(args[i]) || /^--(git-dir|work-tree|namespace|attr-source)$/.test(args[i])) i++;
@@ -2133,7 +2133,8 @@ function gitShowsContent(args: string[]): number | undefined {
   // (log and whatchanged show what files hold only with a patch, as credentialRead in rules.ts
   // reads it: any option that may ask for one counts.)
   // (Round 15, Sol: shortlog and rev-list read content with the pickaxe, as log does.)
-  if (["log", "whatchanged", "shortlog", "rev-list"].includes(args[i]) && !own.some((a) => /^(-[a-zA-Z0-9]*[pumcWSG].*|-U\d*|-L.*|--.*)$/.test(a) && !/^--(oneline|stat|shortstat|numstat|name-only|name-status|graph|decorate|no-decorate|all|reverse|follow|no-merges|first-parent|abbrev-commit|date=\S+|format=\S+|pretty=\S+|author=.*|since=.*|until=.*|grep=.*|max-count=\d+|summary|topo-order|date-order|relative-date)$/.test(a))) return undefined;
+  // (Round 16, Opus: and reflog, which takes log's options.)
+  if (["log", "whatchanged", "shortlog", "rev-list", "reflog"].includes(args[i]) && !own.some((a) => /^(-[a-zA-Z0-9]*[pumcWSG].*|-U\d*|-L.*|--.*)$/.test(a) && !/^--(oneline|stat|shortstat|numstat|name-only|name-status|graph|decorate|no-decorate|all|reverse|follow|no-merges|first-parent|abbrev-commit|date=\S+|format=\S+|pretty=\S+|author=.*|since=.*|until=.*|grep=.*|max-count=\d+|summary|topo-order|date-order|relative-date)$/.test(a))) return undefined;
   const dashes = args.indexOf("--", i + 1);
   return dashes < 0 ? undefined : dashes + 1;
 }
