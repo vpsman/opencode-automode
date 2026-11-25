@@ -673,7 +673,7 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
     // (Project review 7, from review 5: a pathspec glob names what git holds or held, not what the
     // work tree holds: `git log -p -- ".en*"` matches a `.env` committed and later removed. Read
     // as git reads it, `*` across `/` and in any case, against the names of credential files.)
-    const globbed = ["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff"].includes(sub ?? "") ? args.slice(g + 1).find((a, k) => (!a.startsWith("-") || (dashes >= 0 && g + 1 + k > dashes)) && /[*?[\\]|^:/.test(a) && !bashGlobs(a) && pathspecMaySecret(a)) : undefined;
+    const globbed = ["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff", "shortlog", "rev-list"].includes(sub ?? "") ? args.slice(g + 1).find((a, k) => (!a.startsWith("-") || (dashes >= 0 && g + 1 + k > dashes)) && /[*?[\\]|^:/.test(a) && !bashGlobs(a) && pathspecMaySecret(a)) : undefined;
     if (globbed !== undefined) return globbed;
   }
   // An in-place edit shows nothing unless `--debug` prints every input line.
@@ -5344,7 +5344,8 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // `--extra-python(s)`.)
   // (Cross-checks, Sol, Opus: tox's and nox's options take several values, each read; their long
   // options by any prefix argparse takes; nox's `-P=value`.)
-  const longs = name === "tox" ? ["--discover", "--installpkg"] : name === "nox" ? ["--force-python", "--force-pythons", "--extra-python", "--extra-pythons"] : ["--python", "--interpreter"];
+  // (Round 15, Opus notes: uv's project, directory and env file in a temp directory too.)
+  const longs = name === "tox" ? ["--discover", "--installpkg"] : name === "nox" ? ["--force-python", "--force-pythons", "--extra-python", "--extra-pythons"] : /^uvx?$/.test(name) ? ["--python", "--interpreter", "--project", "--directory", "--env-file"] : ["--python", "--interpreter"];
   const short = name === "nox" ? "-P" : name === "tox" ? undefined : "-p";
   const many = name === "tox" || name === "nox";
   // (Round 13, Sol: argparse takes any unambiguous prefix, `--di`, `--in`; an ambiguous one is an
