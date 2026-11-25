@@ -822,3 +822,8 @@ test("round 54 (Neon): a compressor's test or list reads only where no decompres
     assert.notEqual((await decideShell(guard, s, repo, "node --test")).effect, "allow", `node --test after ${c}`);
   }
 });
+
+test("round 56 (Neon): the --env-file exemption holds only where the runner runs the test runner itself; mv --exchange reads both operands; prototype-named git subcommands do not throw", async () => {
+  await all("ask", ['uv run --group test --env-file .env yq -n "strenv(SECRET)"', 'uv run --extra test --env-file .env yq -n "env(SECRET)"', 'uv run --env-file .env yq -n "strenv(SECRET)" test', "mv --exchange a.txt .env", "mv --exch a.txt .env", 'git toString -- "$x"', 'git valueOf -- "$x"']);
+  await all("allow", ["uv run --env-file .env pytest", "uv run --env-file .env pytest tests/ -k foo", "uv run --env-file=.env pytest", "mv a.txt b.txt"]);
+});

@@ -283,6 +283,14 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   only as an option of its own. Neon's notes: git's `--au` prefix negates (four characters); sort's
   plain list had `human-readable` for `human-numeric-sort`. Left: `git checkout <deleted file>`
   restores it from the index (recorded as a write).
+- Round 55: Opus 10, Sol 10. Round 56 (Neon 7): the `--env-file` exemption still trusted a word
+  named `test` anywhere (`uv run --group test --env-file .env yq -n 'strenv(S)'`): it holds only
+  where the runner's first plain word is the test runner (pytest, vitest, jest, mocha; bun/deno
+  `test`). `mv --exchange a .env` swaps them: every operand is read. A bare `git bisect start`
+  during a bisect checks its start out: held to no bisect in progress, as `reset` is (heldRewritten;
+  the probe harness does not reach it, so it is checked by reading). Neon's note: the long-flag
+  tables are `bare` (`git toString -- "$x"` threw). Left: `uv run -q --env-file .env pytest`
+  asks (an option word before `--env-file`, an over-ask).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

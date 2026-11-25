@@ -3462,7 +3462,10 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
         // (With no bisect, `git bisect reset <commit>` checks the commit out: thirteenth pass,
         // Sonnet's C12 F-1, run: allowed, HEAD moved and AGENTS.md left as it was.)
         if (words[0] === "reset" && words.length === 1 && now && absent(BISECT_FILES)) return "none";
-        return ["log", "help", "visualize", "view", "terms"].includes(words[0] ?? "") || (words[0] === "start" && words.length === 1) ? "none" : "cannot tell";
+        // (Project review 7, round 56, Neon: a bare `start` during a bisect checks out its start,
+        // as `reset` does: held to no bisect being in progress too.)
+        if (words[0] === "start" && words.length === 1 && now && absent(BISECT_FILES)) return "none";
+        return ["log", "help", "visualize", "view", "terms"].includes(words[0] ?? "") ? "none" : "cannot tell";
       case "submodule":
         return words[0] === "update" ? "cannot tell" : "none";
       case "svn":

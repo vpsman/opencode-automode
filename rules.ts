@@ -854,7 +854,10 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
     const target = t >= 0 || args.some(attached);
     // (Round 36, Mythos: a `-t` can be another option's value, `-St` is suffix t; with any `-t` in
     // sight every operand is read, the directory too.)
-    words = target ? operands(args) : operands(args).slice(0, -1);
+    // (Project review 7, round 56, Neon: `mv --exchange a .env` swaps the two, so the last operand
+    // is read as well; and wherever the copy reading is unsure.)
+    const swap = name === "mv" && (() => { const r = copyReading("mv", args); return r.unknown || !!r.exchange; })();
+    words = target || swap ? operands(args) : operands(args).slice(0, -1);
   }
   // A compiler names the files it reads inside other words too: `-include.env`, `-imacros`,
   // `-Wp,-include,.env`, `-Wl,@.env` (round 36, Mythos); its diagnostics print their lines.
@@ -877,7 +880,21 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
   const shows = !args.some((a) => /^(pytest|vitest|jest|mocha|test)$/.test(path.basename(a))) || args.some((a) => /^(bash|sh|zsh|dash|ksh|fish|echo|printf|printenv|env|cat|jq|awk|gawk|mawk|make|python3?|node|perl|ruby)$/.test(path.basename(a)));
   // (Project review 7, round 54, Neon: only for the runners that take `--env-file`, and only where
   // it is no option's value, `git log -p --line-prefix --env-file .env test` prints the file.)
-  const envRunner = ["uv", "node", "bun", "deno", "docker", "podman", "tsx"].includes(path.basename(name));
+  // (Round 56, Neon: and only where the program the runner runs is the test runner itself, its
+  // first plain word: `uv run --group test --env-file .env yq -n 'strenv(S)'` runs yq. A word that
+  // is no option and no `--env-file` value before it, `run` for uv and `test` for bun and deno
+  // aside, ends the exemption.)
+  const runnerBase = path.basename(name);
+  const runsTests = (() => {
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (a.startsWith("-") || args[i - 1] === "--env-file") continue;
+      if (runnerBase === "uv" && a === "run" && i === 0) continue;
+      return /^(pytest|vitest|jest|mocha)$/.test(path.basename(a)) || ((runnerBase === "bun" || runnerBase === "deno") && a === "test" && i === 0);
+    }
+    return false;
+  })();
+  const envRunner = ["uv", "node", "bun", "deno", "docker", "podman", "tsx"].includes(runnerBase) && runsTests;
   const ownEnvFile = (i: number) => i === 0 || !/^-[^=]*$/.test(words[i - 1]);
   if (!shows && envRunner) words = words.filter((w, i) => !(/^--env-file=/.test(w) && dotenv(w.slice(11)) && ownEnvFile(i)) && !(w === "--env-file" && dotenv(words[i + 1]) && ownEnvFile(i)) && !(words[i - 1] === "--env-file" && dotenv(w) && ownEnvFile(i - 1)));
   // (Round 41, Mythos: a word that starts with `-` and holds a slash is a path to the programs that
