@@ -596,3 +596,8 @@ test("round 29 (Opus, Sol): every less option that takes a value is checked: an 
   await all("ask", ['x="5+!date"; less -j"$x" a.txt', 'x=$(cat a.txt); less -x"$x" a.txt', 'less -P"$x" a.txt', 'less -j"${N:-5}" a.txt', 'more -P"$x" a']);
   await all("allow", ["less -x4 a", "less -j5 a", "less -N a", "less -p error a", "less +G a"]);
 });
+
+test("round 30 (Opus, Sol): less reads an option word as it reads $LESS: a space, a tab or `$` starts another option", async () => {
+  await all("ask", ["less '-N --lesskey-src=k' a", "less '+/x$-kk' a", "less '--use-color --lesskey-src=k' a", "more '-N --lesskey-src=k' a", "less -N' -kk' a", "less '-# 4 -kk' a"]);
+  await all("allow", ["less 'my file.txt'", "less -x '4 x' a", "less -- '-N x' a", "less -N a", "less +G a", "less -p error a"]);
+});

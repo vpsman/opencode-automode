@@ -190,6 +190,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   its first non-digit, a string up to `$`), so `x='4 --lesskey-src=k'; less -x"$x"` ran a
   command even without a terminal: every less option that takes a value is now checked, a
   run-time value goes to the decider.
+- Round 30 (Opus 8, Sol 8): less reads each option word as it reads `$LESS`, so a space, a tab or a
+  `$` in a static word starts another option (`less '-N --lesskey-src=k' a`, `less '+/x$-kk' a`).
+  A less/more word before `--` that starts with `-` or `+` and holds one goes to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

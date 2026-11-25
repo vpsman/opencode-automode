@@ -4573,6 +4573,10 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // (Round 23, Sol: `+#cmd` runs a shell command and `+s file` saves the input: a start command
   // passes only as plain moving or searching, `+G`, `+F`, `+g`, `+42`, `+/text`, `+?text`.)
   if ((name === "less" || name === "more") && args.some((a) => (/^\+/.test(a) && !/^\+(\+)?([GFgq]|\d+[gGjp%]?|[/?][^!|#]*)$/.test(a)) || /^--?(lesskey|lesskey-src|lesskey-file)/.test(a) || /^-[^-]*k/.test(a) || /^--lessk/.test(a))) return worst(verdict, classify(`${name} with a start command that may run a shell command`));
+  // (Round 30, Opus, Sol: less reads each option word as it reads $LESS, so a space, a tab or a
+  // `$` ends one option and starts the next, `less '-N --lesskey-src=k' a`, `less '+/x$-kk' a`:
+  // an option or start-command word before `--` holding one goes to the decider.)
+  if ((name === "less" || name === "more") && (() => { const end = args.indexOf("--"); return (end < 0 ? args : args.slice(0, end)).some((a) => /^[-+]/.test(a) && /[\s$]/.test(a.slice(1))); })()) return worst(verdict, classify(`${name} with an option word that holds more options`));
   // bat runs the pager the call names (with --paging=always, also where there is no terminal).
   if (name === "bat" && args.some((a) => /^--pager(=|$)/.test(a))) return worst(verdict, classify("bat --pager runs the program the call names"));
   // ldd may run the program it reads (its own loader); only system programs pass.
