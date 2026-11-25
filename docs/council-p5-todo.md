@@ -136,6 +136,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 16 (Opus 8, Sol 9), both also on main: `git reflog` (log's options, `-p` included) is a
   content command too; rev-list, shortlog and reflog with `--stdin` go to the decider (over-ask:
   `git shortlog --stdin` with no pickaxe).
+- Round 17 (Opus 8, Sol 10): git modes that print a diff of the files named were not content
+  commands: `status`/`commit` with `-v`, the interactive `-p` of add, reset, restore, commit,
+  checkout and stash (`git status -v -- ":(icase).ENV"`); the relief that let `--verbose`/`-v`
+  end status's options is withdrawn. Notes left: `pytest -p <importable module>` past `--`
+  (pytest's preparse); `GIT_CONFIG_NOSYSTEM=2` read as false (it only adds a file to read).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

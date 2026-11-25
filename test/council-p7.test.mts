@@ -517,3 +517,8 @@ test("round 16 (Opus, Sol): reflog is a content command; rev-list, shortlog and 
   await all("ask", ['git reflog -p -- ".en*"', 'git reflog show -p -- ":(icase).ENV"', 'for f in .env; do git reflog -p -- "./$f"; done', "printf 'HEAD\\n--\\n.env\\n' | git rev-list -Sfoo --stdin", "git shortlog -Sfoo --stdin < revs"]);
   await all("allow", ["git reflog", "git reflog -10", "git reflog show main", "git rev-list --count HEAD"]);
 });
+
+test("round 17 (Opus): status/commit -v and the interactive -p modes are content commands; status's -v relief withdrawn", async () => {
+  await all("ask", ['git status --verbose -- "$(git diff --cached --name-only)"', 'git status -v -- "$f"', 'git status -v -- ":(icase).ENV"', 'git commit --dry-run -v -- ":(icase).ENV"', 'git add -p -- ":(icase).ENV"', 'git add -p -- "$f"', 'git reset -p -- ":(icase).ENV"', 'git restore --staged -p -- ":(icase).ENV"']);
+  await all("allow", ["git status", "git status -sb", 'git status --short -- "$f"', 'git add -A -- "$f"', "git commit -am x", "git checkout -b feat", "git add -u"]);
+});

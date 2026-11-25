@@ -6211,7 +6211,8 @@ describe("r4 N3d-6: the helpers, line by line", () => {
   const GIT_NO_VALUE: Record<string, string> = {
     add: "efinpuvAN", rm: "fnqr", mv: "fknv", "ls-files": "cdfikmostuvz", grep: "achilnopqrvwzEFGHILPW0123456789",
     log: "abcgimpqrstuvwzDEFPRWX", diff: "abcghimpqrstuvwzDEFPRWX", show: "abcgimpqrstuvwzDEFPRWX", blame: "abcefgilmnprstuvwzDEFPRWX",
-    checkout: "dflmpq23", restore: "mpqSW23", status: "bsuvz", shortlog: "abcegimnprstuvzDEFPRWX",
+    // (Project review 7, round 17: `git status -v` prints a diff, so its `--` is no longer relieved.)
+    checkout: "dflmpq23", restore: "mpqSW23", status: "bsuz", shortlog: "abcegimnprstuvzDEFPRWX",
   };
   const ALL = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"];
   test("r4 N3d-6: unit: each program's letters that take no value, and no other", () => {

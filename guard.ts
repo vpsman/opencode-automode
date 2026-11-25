@@ -2120,10 +2120,21 @@ const READS_NO_FILE = new Set("true false : pwd echo printf test [ export unset 
 // `grep`, ...): the place of their real `--` in the words after `git`, counted from 1; undefined
 // for any other call. git's own options before the command are read as git reads them.
 const GIT_CONTENT = new Set(["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff", "shortlog", "rev-list", "reflog"]);
+// git modes that print a diff of the files they are given: status and commit with `-v`
+// (`--verbose`, any prefix, any count), and the interactive `-p` (`--patch`) of add, reset,
+// restore, commit, checkout and stash.
+export function gitDiffMode(sub: string, rest: string[]): boolean {
+  const short = (a: string, letter: string) => /^-[a-zA-Z]/.test(a) && !a.startsWith("--") && a.slice(1).includes(letter);
+  const long = (a: string, name: string) => a.split("=")[0].length >= 4 && name.startsWith(a.split("=")[0]);
+  if ((sub === "status" || sub === "commit") && rest.some((a) => short(a, "v") || long(a, "--verbose"))) return true;
+  return ["add", "reset", "restore", "commit", "checkout", "stash"].includes(sub) && rest.some((a) => short(a, "p") || long(a, "--patch"));
+}
 function gitShowsContent(args: string[]): number | undefined {
   let i = 0;
   for (; i < args.length && args[i].startsWith("-"); i++) if (/^-[Cc]$/.test(args[i]) || /^--(git-dir|work-tree|namespace|attr-source)$/.test(args[i])) i++;
-  if (!GIT_CONTENT.has(args[i] ?? "")) return undefined;
+  // (Round 17, Opus: modes that print a diff of the files named, status/commit `-v`, and the
+  // interactive `-p` of add, reset, restore, commit, checkout, read as content commands.)
+  if (!GIT_CONTENT.has(args[i] ?? "") && !gitDiffMode(args[i] ?? "", args.slice(i + 1))) return undefined;
   const own = args.slice(i + 1, args.indexOf("--", i + 1) < 0 ? undefined : args.indexOf("--", i + 1));
   // (diff, show and stash show none with only a summary asked for and no patch.)
   // (Round 2, Sol: only where every option is one of these; `--check` beside `--stat` prints
@@ -2693,7 +2704,7 @@ const DASH_DASH: Record<string, string> = {
 const GIT_DASH_DASH: Record<string, string> = {
   add: "efinpuvAN", rm: "fnqr", mv: "fknv", "ls-files": "cdfikmostuvz", grep: "achilnopqrvwzEFGHILPW0123456789",
   log: "abcgimpqrstuvwzDEFPRWX", diff: "abcghimpqrstuvwzDEFPRWX", show: "abcgimpqrstuvwzDEFPRWX", blame: "abcefgilmnprstuvwzDEFPRWX",
-  checkout: "dflmpq23", restore: "mpqSW23", status: "bsuvz", shortlog: "abcegimnprstuvzDEFPRWX",
+  checkout: "dflmpq23", restore: "mpqSW23", status: "bsuz", shortlog: "abcegimnprstuvzDEFPRWX",
 };
 // (Project review 7, from review 5, round 8: the long options of these programs that take no
 // value in the next word, so that a `--` right after one ends the options as after a cluster of
@@ -2737,7 +2748,7 @@ const GIT_DASH_DASH_LONG: Record<string, string[]> = {
   blame: ["--show-email", "--show-name", "--show-number", "--porcelain", "--line-porcelain", "--incremental", "--root", "--show-stats"],
   checkout: ["--force", "--quiet", "--merge", "--ours", "--theirs", "--patch", "--detach", "--no-overlay", "--overlay", "--recurse-submodules", "--progress", "--no-progress"],
   restore: ["--staged", "--worktree", "--quiet", "--merge", "--ours", "--theirs", "--patch", "--overlay", "--no-overlay", "--ignore-unmerged", "--progress", "--no-progress", "--recurse-submodules"],
-  status: ["--short", "--branch", "--long", "--porcelain", "--verbose", "--show-stash", "--ahead-behind", "--no-ahead-behind", "--renames", "--no-renames", "--null"],
+  status: ["--short", "--branch", "--long", "--porcelain", "--show-stash", "--ahead-behind", "--no-ahead-behind", "--renames", "--no-renames", "--null"],
 };
 // A long flag of `name` (git's subcommand `sub`) that takes no value: a `--` after it ends the
 // options.

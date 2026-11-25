@@ -590,6 +590,14 @@ function pathspecMaySecret(spec: string): boolean {
   return spec.startsWith(":") || /[\\[?*]/.test(spec);
 }
 
+// (Project review 7, round 17, Opus; as guard.ts gitDiffMode.)
+function gitDiffModeRules(sub: string, rest: string[]): boolean {
+  const short = (a: string, letter: string) => /^-[a-zA-Z]/.test(a) && !a.startsWith("--") && a.slice(1).includes(letter);
+  const long = (a: string, name: string) => a.split("=")[0].length >= 4 && name.startsWith(a.split("=")[0]);
+  if ((sub === "status" || sub === "commit") && rest.some((a) => short(a, "v") || long(a, "--verbose"))) return true;
+  return ["add", "reset", "restore", "commit", "checkout", "stash"].includes(sub) && rest.some((a) => short(a, "p") || long(a, "--patch"));
+}
+
 function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope): string | undefined {
   if (NAMES_ONLY.has(name)) return undefined;
   // (Round 51, Sol and Astra: a call that only prints its help or version reads no file. Round 54,
@@ -673,7 +681,7 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
     // (Project review 7, from review 5: a pathspec glob names what git holds or held, not what the
     // work tree holds: `git log -p -- ".en*"` matches a `.env` committed and later removed. Read
     // as git reads it, `*` across `/` and in any case, against the names of credential files.)
-    const globbed = ["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff", "shortlog", "rev-list", "reflog"].includes(sub ?? "") ? args.slice(g + 1).find((a, k) => (!a.startsWith("-") || (dashes >= 0 && g + 1 + k > dashes)) && /[*?[\\]|^:/.test(a) && !bashGlobs(a) && pathspecMaySecret(a)) : undefined;
+    const globbed = ["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff", "shortlog", "rev-list", "reflog"].includes(sub ?? "") || gitDiffModeRules(sub ?? "", args.slice(g + 1)) ? args.slice(g + 1).find((a, k) => (!a.startsWith("-") || (dashes >= 0 && g + 1 + k > dashes)) && /[*?[\\]|^:/.test(a) && !bashGlobs(a) && pathspecMaySecret(a)) : undefined;
     if (globbed !== undefined) return globbed;
   }
   // An in-place edit shows nothing unless `--debug` prints every input line.
