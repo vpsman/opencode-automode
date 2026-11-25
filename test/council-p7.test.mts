@@ -616,3 +616,8 @@ test("round 32 (Sol, Opus): file -C and tree -R are found past a `--` that is an
   await all("ask", ["tree -I -- -R -L 1 .git", "file -F -- -C -m magic", "less $'+/\\b:e x' a", "less -p $'\\bx' a", "less --pattern $'\\bx' a", "less $'-p\\bx' a"]);
   await all("allow", ["tree -I node_modules -L 2", "file -F : a", "less +/foo a", "less -p foo a"]);
 });
+
+test("round 33 (Sol, Opus): a `$` in a less pattern given as the next word goes to the decider; bat cache asks", async () => {
+  await all("ask", ["less -p 'error$--lesskey-src=keys' a", "less --pattern 'error$--lesskey-src=keys' a", "less -ip 'error$--lesskey-src=keys' a", "bat cache --build --target /tmp/x", "bat cache --clear --target ~/x", "bat cache --build --target .", "bat cache --build"]);
+  await all("allow", ["less -p error a", "less --pattern error a", "bat -n a", "bat --style=plain a"]);
+});

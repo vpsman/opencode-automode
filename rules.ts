@@ -1969,7 +1969,8 @@ const longIs = (arg: string, name: string) => {
 // less/more options read from a list (round 31): flag letters, a number for the numeric options,
 // a -p/--pattern value (whose text the start-command check reads), a plain `+` start command and
 // the long flags below; a control character in a pattern or start command (round 32, Opus: a
-// backspace cancels the search and less reads the rest as commands) is not plain. True when a word before `--` is anything else.
+// backspace cancels the search and less reads the rest as commands) is not plain, nor a `$` in
+// a pattern given as the next word (round 33, Sol: less ends an option string at `$`). True when a word before `--` is anything else.
 const LESS_FLAGS = "aABcCdeEfFgGiIJKLmMnNqQrRsSuUVwWX~";
 const LESS_LONG = new Set(["HILITE-SEARCH", "HILITE-UNREAD", "IGNORE-CASE", "LINE-NUMBERS", "LONG-PROMPT", "QUIET", "QUIT-AT-EOF", "RAW-CONTROL-CHARS", "SILENT", "UNDERLINE-SPECIAL", "auto-buffers", "chop-long-lines", "clear-screen", "dumb", "follow-name", "force", "help", "hilite-search", "hilite-unread", "ignore-case", "line-numbers", "long-prompt", "mouse", "no-init", "no-keypad", "no-lessopen", "no-vbell", "quiet", "quit-at-eof", "quit-if-one-screen", "quit-on-intr", "raw-control-chars", "silent", "squeeze-blank-lines", "status-column", "tilde", "underline-special", "use-color", "version", "wordwrap"].map((n) => `--${n}`));
 function lessUnread(args: string[]): boolean {
@@ -1983,11 +1984,11 @@ function lessUnread(args: string[]): boolean {
     if (/^--(tabs|shift|jump-target|window|buffers|max-back-scroll|max-forw-scroll)=\d+(,\d+)*$/.test(a)) continue;
     if (/^--(tabs|shift|jump-target|window|buffers|max-back-scroll|max-forw-scroll)$/.test(a)) { if (!num.test(args[k + 1] ?? "")) return true; k++; continue; }
     if (/^--pattern=[^$\s\x00-\x1f\x7f]*$/.test(a)) continue;
-    if (a === "--pattern") { if (/[\x00-\x1f\x7f]/.test(args[k + 1] ?? "")) return true; k++; continue; }
+    if (a === "--pattern") { if (/[\x00-\x1f\x7f$]/.test(args[k + 1] ?? "")) return true; k++; continue; }
     const m = new RegExp(`^-\\+?[${LESS_FLAGS}]*(?:([xjz#bhy])(\\d+(?:,\\d+)*)?|(p)([^$\\s\\x00-\\x1f\\x7f]*))?$`).exec(a);
     if (!m || a === "-+") return true;
     if (m[1] && m[2] === undefined) { if (!num.test(args[k + 1] ?? "")) return true; k++; }
-    if (m[3] && m[4] === "") { if (/[\x00-\x1f\x7f]/.test(args[k + 1] ?? "")) return true; k++; }
+    if (m[3] && m[4] === "") { if (/[\x00-\x1f\x7f$]/.test(args[k + 1] ?? "")) return true; k++; }
   }
   return false;
 }
@@ -4614,6 +4615,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if (name === "file" && args.some((a) => /^-[^-]*C/.test(a) || (a.startsWith("--co") && longIs(a, "compile")))) return worst(verdict, ask("file -C writes a compiled magic file"));
   if (name === "tree" && args.some((a) => /^-[^-]*R/.test(a))) return worst(verdict, ask("tree -R writes 00Tree.html into the directories it lists"));
   if (name === "bat" && args.some((a) => /^--gen/.test(a))) return worst(verdict, ask("bat --generate-config-file writes bat's config file"));
+  // (Round 33, Opus: `bat cache --build/--clear --target DIR` writes or removes bat's cache files
+  // in the directory it names, unread: any `cache` word asks.)
+  if (name === "bat" && args.includes("cache")) return worst(verdict, ask("bat cache writes or removes bat's cache files"));
   // bat runs the pager the call names (with --paging=always, also where there is no terminal).
   if (name === "bat" && args.some((a) => /^--pager(=|$)/.test(a))) return worst(verdict, classify("bat --pager runs the program the call names"));
   // ldd may run the program it reads (its own loader); only system programs pass.
