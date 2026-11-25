@@ -492,3 +492,13 @@ test("round 12 (Sol, Opus): a pathspec that begins with - past git's --; tox's a
   await all("ask", ["nox -P 3.12 /tmp/x/python -s tests", "tox --discover /usr/bin/python3 /tmp/x/python -e py", "nox -P=/tmp/x/python", "tox --disc /tmp/x/python", 'for f in .env; do cat -- "-/../$f"; done', 'grep foo -- "-$f"']);
   await all("allow", ["nox -P 3.12 -s tests", "cat -- -x", "cat -- a.txt"]);
 });
+
+test("round 13 (Opus): a glob that matches an @ name for nm, strings and pytest asks; (Sol) tox long options by any prefix", async () => {
+  for (const f of ["@x.o", "x.o", "@n.txt", "n.txt", "@t.py", "t.py"]) fs.writeFileSync(path.join(repo, f), "x\n");
+  try {
+    await all("ask", ["nm *.o", "strings *.txt", "python -m pytest *.py", "tox --di /tmp/qa/python -e py", "tox --in=/tmp/qa/pkg.whl -e py"]);
+    await all("allow", ["nm -C x.o", "ls *.o", "tox -e py"]);
+  } finally {
+    for (const f of ["@x.o", "x.o", "@n.txt", "n.txt", "@t.py", "t.py"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+});

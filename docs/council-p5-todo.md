@@ -120,6 +120,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   operand for the run-time read checks (`for f in .env; do cat -- "-/../$f"; done`, also on main).
   Notes left: `git stash show -p` prints a stashed file (the whole-history class); a file whose
   name holds pathspec glob characters reached through a bash glob (`pages/[id].tsx`).
+- Round 13 (Opus 8, Sol 9): a bash glob that matches an `@` name for nm, strings and pytest
+  (`nm *.o` beside `@x.o`, which binutils and pytest 8.2 read as a file of more arguments) now
+  asks (over-ask: `nm -- *.o`); tox's long options by any prefix of three or more characters.
+  Notes left: `rustc @a.txt`, `rustfmt @a.txt` (the declined `gcc @file` class);
+  `nox -f /tmp/x/noxfile.py`, `pytest /tmp/x/test_a.py`, `git -C /tmp/repo status` (README "/tmp
+  is shared"); `systemPlace` relieves any root-only path for a dev tool, by design.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

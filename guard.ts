@@ -3094,6 +3094,16 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
         // an expansion: `0*` in the judged text stands for `$((-1))*`.)
         const arithFirst = arith && word.startsWith("0");
         const seen = arithFirst ? (words ? `${MARK_QUOTED}\${_}${words[k].slice(1)}` : `\${_}${word.slice(1)}`) : (words?.[k] ?? word);
+        // (Project review 7, round 13, Opus: nm, strings and pytest read more arguments from an
+        // `@NAME` word, and a bash glob can make one, `nm *.o` beside `@x.o`: a glob that matches
+        // such a name asks, one the check cannot list goes to the decider. nm's and strings' `--`
+        // ends that reading; pytest reads every word.)
+        if ((rname === "nm" || rname === "strings" || rname === "pytest") && name !== "case" && (globs ? GLOB_MARKED.test(globs[k]) : GLOB.test(withoutExpansions(word))) && !(rname !== "pytest" && behindDashDash(cmd.argv, globs, p, k))) {
+          const matches = cwd === undefined || /[$`]/.test(word) ? undefined : expandWord(word, cwd);
+          const at = matches?.find((f) => path.basename(f).startsWith("@"));
+          if (matches === undefined) add("classify", `${word} is a glob ${name} may read as a file of more arguments (an @ name), in a place the check cannot list`);
+          else if (at) add("ask", `${word} matches ${path.basename(at)}, which ${name} reads as a file of more arguments`);
+        }
         const becomes = name === "case" || (globs && !GLOB_MARKED.test(globs[k])) ? undefined : optionGlob(seen, !!words, cwd);
         if (becomes === "unplaced") add("classify", `${word} is a glob that can match a name that begins with -, in a place the check cannot tell`);
         else if (becomes) add("ask", `${word} ${becomes.sure ? "matches" : "can match"} ${becomes.name}, which ${name} would read as an option`);

@@ -5347,7 +5347,9 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   const longs = name === "tox" ? ["--discover", "--installpkg"] : name === "nox" ? ["--force-python", "--force-pythons", "--extra-python", "--extra-pythons"] : ["--python", "--interpreter"];
   const short = name === "nox" ? "-P" : name === "tox" ? undefined : "-p";
   const many = name === "tox" || name === "nox";
-  const isLong = (head: string) => head.startsWith("--") && head.length >= 5 && longs.some((o) => o.startsWith(head));
+  // (Round 13, Sol: argparse takes any unambiguous prefix, `--di`, `--in`; an ambiguous one is an
+  // error, so asking on it costs nothing.)
+  const isLong = (head: string) => head.startsWith("--") && head.length >= 3 && longs.some((o) => o.startsWith(head));
   const named = args.flatMap((a, k) => {
     const head = a.split("=")[0];
     if (a === short || (isLong(a) && !a.includes("="))) {
