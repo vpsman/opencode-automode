@@ -9280,7 +9280,14 @@ const KEYED: Record<string, Keyed> = {
   ss: { values: ["-f", "--family", "-A", "--query", "--socket"] },
   pacman: {},
   hostname: {},
+  // (Round 27, Opus: less/more, bat, fastfetch and dmesg have options the rules read by name, so a
+  // word an expansion turns into an option goes to the decider, `x=lesskey-src; less --$x k`.)
+  less: { values: ["-p", "--pattern", "-x", "--tabs", "-j", "--jump-target", "-z", "--window", "-b", "--buffers", "-h", "--max-back-scroll", "-y", "--max-forw-scroll", "-P", "--prompt", "-t", "--tag", "-T", "--tag-file", "-#", "--shift"], checked: ["-o", "-O", "--log-file", "--LOG-FILE", "-k", "--lesskey-file", "--lesskey-src"], letters: "oOk" },
+  bat: { values: ["-l", "--language", "-H", "--highlight-line", "-m", "--map-syntax", "-r", "--line-range", "--theme", "--style", "--tabs", "--wrap", "--terminal-width", "--color", "--decorations", "--italic-text", "--paging"], checked: ["--pager"] },
+  fastfetch: {},
+  dmesg: {},
 };
+KEYED.more = KEYED.less;
 for (const [alias, name] of [["cc", "gcc"], ["g++", "gcc"], ["c++", "gcc"], ["clang", "gcc"], ["clang++", "gcc"], ["gmake", "make"], ["gtar", "tar"], ["bsdtar", "tar"], ["fdfind", "fd"], ["gawk", "awk"], ["mawk", "awk"], ["nawk", "awk"], ["pnpm", "npm"], ["yarn", "npm"], ["bun", "npm"], ["pip", "npm"], ["pip3", "npm"], ["gem", "npm"], ["uv", "npm"], ["poetry", "npm"], ["pipenv", "npm"], ["pdm", "npm"], ["hatch", "npm"], ["bundle", "npm"], ["gunzip", "gzip"], ["zcat", "gzip"], ["xz", "gzip"], ["unxz", "gzip"], ["xzcat", "gzip"], ["lzma", "gzip"], ["unlzma", "gzip"], ["lzcat", "gzip"], ["zstd", "gzip"], ["unzstd", "gzip"], ["zstdcat", "gzip"], ["zstdmt", "gzip"], ["bzip2", "gzip"], ["bunzip2", "gzip"], ["bzcat", "gzip"], ["paru", "pacman"], ["yay", "pacman"]]) KEYED[alias] = KEYED[name];
 const GIT_VALUES: Record<string, string[]> = {
   commit: ["-m", "-F", "-C", "-c", "-t", "--message", "--file", "--author", "--date", "--template", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--trailer", "--cleanup"],

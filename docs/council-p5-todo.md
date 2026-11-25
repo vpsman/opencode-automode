@@ -176,6 +176,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   main): the glob walk now holds each match to the credential names too (over-ask: `prettier
   --write "**/*.json"` beside a credentials.json). less `-~O FILE`: a cluster with `o`/`O` and
   any character but a letter goes to the decider.
+- Round 27 (Opus 8, Sol 10): an option word built from a variable (`x=lesskey-src; less --$x k`)
+  got past the option checks this review added for less/more, bat, fastfetch and dmesg; they
+  join the guard's KEYED table, so such a word goes to the decider. Notes left: `cat config/a/*`
+  (bash's glob) allows where a dev tool's glob reaching the same credential asks (Known gap: the
+  sandbox hides it); a directory operand (`prettier --write .`) reaches `.claude` (read-only in
+  the sandbox).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
