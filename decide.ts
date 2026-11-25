@@ -38,6 +38,7 @@ import {
   tarReading,
   unreadSpelling,
   within,
+  gitOptionsEnd,
   type Action,
   type Matcher,
   type Scope,
@@ -3472,7 +3473,7 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
   // directory the command writes, whatever else it does; one that lies in a read-only path
   // fails there with "Read-only file system" (Sonnet's C10 F-3 and C11 F-3).
   if (DIFF_OUTPUT.has(c.sub)) {
-    const end = c.rest.indexOf("--");
+    const end = gitOptionsEnd(c.rest, c.sub);
     const options = end < 0 ? c.rest : c.rest.slice(0, end);
     const targets: string[] = [];
     for (let i = 0; i < options.length; i++) {
@@ -3682,7 +3683,7 @@ export function sandboxBreaks(command: string, cwd: string, session: SessionStat
     // (With an option it may make a branch: a ref. `-m`, which can write objects, is not told
     // apart. `git checkout [<tree>] -- <paths>` moves no HEAD; a `--` with no path after it
     // takes none, and `git checkout -b x --` makes a branch (eleventh pass).)
-    if (sub === "checkout" && rest.includes("--") && rest.indexOf("--") < rest.length - 1) return [];
+    if (sub === "checkout" && gitOptionsEnd(rest, sub) >= 0 && gitOptionsEnd(rest, sub) < rest.length - 1) return [];
     if (sub === "switch" || sub === "checkout") return plainWords(rest) ? ["logs"] : ["refs", "logs"];
     if (sub === "add") return ["objects"];
     if (sub === "branch" || sub === "reset" || (sub === "tag" && plainWords(rest))) return ["refs", "logs"];
@@ -5025,7 +5026,8 @@ export function gitHooksRun(sub: string, rest: string[]): string[] {
   const hooks = new Set(HOOKS_OF[sub] ?? []);
   if (REF_WRITERS.has(sub)) hooks.add("reference-transaction");
   if (INDEX_WRITERS.has(sub)) hooks.add("post-index-change");
-  const end = rest.indexOf("--");
+  // (Project review 7, round 47, Opus: `git stash push -m -- -k` keeps the index: gitOptionsEnd.)
+  const end = gitOptionsEnd(rest, sub);
   const own = end < 0 ? rest : rest.slice(0, end);
   const first = own.find((w) => !w.startsWith("-"));
   // B10-4: `git remote update` and `git remote add -f` fetch, and a fetch starts `gc --auto`;

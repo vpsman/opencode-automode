@@ -750,3 +750,18 @@ test("round 46 (Neon): git reads every word where `--` follows an option word (i
   await all("ask", ["git branch --format -- -D victim", "git branch --sort -- -D victim", "git tag --format -- -d vtest", "git tag --format -- -f vtest HEAD~1", "printf 'HEAD\\n' | git log --decorate-refs -- -p --stdin", "printf 'HEAD\\n' | git show --decorate-refs -- --stdin", "printf 'HEAD\\n' | git format-patch --to -- --stdout --stdin -1", "ss -F filter.txt", "yay -Q --pacmanbin ./evil.sh", "yay -Q --save --sudobin /bin/sh", "paru -Ss --bat /bin/sh foo", "paru -Q --config ./paru.conf"]);
   await all("allow", ["git branch -d feat", "git log -p -- a.txt", "git log --oneline -- a.txt", "git diff -- a.txt", "git branch -a", "git tag -l", "ss -tlnp", "paru -Ss foo", "pacman -Qi foo"]);
 });
+
+test("round 47 (Opus): git's hook reading (gitHooksRun) and its other option readers do not stop at a `--` an option takes as its value", async () => {
+  fs.writeFileSync(path.join(repo, ".git", "hooks", "post-checkout"), "#!/bin/sh\n", { mode: 0o755 });
+  try {
+    for (const c of ["git stash push -m -- -k", "git stash push --message -- --keep-index", "git stash push -m -- -p"]) {
+      const s = new SessionState(repo);
+      assert.equal((await decideShell(guard, s, repo, "echo b > a.txt")).effect, "allow");
+      fs.writeFileSync(path.join(repo, "a.txt"), "b\n");
+      assert.notEqual((await decideShell(guard, s, repo, c)).effect, "allow", c);
+    }
+  } finally {
+    fs.rmSync(path.join(repo, ".git", "hooks", "post-checkout"), { force: true });
+    fs.writeFileSync(path.join(repo, "a.txt"), "x\n");
+  }
+});

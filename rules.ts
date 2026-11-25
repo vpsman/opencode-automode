@@ -645,13 +645,50 @@ function gitDiffModeRules(sub: string, rest: string[]): boolean {
   if ((sub === "add" && rest.some((a) => short(a, "i") || long(a, "--interactive"))) || (sub === "commit" && rest.some((a) => long(a, "--interactive")))) return true;
   // (Round 25, Sol: `add -e`/`--edit` opens the patch too. add is read from a list of the plain
     // staging options; any other option word counts as one that shows what files hold.)
-  if (sub === "add" && rest.slice(0, rest.includes("--") ? rest.indexOf("--") : undefined).some((a) => a.startsWith("-") && !/^(-[AufnvN]+|--(all|update|force|dry-run|verbose|intent-to-add|ignore-errors|ignore-missing|renormalize|sparse|no-all|ignore-removal|no-ignore-removal|refresh|chmod=[+-]x|pathspec-from-file=.*|pathspec-file-nul))$/.test(a))) return true;
+  if (sub === "add" && rest.slice(0, gitOptionsEnd(rest, "add") < 0 ? undefined : gitOptionsEnd(rest, "add")).some((a) => a.startsWith("-") && !/^(-[AufnvN]+|--(all|update|force|dry-run|verbose|intent-to-add|ignore-errors|ignore-missing|renormalize|sparse|no-all|ignore-removal|no-ignore-removal|refresh|chmod=[+-]x|pathspec-from-file=.*|pathspec-file-nul))$/.test(a))) return true;
   return ["add", "reset", "restore", "commit", "checkout", "stash"].includes(sub) && rest.some((a) => short(a, "p") || long(a, "--patch"));
 }
 
 // The log family's options known to print no file content (project review 7, round 20): counts,
 // formats, filters on commits and refs, summaries by name or number. Any other option word of
 // log, whatchanged, rev-list, shortlog or reflog is read as one that may print what files hold.
+// git's subcommands' short flags and long flags that take no value in the next word (moved from
+// guard.ts in project review 7, round 47): a `--` right after one ends the options.
+export const GIT_DASH_DASH: Record<string, string> = {
+  add: "efinpuvAN", rm: "fnqr", mv: "fknv", "ls-files": "cdfikmostuvz", grep: "achilnopqrvwzEFGHILPW0123456789",
+  log: "abcgimpqrstuvwzDEFPRWX", diff: "abcghimpqrstuvwzDEFPRWX", show: "abcgimpqrstuvwzDEFPRWX", blame: "abcefgilmnprstuvwzDEFPRWX",
+  checkout: "dflmpq23", restore: "mpqSW23", status: "bsuz", shortlog: "abcegimnprstuvzDEFPRWX",
+};
+export const GIT_LOG_LONG = ["--oneline", "--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--graph", "--decorate", "--no-decorate", "--all", "--reverse", "--follow", "--no-merges", "--merges", "--first-parent", "--abbrev-commit", "--summary", "--topo-order", "--date-order", "--relative-date", "--patch", "--no-patch", "--full-diff", "--left-right", "--boundary", "--source", "--use-mailmap", "--raw"];
+export const GIT_DASH_DASH_LONG: Record<string, string[]> = {
+  add: ["--all", "--update", "--force", "--verbose", "--dry-run", "--intent-to-add", "--patch", "--ignore-errors", "--ignore-removal", "--no-all", "--renormalize", "--sparse"],
+  rm: ["--cached", "--force", "--quiet", "--dry-run", "--ignore-unmatch", "--sparse"],
+  mv: ["--force", "--verbose", "--dry-run"],
+  "ls-files": ["--cached", "--deleted", "--modified", "--others", "--ignored", "--stage", "--unmerged", "--killed", "--directory", "--no-empty-directory", "--full-name", "--exclude-standard", "--error-unmatch", "--recurse-submodules", "--eol", "--deduplicate", "--sparse"],
+  grep: ["--line-number", "--ignore-case", "--word-regexp", "--invert-match", "--count", "--files-with-matches", "--name-only", "--cached", "--untracked", "--recurse-submodules", "--heading", "--break", "--full-name", "--extended-regexp", "--fixed-strings", "--perl-regexp", "--basic-regexp", "--all-match", "--quiet", "--null", "--column", "--text"],
+  log: GIT_LOG_LONG,
+  shortlog: ["--summary", "--numbered", "--email", "--all", "--no-merges"],
+  show: [...GIT_LOG_LONG, "--quiet"],
+  diff: ["--cached", "--staged", "--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--patch", "--no-patch", "--raw", "--minimal", "--patience", "--histogram", "--ignore-all-space", "--ignore-space-change", "--ignore-blank-lines", "--exit-code", "--quiet", "--check", "--summary", "--text", "--no-renames", "--no-color", "--merge-base"],
+  blame: ["--show-email", "--show-name", "--show-number", "--porcelain", "--line-porcelain", "--incremental", "--root", "--show-stats"],
+  checkout: ["--force", "--quiet", "--merge", "--ours", "--theirs", "--patch", "--detach", "--no-overlay", "--overlay", "--recurse-submodules", "--progress", "--no-progress"],
+  restore: ["--staged", "--worktree", "--quiet", "--merge", "--ours", "--theirs", "--patch", "--overlay", "--no-overlay", "--ignore-unmerged", "--progress", "--no-progress", "--recurse-submodules"],
+  status: ["--short", "--branch", "--long", "--porcelain", "--show-stash", "--ahead-behind", "--no-ahead-behind", "--renames", "--no-renames", "--null"],
+};
+// Where a git subcommand's options end: the first `--`, unless it follows an option word that
+// may take it as its value, which git's option parser does (project review 7, rounds 46 and 47,
+// Neon, Opus: `git branch --format -- -D x`, `git stash push -m -- -k`); -1 then, and every word is
+// read as the options. A flag of the tables above, which takes no value, ends them as before.
+export function gitOptionsEnd(rest: string[], sub?: string): number {
+  const end = rest.indexOf("--");
+  if (end <= 0) return end;
+  const before = rest[end - 1];
+  if (!/^-[^=]*$/.test(before)) return end;
+  const letters = sub !== undefined ? GIT_DASH_DASH[sub] : undefined;
+  if (letters && /^-[A-Za-z0-9]+$/.test(before) && [...before.slice(1)].every((c) => letters.includes(c))) return end;
+  if (sub !== undefined && (GIT_DASH_DASH_LONG[sub] ?? []).includes(before)) return end;
+  return -1;
+}
 export const GIT_LOG_NO_CONTENT = /^(-\d+|-n\d*|-s|-[1-9]\d*|--(oneline|stat(=\S*)?|shortstat|numstat|name-only|name-status|dirstat(=\S*)?|summary|graph|decorate(=\S*)?|no-decorate|all|branches(=\S*)?|tags(=\S*)?|remotes(=\S*)?|reverse|follow|no-merges|merges|first-parent|abbrev-commit|no-abbrev-commit|abbrev(=\d+)?|topo-order|date-order|author-date-order|relative-date|date(=\S+)?|format(=.*)?|pretty(=.*)?|author(=.*)?|committer(=.*)?|since(=.*)?|until(=.*)?|after(=.*)?|before(=.*)?|grep(=.*)?|max-count(=\d+)?|skip(=\d+)?|count|no-patch|source|left-right|boundary|cherry-pick|cherry-mark|left-only|right-only|no-walk(=\S*)?|walk-reflogs|ignore-missing|numbered|email|show-signature|use-mailmap|no-color|color(=\S*)?|no-pager|full-history|simplify-merges|ancestry-path|parents|children|timestamp|objects|objects-edge|quiet|no-renames|invert-grep|regexp-ignore-case|basic-regexp|extended-regexp|fixed-strings|perl-regexp|all-match))$/;
 
 // The programs that read a named file as it stands on disk, where the PEM proof counts (round 44,
@@ -3965,8 +4002,8 @@ function gitCall(args: string[], scope: Scope): Verdict {
   // Options of the subcommand, up to `--`; (project review 7, round 46, Neon) every word where the
   // `--` follows an option word, which may take it as its value, `git log --decorate-refs -- -p
   // --stdin`.
-  const end = rest.indexOf("--");
-  const opts = end < 0 || (end > 0 && /^-[^=]*$/.test(rest[end - 1])) ? rest : rest.slice(0, end);
+  const end = gitOptionsEnd(rest, sub);
+  const opts = end < 0 ? rest : rest.slice(0, end);
   // A long option (or an unambiguous prefix of it, as git accepts) or a letter in a short cluster
   // read up to the first letter that takes a value.
   const opt = (long: string | undefined, letter?: string, valued = "") =>

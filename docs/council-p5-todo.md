@@ -255,6 +255,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   word. `ss -F` prints its filter file's text: asks. paru's and yay's long options name programs
   (`--pacman`, `--pacmanbin`, `--bat`) or configs: any goes to the decider. Neon's note: the
   rules' loop read check (readsExpansion) holds the PEM proof to its program too.
+- Round 47 (Opus 8, Sol 10): the hook reading (`gitHooksRun`) cut at that `--` too (`git stash
+  push -m -- -k` runs post-checkout after a write). Every git reader that cut at the first `--`
+  now asks `gitOptionsEnd` (rules.ts): add's plain staging list, checkout's branch relief, the
+  `--output` targets, checkout's ref writes, the hooks.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

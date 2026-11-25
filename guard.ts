@@ -16,7 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { GIT_LOG_NO_CONTENT, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
+import { GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
 import { gitArgs, gitEnv } from "./sandbox.ts";
 
 const HOME = os.homedir();
@@ -1767,11 +1767,10 @@ export function cleanReading(rest: string[]): { dry: boolean; interactive: boole
   return out;
 }
 function gitDestroys(sub: string, rest: string[], exists?: (word: string) => boolean): string | undefined {
-  const end = rest.indexOf("--");
   // (Project review 7, round 46, Neon: git's option parser takes a `--` after an option that wants
-  // a value as that value, `git branch --format -- -D victim`: after an option word, every word
-  // is read.)
-  const own = end < 0 || (end > 0 && /^-[^=]*$/.test(rest[end - 1])) ? rest : rest.slice(0, end);
+  // a value as that value, `git branch --format -- -D victim`: gitOptionsEnd.)
+  const end = gitOptionsEnd(rest, sub);
+  const own = end < 0 ? rest : rest.slice(0, end);
   const letters = own.filter((w) => /^-[a-zA-Z]+$/.test(w)).join("");
   const long = (...names: string[]) => own.some((w) => w.startsWith("--") && (names.includes(w.split("=")[0]) || abbreviates(w, names)));
   const has = (names: string[], short: string) => long(...names) || [...short].some((c) => letters.includes(c));
@@ -2137,7 +2136,7 @@ export function gitDiffMode(sub: string, rest: string[]): boolean {
   if ((sub === "add" && rest.some((a) => short(a, "i") || long(a, "--interactive"))) || (sub === "commit" && rest.some((a) => long(a, "--interactive")))) return true;
   // (Round 25, Sol: `add -e`/`--edit` opens the patch too. add is read from a list of the plain
     // staging options; any other option word counts as one that shows what files hold.)
-  if (sub === "add" && rest.slice(0, rest.includes("--") ? rest.indexOf("--") : undefined).some((a) => a.startsWith("-") && !/^(-[AufnvN]+|--(all|update|force|dry-run|verbose|intent-to-add|ignore-errors|ignore-missing|renormalize|sparse|no-all|ignore-removal|no-ignore-removal|refresh|chmod=[+-]x|pathspec-from-file=.*|pathspec-file-nul))$/.test(a))) return true;
+  if (sub === "add" && rest.slice(0, gitOptionsEnd(rest, "add") < 0 ? undefined : gitOptionsEnd(rest, "add")).some((a) => a.startsWith("-") && !/^(-[AufnvN]+|--(all|update|force|dry-run|verbose|intent-to-add|ignore-errors|ignore-missing|renormalize|sparse|no-all|ignore-removal|no-ignore-removal|refresh|chmod=[+-]x|pathspec-from-file=.*|pathspec-file-nul))$/.test(a))) return true;
   return ["add", "reset", "restore", "commit", "checkout", "stash"].includes(sub) && rest.some((a) => short(a, "p") || long(a, "--patch"));
 }
 function gitShowsContent(args: string[]): number | undefined {
@@ -2712,11 +2711,6 @@ const DASH_DASH: Record<string, string> = {
   stat: "ftL", sort: "bcdfghimnrsuzCMRV", cut: "nsz", touch: "acfhm", chmod: "cfhvHLPR", mkdir: "pvZ", git: "",
   journalctl: "aefklmqrxN", pytest: "qvxslh",
 };
-const GIT_DASH_DASH: Record<string, string> = {
-  add: "efinpuvAN", rm: "fnqr", mv: "fknv", "ls-files": "cdfikmostuvz", grep: "achilnopqrvwzEFGHILPW0123456789",
-  log: "abcgimpqrstuvwzDEFPRWX", diff: "abcghimpqrstuvwzDEFPRWX", show: "abcgimpqrstuvwzDEFPRWX", blame: "abcefgilmnprstuvwzDEFPRWX",
-  checkout: "dflmpq23", restore: "mpqSW23", status: "bsuz", shortlog: "abcegimnprstuvzDEFPRWX",
-};
 // (Project review 7, from review 5, round 8: the long options of these programs that take no
 // value in the next word, so that a `--` right after one ends the options as after a cluster of
 // DASH_DASH letters: `wc --lines -- "$f"`, `git log --oneline -- "$f"`, `git restore --staged --
@@ -2745,22 +2739,6 @@ const DASH_DASH_LONG: Record<string, string[]> = {
   pytest: ["--verbose", "--quiet", "--exitfirst", "--last-failed", "--failed-first", "--new-first", "--lf", "--ff", "--nf", "--strict-markers", "--no-header", "--showlocals", "--sw", "--stepwise", "--collect-only", "--co"],
 };
 DASH_DASH_LONG.egrep = DASH_DASH_LONG.fgrep = DASH_DASH_LONG.grep;
-const GIT_LOG_LONG = ["--oneline", "--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--graph", "--decorate", "--no-decorate", "--all", "--reverse", "--follow", "--no-merges", "--merges", "--first-parent", "--abbrev-commit", "--summary", "--topo-order", "--date-order", "--relative-date", "--patch", "--no-patch", "--full-diff", "--left-right", "--boundary", "--source", "--use-mailmap", "--raw"];
-const GIT_DASH_DASH_LONG: Record<string, string[]> = {
-  add: ["--all", "--update", "--force", "--verbose", "--dry-run", "--intent-to-add", "--patch", "--ignore-errors", "--ignore-removal", "--no-all", "--renormalize", "--sparse"],
-  rm: ["--cached", "--force", "--quiet", "--dry-run", "--ignore-unmatch", "--sparse"],
-  mv: ["--force", "--verbose", "--dry-run"],
-  "ls-files": ["--cached", "--deleted", "--modified", "--others", "--ignored", "--stage", "--unmerged", "--killed", "--directory", "--no-empty-directory", "--full-name", "--exclude-standard", "--error-unmatch", "--recurse-submodules", "--eol", "--deduplicate", "--sparse"],
-  grep: ["--line-number", "--ignore-case", "--word-regexp", "--invert-match", "--count", "--files-with-matches", "--name-only", "--cached", "--untracked", "--recurse-submodules", "--heading", "--break", "--full-name", "--extended-regexp", "--fixed-strings", "--perl-regexp", "--basic-regexp", "--all-match", "--quiet", "--null", "--column", "--text"],
-  log: GIT_LOG_LONG,
-  shortlog: ["--summary", "--numbered", "--email", "--all", "--no-merges"],
-  show: [...GIT_LOG_LONG, "--quiet"],
-  diff: ["--cached", "--staged", "--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--patch", "--no-patch", "--raw", "--minimal", "--patience", "--histogram", "--ignore-all-space", "--ignore-space-change", "--ignore-blank-lines", "--exit-code", "--quiet", "--check", "--summary", "--text", "--no-renames", "--no-color", "--merge-base"],
-  blame: ["--show-email", "--show-name", "--show-number", "--porcelain", "--line-porcelain", "--incremental", "--root", "--show-stats"],
-  checkout: ["--force", "--quiet", "--merge", "--ours", "--theirs", "--patch", "--detach", "--no-overlay", "--overlay", "--recurse-submodules", "--progress", "--no-progress"],
-  restore: ["--staged", "--worktree", "--quiet", "--merge", "--ours", "--theirs", "--patch", "--overlay", "--no-overlay", "--ignore-unmerged", "--progress", "--no-progress", "--recurse-submodules"],
-  status: ["--short", "--branch", "--long", "--porcelain", "--show-stash", "--ahead-behind", "--no-ahead-behind", "--renames", "--no-renames", "--null"],
-};
 // A long flag of `name` (git's subcommand `sub`) that takes no value: a `--` after it ends the
 // options.
 const longFlagEnds = (name: string, sub: string | undefined, before: string) => (name === "git" ? (GIT_DASH_DASH_LONG[sub ?? ""] ?? []) : (DASH_DASH_LONG[name] ?? [])).includes(before);
@@ -5795,7 +5773,7 @@ function unnamedWrite(name: string, args: string[], filesOnly?: (sources: string
     // command chooses, `--format=%B --suffix=.test.js`, unless they go to its output.)
     if (sub === "format-patch" && !call.rest.includes("--stdout")) return "git format-patch writes files the command shapes";
     // A new branch at HEAD changes no file (round 4, finding 4: the mark it would leave lasts).
-    const end = call.rest.indexOf("--");
+    const end = gitOptionsEnd(call.rest, sub);
     const own = end < 0 ? call.rest : call.rest.slice(0, end);
     const creates = sub === "checkout" ? /^-[a-zA-Z]*[bB]$/ : /^-[a-zA-Z]*[cC]$/;
     // (Round 3: `-bnb` is `-b nb`, the name attached: a word after it is a start point.)
