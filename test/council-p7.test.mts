@@ -548,3 +548,15 @@ test("round 21 (Sol): a glob that reaches .git for a tool that does not skip it 
     fs.rmSync(path.join(repo, ".git", "info", "review.md"), { force: true });
   }
 });
+
+test("round 23 (Sol, Opus): less start commands pass only as moving or searching; a nested .git for eslint", async () => {
+  await all("ask", ["less '+#date > ../saved.txt' a.txt", "printf x | less '+s../saved.txt'"]);
+  await all("allow", ["less +G a.txt", "less +F log", "less +42 a.txt", "less '+/error' a.txt"]);
+  execFileSync("git", ["init", "-q", path.join(repo, "nested")]);
+  try {
+    await all("ask", ['eslint --fix "**/*"']);
+    await all("allow", ['eslint --fix "src/**/*.ts"']);
+  } finally {
+    fs.rmSync(path.join(repo, "nested"), { recursive: true, force: true });
+  }
+});

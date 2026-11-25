@@ -158,6 +158,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   glob reaches is a protected match. Dot names are matched by `*`/`**` only where the tool's glob
   library does: prettier, eslint 9, or `--dot`/`-d` (markdownlint without it matches none;
   round 22, Opus: `-d` in any cluster).
+- Round 23 (Opus 10, Sol 8): `less +#cmd` and `+s file` (also on main): a start command passes
+  only as moving or searching (`+G`, `+F`, `+42`, `+/text`). Opus's note taken: eslint ignores
+  only the top `.git`, so a nested one is a protected match (over-ask: `eslint --fix "**/*.ts"`
+  beside a nested repository).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

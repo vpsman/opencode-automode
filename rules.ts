@@ -4554,7 +4554,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // GNU binutils read more options from `@file` (`nm @opts` can hold `--plugin=./p.so`).
   if ((name === "nm" || name === "strings") && args.some((a) => a.startsWith("@"))) return worst(verdict, classify(`${name} reads more options from an @file, which may load a plugin`));
   // less runs a less command given with `+` (`+!cmd` runs a shell command where less pages).
-  if ((name === "less" || name === "more") && args.some((a) => /^\+.*[!|]/.test(a) || /^--?(lesskey|lesskey-src|lesskey-file)/.test(a) || /^-[^-]*k/.test(a) || /^--lessk/.test(a))) return worst(verdict, classify(`${name} with a start command that may run a shell command`));
+  // (Round 23, Sol: `+#cmd` runs a shell command and `+s file` saves the input: a start command
+  // passes only as plain moving or searching, `+G`, `+F`, `+g`, `+42`, `+/text`, `+?text`.)
+  if ((name === "less" || name === "more") && args.some((a) => (/^\+/.test(a) && !/^\+(\+)?([GFgq]|\d+[gGjp%]?|[/?][^!|#]*)$/.test(a)) || /^--?(lesskey|lesskey-src|lesskey-file)/.test(a) || /^-[^-]*k/.test(a) || /^--lessk/.test(a))) return worst(verdict, classify(`${name} with a start command that may run a shell command`));
   // bat runs the pager the call names (with --paging=always, also where there is no terminal).
   if (name === "bat" && args.some((a) => /^--pager(=|$)/.test(a))) return worst(verdict, classify("bat --pager runs the program the call names"));
   // ldd may run the program it reads (its own loader); only system programs pass.
@@ -5263,7 +5265,7 @@ const isSymlinkAt = (p: string) => {
     return false;
   }
 };
-function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, dotMatch = true): string | null | undefined {
+function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, dotMatch = true, nestedGitSkipped = true): string | null | undefined {
   let budget = 20000;
   for (const w of spellings) {
     if (!/[*?[\\]/.test(w)) continue;
@@ -5315,7 +5317,8 @@ function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, 
           // (A glob library that matches no dot name by `*` or `**`, minimatch without `dot`.)
           if (!dotMatch && n.name.startsWith(".")) continue;
           if (n.name === ".git") {
-            if (ignoresChanged) found.push(path.join(dir, n.name));
+            // (Round 23, Opus: eslint ignores only the top `.git`; prettier every one.)
+            if (ignoresChanged || (!nestedGitSkipped && dir !== scope.cwd)) found.push(path.join(dir, n.name));
             continue;
           }
           if ((ignoresChanged || n.name !== "node_modules") && !walk(path.join(dir, n.name), k)) return false;
@@ -5328,7 +5331,7 @@ function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, 
         if (!re.test(n.name)) continue;
         if (!dotMatch && n.name.startsWith(".") && !part.startsWith(".")) continue;
         if (n.name === ".git") {
-          if (ignoresChanged) found.push(path.join(dir, n.name));
+          if (ignoresChanged || (!nestedGitSkipped && dir !== scope.cwd)) found.push(path.join(dir, n.name));
           continue;
         }
         if ((ignoresChanged || n.name !== "node_modules") && !walk(path.join(dir, n.name), k + 1)) return false;
@@ -5505,7 +5508,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (prettier's and eslint 9's glob reading match dot names; markdownlint's and the rest's only with `--dot`.)
     // (Round 22, Opus: markdownlint's `-d`, alone or in a cluster, `-fd`, is `--dot` too.)
     const dotMatch = name === "prettier" || name === "eslint" || args.some((w) => /^--dot(=|$)/.test(w) || (/^-[A-Za-z]+$/.test(w) && w.includes("d")));
-    const globHit = spelled?.length ? toolGlobHit(spelled, scope, ignoresChanged, dotMatch) : undefined;
+    const globHit = spelled?.length ? toolGlobHit(spelled, scope, ignoresChanged, dotMatch, name === "prettier") : undefined;
     if (globHit) return ask(`${name} ${a.slice(0, 60)}: a glob the tool expands to ${globHit}, a protected file or directory it may read as config or write`);
     if (spelled === undefined || globHit === null) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob the check does not read in full`);
     // (Round 8, Opus: and each brace alternative's parts are held to the protected names as a
