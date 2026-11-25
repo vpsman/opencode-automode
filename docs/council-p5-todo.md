@@ -199,6 +199,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   anything else goes to the decider. `file -C` (writes `<name>.mgc`), `tree -R` (writes
   00Tree.html with -L) and `bat --generate-config-file` ask. Left: pam_krb5's
   `/tmp/krb5cc_<uid>_XXXXXX` caches are not in the credential list (the sandbox lists them).
+- Round 32 (Opus 10, Sol 8): the file -C and tree -R checks stopped at a `--` that was an
+  option's value (`tree -I -- -R -L 1 .git`): every word is read. A control character in a less
+  pattern or start command (Opus's note) is no plain spelling.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

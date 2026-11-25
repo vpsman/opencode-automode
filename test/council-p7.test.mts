@@ -611,3 +611,8 @@ test("round 31 (Opus): file -C, tree -R and bat --generate-config-file write fil
   await all("ask", ["file -C -m a", "file -Cm a", "file --compile -m a", "tree -R -L 1", "tree -aRL1", "bat --generate-config-file"]);
   await all("allow", ["file -b a", "tree -L 2", "tree -a -I node_modules", "bat -n a"]);
 });
+
+test("round 32 (Sol, Opus): file -C and tree -R are found past a `--` that is an option's value; a control character in a less pattern or start command goes to the decider", async () => {
+  await all("ask", ["tree -I -- -R -L 1 .git", "file -F -- -C -m magic", "less $'+/\\b:e x' a", "less -p $'\\bx' a", "less --pattern $'\\bx' a", "less $'-p\\bx' a"]);
+  await all("allow", ["tree -I node_modules -L 2", "file -F : a", "less +/foo a", "less -p foo a"]);
+});
