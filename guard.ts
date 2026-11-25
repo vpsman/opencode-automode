@@ -2132,7 +2132,7 @@ function gitShowsContent(args: string[]): number | undefined {
   if (["diff", "show", "stash"].includes(args[i]) && own.some((a) => summary.test(a)) && own.every((a) => summary.test(a) || /^--(cached|staged|no-color|no-renames)$/.test(a) || !a.startsWith("-"))) return undefined;
   // (log and whatchanged show what files hold only with a patch, as credentialRead in rules.ts
   // reads it: any option that may ask for one counts.)
-  if ((args[i] === "log" || args[i] === "whatchanged") && !own.some((a) => /^(-[a-zA-Z0-9]*[pumcW][a-zA-Z0-9]*|-U\d*|-L.*|--.*)$/.test(a) && !/^--(oneline|stat|shortstat|numstat|name-only|name-status|graph|decorate|no-decorate|all|reverse|follow|no-merges|first-parent|abbrev-commit|date=\S+|format=\S+|pretty=\S+|author=.*|since=.*|until=.*|grep=.*|max-count=\d+|summary|topo-order|date-order|relative-date)$/.test(a))) return undefined;
+  if ((args[i] === "log" || args[i] === "whatchanged") && !own.some((a) => /^(-[a-zA-Z0-9]*[pumcWSG].*|-U\d*|-L.*|--.*)$/.test(a) && !/^--(oneline|stat|shortstat|numstat|name-only|name-status|graph|decorate|no-decorate|all|reverse|follow|no-merges|first-parent|abbrev-commit|date=\S+|format=\S+|pretty=\S+|author=.*|since=.*|until=.*|grep=.*|max-count=\d+|summary|topo-order|date-order|relative-date)$/.test(a))) return undefined;
   const dashes = args.indexOf("--", i + 1);
   return dashes < 0 ? undefined : dashes + 1;
 }
@@ -3126,7 +3126,9 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
         // `-l`, `-O`.)
         // (Cross-check 2, Sol, Opus: for the read-only programs past the old list too, `dmesg
         // -F"$f"`, column's separators aside; and with an `=` after the expansion, `-c"../$f=x"`.)
-        if (word.startsWith("-") && !word.startsWith("--") && reads(rname) && !READERS.has(rname) && rname !== "column" && /^-[^DjlO$`]/.test(word)) {
+        // (Round 10, Neon: the `-D`/`-j`/`-l`/`-O` exception is a compiler's and a build tool's;
+        // for a read-only program, `findmnt -l"$x"`, `fastfetch -l"$x"`, any letter counts.)
+        if (word.startsWith("-") && !word.startsWith("--") && reads(rname) && !READERS.has(rname) && rname !== "column" && (/^-[^DjlO$`]/.test(word) || (READ_ONLY.has(rname) && /^-[DjlO]/.test(word)))) {
           const mark = words?.[k];
           const value = mark === undefined ? word.slice(2) : mark.slice(2);
           if (mark === undefined ? /[$`]/.test(value) : MARKS.test(value)) add("classify", `${name} ${word}: an option whose value bash builds at run time, which may name a file ${name} loads`);
@@ -4660,7 +4662,10 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     // pytest 8.2+ reads options from @FILE; argparse abbreviates checked long options;
     // -o/--override-ini can set addopts or python_* (with spaces/quotes).
     if (pArgs.some((a) => a.startsWith("@"))) return `${name} reads arguments from an @file, which the call chose`;
-    const pOwn = pArgs.slice(0, pArgs.includes("--") ? pArgs.indexOf("--") : pArgs.length);
+    // (Round 10, Neon: as `own` above, a `--` right after an option word is its value, `pytest -k
+    // -- --baset=.`.)
+    const pCut = pArgs.indexOf("--");
+    const pOwn = pCut < 0 || (pCut > 0 && /^-[^=]*$/.test(pArgs[pCut - 1])) ? pArgs : pArgs.slice(0, pCut);
     const pChecked = ["basetemp", "pdb", "trace", "config-file", "override-ini", "rootdir", "confcutdir", "junitxml", "pyargs"];
     const abbrev = pOwn.find((a) => {
       if (!a.startsWith("--")) return false;
@@ -9230,7 +9235,7 @@ const KEYED: Record<string, Keyed> = {
   pacman: {},
   hostname: {},
 };
-for (const [alias, name] of [["cc", "gcc"], ["g++", "gcc"], ["c++", "gcc"], ["clang", "gcc"], ["clang++", "gcc"], ["gmake", "make"], ["gtar", "tar"], ["bsdtar", "tar"], ["fdfind", "fd"], ["gawk", "awk"], ["mawk", "awk"], ["nawk", "awk"], ["pnpm", "npm"], ["yarn", "npm"], ["bun", "npm"], ["pip", "npm"], ["pip3", "npm"], ["gem", "npm"], ["uv", "npm"], ["poetry", "npm"], ["pipenv", "npm"], ["pdm", "npm"], ["hatch", "npm"], ["bundle", "npm"], ["gunzip", "gzip"], ["zcat", "gzip"], ["xz", "gzip"], ["unxz", "gzip"], ["xzcat", "gzip"], ["lzma", "gzip"], ["unlzma", "gzip"], ["lzcat", "gzip"], ["zstd", "gzip"], ["unzstd", "gzip"], ["zstdcat", "gzip"], ["zstdmt", "gzip"], ["bzip2", "gzip"], ["bunzip2", "gzip"], ["bzcat", "gzip"]]) KEYED[alias] = KEYED[name];
+for (const [alias, name] of [["cc", "gcc"], ["g++", "gcc"], ["c++", "gcc"], ["clang", "gcc"], ["clang++", "gcc"], ["gmake", "make"], ["gtar", "tar"], ["bsdtar", "tar"], ["fdfind", "fd"], ["gawk", "awk"], ["mawk", "awk"], ["nawk", "awk"], ["pnpm", "npm"], ["yarn", "npm"], ["bun", "npm"], ["pip", "npm"], ["pip3", "npm"], ["gem", "npm"], ["uv", "npm"], ["poetry", "npm"], ["pipenv", "npm"], ["pdm", "npm"], ["hatch", "npm"], ["bundle", "npm"], ["gunzip", "gzip"], ["zcat", "gzip"], ["xz", "gzip"], ["unxz", "gzip"], ["xzcat", "gzip"], ["lzma", "gzip"], ["unlzma", "gzip"], ["lzcat", "gzip"], ["zstd", "gzip"], ["unzstd", "gzip"], ["zstdcat", "gzip"], ["zstdmt", "gzip"], ["bzip2", "gzip"], ["bunzip2", "gzip"], ["bzcat", "gzip"], ["paru", "pacman"], ["yay", "pacman"]]) KEYED[alias] = KEYED[name];
 const GIT_VALUES: Record<string, string[]> = {
   commit: ["-m", "-F", "-C", "-c", "-t", "--message", "--file", "--author", "--date", "--template", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--trailer", "--cleanup"],
   tag: ["-m", "-F", "--message", "--file"],

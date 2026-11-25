@@ -653,8 +653,10 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
     // (`--full-diff` only widens a patch another option asks for; `--check` prints the lines it
     // flags, round 35.)
     const patchLong = ["patch", "unified", "cc", "dd", "remerge-diff", "binary", "word-diff", "color-words", "function-context", "check", "patch-with-stat", "patch-with-raw"];
+    // (Project review 7, round 10, Neon: and the pickaxe, `-S`/`-G`, which answers whether a
+    // committed credential file held a string.)
     const shows = (a: string) =>
-      /^(-[a-zA-Z0-9]*[pumcW][a-zA-Z0-9]*|-U\d*|-L.*)$/.test(a) ||
+      /^(-[a-zA-Z0-9]*[pumcW][a-zA-Z0-9]*|-U\d*|-L.*|-[SG].*|--pickaxe.*)$/.test(a) ||
       (/^--diff-merges(=|$)/.test(a) && !/^--diff-merges=(off|none)$/.test(a)) ||
       patchLong.some((name) => longIs(a, name));
     if (["log", "shortlog", "rev-list", "whatchanged"].includes(sub ?? "") && !args.some(shows)) return undefined;
@@ -4529,7 +4531,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // GNU binutils read more options from `@file` (`nm @opts` can hold `--plugin=./p.so`).
   if ((name === "nm" || name === "strings") && args.some((a) => a.startsWith("@"))) return worst(verdict, classify(`${name} reads more options from an @file, which may load a plugin`));
   // less runs a less command given with `+` (`+!cmd` runs a shell command where less pages).
-  if ((name === "less" || name === "more") && args.some((a) => /^\+.*[!|]/.test(a) || /^--?(lesskey|lesskey-src|lesskey-file)/.test(a))) return worst(verdict, classify(`${name} with a start command that may run a shell command`));
+  if ((name === "less" || name === "more") && args.some((a) => /^\+.*[!|]/.test(a) || /^--?(lesskey|lesskey-src|lesskey-file)/.test(a) || /^-[^-]*k/.test(a) || /^--lessk/.test(a))) return worst(verdict, classify(`${name} with a start command that may run a shell command`));
   // bat runs the pager the call names (with --paging=always, also where there is no terminal).
   if (name === "bat" && args.some((a) => /^--pager(=|$)/.test(a))) return worst(verdict, classify("bat --pager runs the program the call names"));
   // ldd may run the program it reads (its own loader); only system programs pass.
@@ -5417,7 +5419,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // 8: `(x)`, `[]A]`, `[id]` as its own text, a bracket across `/`. For the tools that expand
     // their own globs, only `*`, `**`, `?` and braces are read; a glob word with a bracket, a
     // parenthesis, a backslash, `!`, `+` or `@` goes to the decider.)
-    if (/^(prettier|eslint|biome|markdownlint|markdownlint-cli2|stylelint)$/.test(name) && /[*?[{]/.test(a) && /[[\]()\\!+@]/.test(a.replace(/^[^=]*=/, (m) => (m.startsWith("-") ? "" : m)))) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob of a form the check does not read`);
+    if (/^(prettier|eslint|biome|markdownlint|markdownlint-cli2|stylelint)$/.test(name) && /[*?[{(]/.test(a) && /[[\]()\\!+@]/.test(a.replace(/^[^=]*=/, (m) => (m.startsWith("-") ? "" : m)))) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob of a form the check does not read`);
     const spelled = toolGlobSpellings(a);
     // (Round 5, Sol: an option that changes what the tool ignores, prettier's
     // `--with-node-modules`, eslint's `--no-ignore`, an ignore file or pattern, lets the walk

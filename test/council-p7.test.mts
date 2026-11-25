@@ -429,3 +429,53 @@ test("round 8 cross-checks (Opus, Sol): each brace alternative is read as a word
     for (const d of [".husky", "hk", "alias.js"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
   }
 });
+
+test("round 10 (Neon): less -k, a paren-only tool glob, pytest past a `--` value, paru/yay run-time options, -l/-D for read-only programs, the pickaxe; config links and relative configs are plan problems", async () => {
+  await all("ask", [
+    "less -k lk.bin README.md",
+    "less -Nk lk.bin README.md",
+    "less -klk.bin README.md",
+    "less -x4k lk.bin README.md",
+    "less -+k lk.bin README.md",
+    'prettier --write "(A)GENTS.md"',
+    'eslint --fix "(opencode).json"',
+    "pytest -k -- --baset=.",
+    "pytest -k -- --tra",
+    'paru -Ss "$x"',
+    'yay -F "$x"',
+    'findmnt -l"$x"',
+    'findmnt -D"$x"',
+    'fastfetch -l"$x"',
+    "git log -S pass -- .env",
+  ]);
+  await all("allow", ["less -N README.md", "pytest -k foo", "paru -Ss foo", "findmnt -l", 'gcc -DX="$v" a.c', 'make -j"$n"']);
+  const shared = fs.mkdtempSync(path.join(os.homedir(), "shared-"));
+  const saved = { system: process.env.GIT_CONFIG_SYSTEM, nosystem: process.env.GIT_CONFIG_NOSYSTEM };
+  try {
+    fs.writeFileSync(path.join(shared, "real.gitconfig"), "[user]\n\tname = x\n");
+    fs.symlinkSync(path.join(shared, "real.gitconfig"), path.join(shared, "link.gitconfig"));
+    delete process.env.GIT_CONFIG_NOSYSTEM;
+    const planned = () => plan({ projectRoots: [repo], allowedPaths: [], cacheDirs: [shared], gitWritable: false, exposeSsh: false, keepSockets: [], showPaths: [], hidePaths: [], project: repo });
+    process.env.GIT_CONFIG_SYSTEM = path.join(shared, "link.gitconfig");
+    assert.match(planned().problem ?? "", /symbolic link/);
+    process.env.GIT_CONFIG_SYSTEM = "rel/x";
+    assert.match(planned().problem ?? "", /relative path/);
+    process.env.GIT_CONFIG_SYSTEM = "";
+    assert.ok(!planned().ro.includes(fs.realpathSync(repo)), "an empty GIT_CONFIG_SYSTEM is no file");
+    // (Cross-checks: a core.hooksPath through a link in a shared directory.)
+    delete process.env.GIT_CONFIG_SYSTEM;
+    fs.mkdirSync(path.join(shared, "realhooks"));
+    fs.symlinkSync(path.join(shared, "realhooks"), path.join(shared, "hlink"));
+    execFileSync("git", ["-C", repo, "config", "core.hooksPath", path.join(shared, "hlink")]);
+    try {
+      assert.match(planned().problem ?? "", /symbolic link/);
+    } finally {
+      execFileSync("git", ["-C", repo, "config", "--unset", "core.hooksPath"]);
+    }
+  } finally {
+    if (saved.system === undefined) delete process.env.GIT_CONFIG_SYSTEM;
+    else process.env.GIT_CONFIG_SYSTEM = saved.system;
+    if (saved.nosystem !== undefined) process.env.GIT_CONFIG_NOSYSTEM = saved.nosystem;
+    fs.rmSync(shared, { recursive: true, force: true });
+  }
+});

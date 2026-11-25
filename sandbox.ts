@@ -775,6 +775,8 @@ function askedSystemConfig(): string | undefined {
 }
 export function systemGitConfig(): string | undefined {
   if (/^\s*(1|true|yes|on)\s*$/i.test(process.env.GIT_CONFIG_NOSYSTEM ?? "")) return undefined;
+  // (Round 10, Neon: an empty one, or /dev/null, is none, as for your own.)
+  if (process.env.GIT_CONFIG_SYSTEM === "" || process.env.GIT_CONFIG_SYSTEM === "/dev/null") return undefined;
   return askedSystemConfig() ?? process.env.GIT_CONFIG_SYSTEM ?? "/etc/gitconfig";
 }
 export function systemGitConfigSure(): boolean {
@@ -1270,7 +1272,10 @@ function gitPaths(found: Found, searchDirs: string[], rwDirs: string[], gitWrita
   // (an included config file: for the config that includes it, a shared temp directory too).
   const protect = (p: string, what: string, create = false, missing: (text: string, at: string) => void = problems.push): string | undefined => {
     const { real, link } = settle(p, rwDirs);
-    if (link) return void problems.push(`${what} ${p} leads through the symbolic link ${link}, which a command could replace`, link);
+    // (Project review 7, round 10, Neon: said where the caller says what is missing, so that a
+    // link in a shared writable directory, which problems.push leaves out, is a problem for a
+    // config file git reads wherever it lies.)
+    if (link) return void missing(`${what} ${p} leads through the symbolic link ${link}, which a command could replace`, link);
     if (!insideRw(real) && !insideRw(realpath(path.dirname(real)))) return; // not writable: nothing to plant
     if (!lexists(real)) {
       if (!create) return void missing(`${what} ${p} does not exist inside a writable directory, so it cannot be protected`, real);
@@ -1386,7 +1391,8 @@ function gitPaths(found: Found, searchDirs: string[], rwDirs: string[], gitWrita
       for (const top of tops) {
         const dir = hooksDir(hooksPath, top);
         if (dir === undefined) continue;
-        held(protect(dir, "core.hooksPath", true));
+        // (Round 10 cross-checks, Sol, Opus: a link on the way is said wherever it lies.)
+        held(protect(dir, "core.hooksPath", true, say));
         runFrom.add(located(dir));
       }
       // A value git expands in a way that is not followed here names a directory nobody looked
@@ -1458,7 +1464,7 @@ function gitPaths(found: Found, searchDirs: string[], rwDirs: string[], gitWrita
     if (!selected(gitDir)) hardLinked([...looked, path.join(gitDir, "config"), path.join(gitDir, "config.worktree"), ...includes.map(located), path.join(gitDir, "info")], `read or run by git for ${gitDir}`, say, looked);
   }
   if (globalHooks && absoluteHooks(globalHooks)) {
-    const real = protect(expandGitPath(globalHooks, HOME), "your global core.hooksPath", true);
+    const real = protect(expandGitPath(globalHooks, HOME), "your global core.hooksPath", true, (text: string) => void all.push(text));
     // Where git runs every repository's hooks from, wherever it lies (eleventh pass): its links
     // and hard links are said whatever place it is, a shared directory too, since git runs it
     // for every repository.
@@ -1481,6 +1487,8 @@ function gitPaths(found: Found, searchDirs: string[], rwDirs: string[], gitWrita
   // reads it for every command run outside the sandbox.)
   // (Project review 7, round 5, Opus: one that does not exist yet too: in a place a call can
   // write, protect() makes it a problem, so the call asks, instead of letting a call create it.)
+  // (Round 10, Neon: a relative one is read where each git runs, which cannot be protected.)
+  for (const file of [...globals, ...(system === undefined ? [] : [system])]) if (!path.isAbsolute(file)) sayGlobal(`the git config ${file} is a relative path, read wherever git runs: it cannot be protected`);
   for (const file of globals) protect(file, "your git config", false, sayGlobal);
   // (Project review 7, round 4, Opus: and the system's, where a call could write it, a
   // GIT_CONFIG_SYSTEM or a git's prefix in the project.)

@@ -99,6 +99,15 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   backslash, `!`, `+` or `@` in a glob goes to the decider (over-ask: `prettier --write
   "src/[a]*.ts"`), and every brace alternative is read as a word of its own (protected names,
   links, `..`, the outside check).
+- Round 9 (Opus 10, Sol 10), notes taken: `-n++` not relieved; a relative XDG_*_HOME ignored.
+- Round 10 (Neon 6), all closes this review's own changes left incomplete: a replaceable link to
+  a git config in a shared writable directory was no plan problem; `less -k` (lesskey file with
+  `#env LESSOPEN`); a dev-tool glob of only a `(...)` group; pytest's own reading cut at a `--`
+  that was an option's value; paru and yay lacked pacman's run-time option check; the
+  `-D`/`-j`/`-l`/`-O` exemption applied to read-only programs (`findmnt -l"$x"`). Notes taken:
+  an empty or /dev/null GIT_CONFIG_SYSTEM is none; a relative git config is a plan problem; the
+  pickaxe (`git log -S`/`-G`) on a credential path asks. Left: hard links to your own or the
+  system's git config are not looked for (they are for `.git/config` and its includes).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
