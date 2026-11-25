@@ -238,6 +238,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 42 (Opus 8, Sol 9): the PEM read blocked on a FIFO (every decision froze) and read only
   the first 1 MiB: only a regular file of at most 1 MiB, opened without blocking and read whole,
   proves it holds no key.
+- Round 43 (Opus 8, Sol 10): a UTF-16 PEM hid its key label, and git's pathspec reads print what
+  history holds, not the file on disk. Asked after six rounds in this class, the user chose a
+  strict proof: plain printable ASCII, 1 byte to 1 MiB, at least one BEGIN line and every label a
+  certificate or CRL (`PEM_PUBLIC`); no proof for git (`git add ca.pem` asks too, an over-ask),
+  nor for a relative word with no resolved path.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

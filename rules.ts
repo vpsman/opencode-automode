@@ -498,22 +498,29 @@ export const SECRET_PATHS = [
 // A credential's own name: no public-key or certificate spelling makes it a public file
 // (project review 7, rounds 38 and 39, Opus, Sol: `.env.ca`, `.env.pub`, `service-account-ca.json`).
 const CREDENTIAL_OWN = /^(\.env(\.|$)|credentials\.|secrets?\.)|service[-_]?(account|principal)/i;
-// Whether a PEM file holds no private key: its whole text is read. A path that is not absolute is
-// resolved by another call of isSecretPath, so it is not read here. Only a regular file of at most
-// 1 MiB, read whole, proves it: anything else (round 42, Opus: a FIFO, whose open would block every
-// decision; Sol: a bundle with its key past what was read) holds no proof. Opened without
-// blocking, and judged by what was opened.
+// Whether a PEM file holds no private key, read strictly (round 43, the user's choice after rounds
+// 38-43 found a hole each in the certificate exemption): a regular file of 1 byte to 1 MiB, opened
+// without blocking and read whole, of plain printable ASCII (round 43, Opus: UTF-16 hides the
+// label), with at least one `-----BEGIN x-----` line and every such label a certificate or a CRL.
+// A path that is not absolute proves nothing here (secretIn reads the resolved path instead), and
+// nothing is proved for git, which prints what history holds, not the file on disk (round 43, Opus:
+// `git log -p -- ca.pem` after the key was removed).
+let pemProofOff = false;
+const PEM_LABEL = /^-----BEGIN ([A-Z0-9 ]+)-----$/;
+const PEM_PUBLIC = new Set(["CERTIFICATE", "TRUSTED CERTIFICATE", "X509 CERTIFICATE", "X509 CRL"]);
 function pemHoldsNoKey(p: string): boolean {
-  if (!path.isAbsolute(p)) return true;
+  if (pemProofOff || !path.isAbsolute(p)) return false;
   let fd: number | undefined;
   try {
     fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     const st = fs.fstatSync(fd);
-    if (!st.isFile() || st.size > 1 << 20) return false;
+    if (!st.isFile() || st.size === 0 || st.size > 1 << 20) return false;
     const buf = Buffer.alloc(st.size);
     let n = 0;
     for (let got = -1; n < buf.length && got !== 0; n += got) got = fs.readSync(fd, buf, n, buf.length - n, n);
-    return n === st.size && !/PRIVATE KEY/.test(buf.toString("latin1"));
+    if (n !== st.size || buf.some((b) => b > 0x7e || (b < 0x20 && b !== 0x0a && b !== 0x0d && b !== 0x09))) return false;
+    const lines = buf.toString("latin1").split(/\r?\n/).filter((l) => l.includes("BEGIN"));
+    return lines.length > 0 && lines.every((l) => PEM_PUBLIC.has(PEM_LABEL.exec(l.trim())?.[1] ?? ""));
   } catch {
     return false;
   } finally {
@@ -578,7 +585,10 @@ function secretIn(word: string, scope: Scope, isPath = false, operand = false): 
     // it, `cat ~agent/.local/share/opencode/auth.json`.)
     const named = /^~([^/+-][^/]*)\/(.+)$/.exec(candidate);
     if (named && [HOME, homeOf(named[1])].some((h) => h !== undefined && isSecretPath(path.join(h, named[2])))) return candidate;
-    if (isSecretPath(expandHome(candidate)) || (p && (isSecretPath(p) || isSecretPath(followLinks(p, scope))))) return candidate;
+    // (Round 43: a relative word is judged by its resolved path where there is one; a PEM's text is
+    // read only there.)
+    const home = expandHome(candidate);
+    if (((!p || path.isAbsolute(home)) && isSecretPath(home)) || (p && (isSecretPath(p) || isSecretPath(followLinks(p, scope))))) return candidate;
   }
   return undefined;
 }
@@ -645,6 +655,15 @@ function gitDiffModeRules(sub: string, rest: string[]): boolean {
 export const GIT_LOG_NO_CONTENT = /^(-\d+|-n\d*|-s|-[1-9]\d*|--(oneline|stat(=\S*)?|shortstat|numstat|name-only|name-status|dirstat(=\S*)?|summary|graph|decorate(=\S*)?|no-decorate|all|branches(=\S*)?|tags(=\S*)?|remotes(=\S*)?|reverse|follow|no-merges|merges|first-parent|abbrev-commit|no-abbrev-commit|abbrev(=\d+)?|topo-order|date-order|author-date-order|relative-date|date(=\S+)?|format(=.*)?|pretty(=.*)?|author(=.*)?|committer(=.*)?|since(=.*)?|until(=.*)?|after(=.*)?|before(=.*)?|grep(=.*)?|max-count(=\d+)?|skip(=\d+)?|count|no-patch|source|left-right|boundary|cherry-pick|cherry-mark|left-only|right-only|no-walk(=\S*)?|walk-reflogs|ignore-missing|numbered|email|show-signature|use-mailmap|no-color|color(=\S*)?|no-pager|full-history|simplify-merges|ancestry-path|parents|children|timestamp|objects|objects-edge|quiet|no-renames|invert-grep|regexp-ignore-case|basic-regexp|extended-regexp|fixed-strings|perl-regexp|all-match))$/;
 
 function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope): string | undefined {
+  if (name !== "git") return credentialReadOf(name, args, cmd, scope);
+  pemProofOff = true;
+  try {
+    return credentialReadOf(name, args, cmd, scope);
+  } finally {
+    pemProofOff = false;
+  }
+}
+function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scope): string | undefined {
   if (NAMES_ONLY.has(name)) return undefined;
   // (Round 51, Sol and Astra: a call that only prints its help or version reads no file. Round 54,
   // Sol: rsync opens its filter and list files before it prints its version, so those are read

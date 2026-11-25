@@ -714,3 +714,21 @@ test("round 42 (Opus, Sol): a certificate-named PEM proves nothing unless it is 
     for (const f of ["ca-chain.pem", "fullchain.pem", "cert.pem"]) fs.rmSync(path.join(repo, f), { force: true });
   }
 });
+
+test("round 43 (Opus; the user's strict proof): a certificate-named PEM passes only as plain ASCII whose every BEGIN label is a certificate or CRL; git proves nothing by the file on disk", async () => {
+  const cert = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+  const files: Record<string, string | Buffer> = {
+    "ca.pem": cert,
+    "u16-ca.pem": Buffer.from("﻿-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----\n" + cert, "utf16le"),
+    "ec-ca.pem": cert + "-----BEGIN EC PARAMETERS-----\nx\n-----END EC PARAMETERS-----\n",
+    "empty-ca.pem": "",
+    "text-ca.pem": "just text\n",
+  };
+  try {
+    for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(repo, f), text);
+    await all("allow", ["cat ca.pem", `cat ${path.join(repo, "ca.pem")}`, "git log --oneline -- ca.pem"]);
+    await all("ask", ["cat u16-ca.pem", "cat ec-ca.pem", "cat empty-ca.pem", "cat text-ca.pem", "git log -p -- ca.pem", "git diff HEAD -- ca.pem", "git show HEAD -- ca.pem", "git log -p --follow ca.pem"]);
+  } finally {
+    for (const f of Object.keys(files)) fs.rmSync(path.join(repo, f), { force: true });
+  }
+});
