@@ -334,3 +334,41 @@ test("round 4 (Opus): the system git config itself is protected where a call cou
   await all("ask", ["sysctl -p settings.conf", "sysctl -f x", "sysctl --load", "sysctl --system", "sysctl -anp", "sysctl x=1"]);
   await all("allow", ["sysctl -a", "sysctl net.ipv4.ip_forward", "sysctl -n kernel.hostname"]);
 });
+
+test("round 5 (Opus): a system or global git config that does not exist yet where a call can write is a plan problem; (Sol) a tool option that changes its ignores lets the glob walk into node_modules", async () => {
+  const work = fs.mkdtempSync(path.join(os.homedir(), "sysgit5-"));
+  const project = path.join(work, "proj");
+  const saved = { system: process.env.GIT_CONFIG_SYSTEM, global: process.env.GIT_CONFIG_GLOBAL, nosystem: process.env.GIT_CONFIG_NOSYSTEM };
+  const restore = () => {
+    for (const [name, value] of [["GIT_CONFIG_SYSTEM", saved.system], ["GIT_CONFIG_GLOBAL", saved.global], ["GIT_CONFIG_NOSYSTEM", saved.nosystem]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+  const planned = () => plan({ projectRoots: [project], allowedPaths: [], cacheDirs: [], gitWritable: false, exposeSsh: false, keepSockets: [], showPaths: [], hidePaths: [], project });
+  try {
+    fs.mkdirSync(path.join(project, "env", "etc"), { recursive: true });
+    execFileSync("git", ["init", "-q", project]);
+    const file = path.join(project, "env", "etc", "gitconfig");
+    delete process.env.GIT_CONFIG_NOSYSTEM;
+    process.env.GIT_CONFIG_SYSTEM = file;
+    assert.match(planned().problem ?? "", /system git config/);
+    restore();
+    process.env.GIT_CONFIG_GLOBAL = file;
+    assert.match(planned().problem ?? "", /your git config/);
+  } finally {
+    restore();
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+  fs.mkdirSync(path.join(repo, "node_modules", "package"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "node_modules", "package", "AGENTS.md"), "x\n");
+  try {
+    await all("ask", ['prettier --write --with-node-modules "**/*.md"', 'eslint --no-ignore "**/*.md"', 'markdownlint --fix "**/*.md"', 'markdownlint --fix -p empty "**/*.md"', "prettier --write --with-node-modules ."]);
+    await all("ask", ['markdownlint --fix "node_modules/**"', 'prettier --write --with-node-modules "node_modules/**"', 'prettier --write "**"', "eslint --fix --no-ignore", "eslint --fix --no-ignore --ext .md", "eslint --fix --ignore-pattern '!node_modules/'", "eslint --fix --no-ignore --max-warnings 0"]);
+    // (The repository holds AGENTS.md at its top: a glob of every .md there asks for that.)
+    await all("allow", ['prettier --write "docs/*.md"', "prettier --write .", "eslint --fix src"]);
+    await all("allow", ['prettier --write "src/*.ts"']);
+  } finally {
+    fs.rmSync(path.join(repo, "node_modules"), { recursive: true, force: true });
+  }
+});

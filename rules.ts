@@ -5229,7 +5229,7 @@ const isSymlinkAt = (p: string) => {
     return false;
   }
 };
-function toolGlobHit(spellings: string[], scope: Scope): string | null | undefined {
+function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false): string | null | undefined {
   let budget = 20000;
   for (const w of spellings) {
     if (!/[*?[\\]/.test(w)) continue;
@@ -5255,15 +5255,18 @@ function toolGlobHit(spellings: string[], scope: Scope): string | null | undefin
       budget -= names.length;
       if (budget < 0) return false;
       if (part === "**") {
+        // (Cross-check 2, Opus: a last `**` names every file below, which this walk, made to
+        // find the parts after it, does not list: the decider's.)
+        if (k === parts.length - 1) return false;
         if (!walk(dir, k + 1)) return false;
-        // (As prettier and eslint do: no node_modules or .git directory matches a glob part;
-        // one named in full is read as any other name.)
-        for (const n of names) if (n.isDirectory() && n.name !== "node_modules" && n.name !== ".git" && !walk(path.join(dir, n.name), k)) return false;
+        // (As prettier and eslint do: no node_modules or .git directory matches a glob part,
+        // unless an option changes what they ignore; one named in full is read as any other name.)
+        for (const n of names) if (n.isDirectory() && (ignoresChanged || n.name !== "node_modules") && n.name !== ".git" && !walk(path.join(dir, n.name), k)) return false;
         return true;
       }
       const re = toolGlobPart(part);
       if (!re) return false;
-      for (const n of names) if (re.test(n.name) && n.name !== ".git" && n.name !== "node_modules" && !walk(path.join(dir, n.name), k + 1)) return false;
+      for (const n of names) if (re.test(n.name) && n.name !== ".git" && (ignoresChanged || n.name !== "node_modules") && !walk(path.join(dir, n.name), k + 1)) return false;
       return true;
     };
     if (!walk(at, i)) return null;
@@ -5347,6 +5350,15 @@ function systemPlace(p: string): boolean {
 
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
   if (!scope.root) return undefined;
+  // (Cross-check, Opus: prettier's `--with-node-modules` or eslint's `--no-ignore` with a
+  // directory, `prettier --write --with-node-modules .`, reaches what node_modules holds, which
+  // the check does not walk.)
+  // (Cross-check 2, Opus: and with no file named at all, `eslint --fix --no-ignore` works on the
+  // directory it runs in.)
+  // (Cross-check 3, Opus, Sol: an option's value is no file, `--ext .md`, `--max-warnings 0`, and
+  // a negated pattern unignores, `--ignore-pattern '!node_modules/'`: every such call goes to the
+  // decider, whatever else it names.)
+  if (/^(prettier|eslint)$/.test(name) && args.some((w) => /^--?(with-node-modules|no-ignore|ignore-path|ignore-pattern|no-ignore-pattern)(=|$)/.test(w))) return classify(`${name} with an option that changes what it ignores: what it reaches then is not walked`);
   if (scope.cwd !== undefined && !isLocal(scope.cwd, scope)) return classify(`${name} runs in ${scope.cwd}, outside the project, where it reads that directory's code and config`);
   const pathy = (w: string) => /^(\/|~|\.)/.test(w) || w.includes("/");
   const words = new Set<string>();
@@ -5377,7 +5389,13 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Project review 7, from review 6, Opus r10: and each spelling of a glob the tool expands
     // itself, prettier's `"{AGENTS,README}.md"`, `"[A]GENTS.md"`, `".cl*/settings.json"`.)
     const spelled = toolGlobSpellings(a);
-    const globHit = spelled?.length ? toolGlobHit(spelled, scope) : undefined;
+    // (Round 5, Sol: an option that changes what the tool ignores, prettier's
+    // `--with-node-modules`, eslint's `--no-ignore`, an ignore file or pattern, lets the walk
+    // into node_modules too.)
+    // (Cross-check, Opus, Sol: only prettier and eslint skip node_modules themselves;
+    // markdownlint and the rest walk into it.)
+    const ignoresChanged = !/^(prettier|eslint)$/.test(name) || args.some((w) => /^--?(with-node-modules|no-ignore|ignore-path|ignore-pattern|no-ignore-pattern|unrestricted|hidden|no-gitignore)(=|$)/.test(w));
+    const globHit = spelled?.length ? toolGlobHit(spelled, scope, ignoresChanged) : undefined;
     if (globHit) return ask(`${name} ${a.slice(0, 60)}: a glob the tool expands to ${globHit}, a protected file or directory it may read as config or write`);
     if (spelled === undefined || globHit === null) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob the check does not read in full`);
     else if ([a, ...spelled].some((w) => /(^|[^\w.])\.(git|claude|opencode)([^\w.-]|$)/.test(w) || /(^|[^\w.-])(AGENTS|CLAUDE)\.(md|MD)|AGENTS\.override\.md/.test(w)) || globNamesProtected(spelled)) return ask(`${name} ${a.slice(0, 60)}: names a protected file or directory, which it may read as config or write`);

@@ -75,6 +75,14 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   file named `@x` (pytest 8.2 reads it as arguments, `pytest @x` asks); a test tree or Makefile a
   dev tool runs in a pre-existing `/tmp/<dir>` (`pytest /tmp/t`, `make -C /tmp/t`; README "/tmp
   is shared").
+- Round 5 (Opus 9, Sol 9): a system git config (and, on main too, your own) that does not
+  exist yet in a writable place was not protected, so a call could create it: now a plan
+  problem; the dev-tool glob walk skipped node_modules even with prettier's
+  `--with-node-modules` or eslint's `--no-ignore`: an option that changes the tool's ignores now
+  lets it in, and only prettier and eslint skip it at all (cross-checks: markdownlint walks into
+  it); prettier or eslint with such an option goes to the model, and so does a glob ending in
+  `**`. Left (by design, also on main): a directory operand reaching a nested protected file
+  (`prettier --write docs`, `markdownlint --fix .`).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
