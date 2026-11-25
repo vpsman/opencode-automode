@@ -5339,11 +5339,29 @@ function globNamesProtected(spellings: string[]): boolean {
 // directory, which counts as the project's for writes, but where any program may have put one.
 // A python named by its path there goes to the decider unless the session wrote it.)
 function tempPython(name: string, args: string[], scope: Scope): Verdict | undefined {
-  if (!/^(uv|uvx|pip3?|pipx|virtualenv|poetry|pdm|hatch|pipenv)$/.test(name)) return undefined;
-  const named = args.flatMap((a, k) => (/^(-p|--python|--interpreter)$/.test(a) ? [args[k + 1] ?? ""] : /^--(python|interpreter)=/.test(a) ? [a.slice(a.indexOf("=") + 1)] : /^-p./.test(a) && /^(uv|uvx|virtualenv)$/.test(name) ? [a.slice(2)] : []));
+  if (!/^(uv|uvx|pip3?|pipx|virtualenv|poetry|pdm|hatch|pipenv|tox|nox)$/.test(name)) return undefined;
+  // (Round 12, Opus: tox's `--discover` and `--installpkg`, nox's `-P`/`--force-python(s)` and
+  // `--extra-python(s)`.)
+  // (Cross-checks, Sol, Opus: tox's and nox's options take several values, each read; their long
+  // options by any prefix argparse takes; nox's `-P=value`.)
+  const longs = name === "tox" ? ["--discover", "--installpkg"] : name === "nox" ? ["--force-python", "--force-pythons", "--extra-python", "--extra-pythons"] : ["--python", "--interpreter"];
+  const short = name === "nox" ? "-P" : name === "tox" ? undefined : "-p";
+  const many = name === "tox" || name === "nox";
+  const isLong = (head: string) => head.startsWith("--") && head.length >= 5 && longs.some((o) => o.startsWith(head));
+  const named = args.flatMap((a, k) => {
+    const head = a.split("=")[0];
+    if (a === short || (isLong(a) && !a.includes("="))) {
+      const values: string[] = [];
+      for (let j = k + 1; j < args.length && (values.length === 0 || (many && !args[j].startsWith("-"))); j++) values.push(args[j]);
+      return values.length ? values : [""];
+    }
+    if (isLong(head) && a.includes("=")) return [a.slice(a.indexOf("=") + 1)];
+    if (short !== undefined && a.startsWith(short) && a.length > 2 && /^(uv|uvx|virtualenv|nox)$/.test(name)) return [a.slice(2).replace(/^=/, "")];
+    return [];
+  });
   for (const v of named.filter((v) => v.includes("/"))) {
     const p = resolveWord(v, scope);
-    if (p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined) return classify(`${name} runs the python at ${v}, in a temp directory, which another program may have put there`);
+    if (p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined) return classify(`${name} runs the python or installs the package at ${v}, in a temp directory, which another program may have put there`);
   }
   return undefined;
 }

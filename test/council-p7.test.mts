@@ -484,3 +484,11 @@ test("round 11 (Opus): a loop value that is a glob, escape or magic pathspec of 
   await all("ask", ["for f in '.env*'; do git log -p -- \"$f\"; done", 'for f in ".en*"; do git show HEAD -- "$f"; done', 'for f in "[.]env"; do git log --all -p -- "$f"; done', 'for f in ":(icase).ENV"; do git log -p -- "$f"; done']);
   await all("allow", ['for f in a b; do git log -p -- "$f"; done', 'for f in src/a.ts README.md; do git diff -- "$f"; done', 'for f in "*.ts"; do git log -1 -- "$f"; done']);
 });
+
+test("round 12 (Sol, Opus): a pathspec that begins with - past git's --; tox's and nox's interpreter and package options in a temp directory", async () => {
+  await all("ask", ['for f in ".en*"; do git log -p -- "-dir/$f"; done', 'git diff -- "-$f"', "tox --discover /tmp/x/python -e py", "nox -P /tmp/x/python", "nox --extra-python /tmp/x/python", "nox --force-python=/tmp/x/py", "tox -e py --installpkg /tmp/x.whl"]);
+  await all("allow", ["git diff -- -x", "tox -e py", "nox -s tests"]);
+  // (Cross-checks: every value of a multi-value option, `-P=`, prefixes; past any program's `--`.)
+  await all("ask", ["nox -P 3.12 /tmp/x/python -s tests", "tox --discover /usr/bin/python3 /tmp/x/python -e py", "nox -P=/tmp/x/python", "tox --disc /tmp/x/python", 'for f in .env; do cat -- "-/../$f"; done', 'grep foo -- "-$f"']);
+  await all("allow", ["nox -P 3.12 -s tests", "cat -- -x", "cat -- a.txt"]);
+});

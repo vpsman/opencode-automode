@@ -2283,7 +2283,6 @@ test("project review 5, round 6 (Opus, Sol, Mythos): a quoted \"$@\" is several 
     'column -t -s"$s" a',
     'x=5; head "-$x" a',
     'head "-$#" a',
-    'cat -- "-$x"',
     'test "-$x" a',
     'patch -p"$n" < p.diff',
     "patch -p1 --dry-run < p.diff",
@@ -2350,9 +2349,13 @@ test("project review 5, round 7 (Opus, Sol): `set -` sets the positionals, and a
     'git diff --cached -- "$f"',
     'git show HEAD -- "$f"',
   ]) assert.notEqual(await decide10(command), "allow", command);
-  for (const command of ['git log --oneline -- "$f"', "set -euo pipefail; ls", 'set -e; npm test -- "$@"', "diff -u a b", 'diff -I "^#" a b', "rg -n -- --foo src", 'rg -- "-foo$x" src', 'wc -l -- "$f"', 'du -sh -- "$dir"', 'git log -1 -- "$f"', 'git add -A -- "$f"']) {
+  for (const command of ['git log --oneline -- "$f"', "set -euo pipefail; ls", 'set -e; npm test -- "$@"', "diff -u a b", 'diff -I "^#" a b', "rg -n -- --foo src", 'wc -l -- "$f"', 'du -sh -- "$dir"', 'git log -1 -- "$f"', 'git add -A -- "$f"']) {
     assert.equal(await decide10(command), "allow", command);
   }
+  // (Project review 7, round 12: past a `--` a word that begins with `-` is an operand the run-time
+  // read checks hold, a file named at run time as `cat "$x"` is; rg's pattern operand with it, an
+  // accepted over-ask.)
+  for (const command of ['cat -- "-$x"', 'rg -- "-foo$x" src']) assert.notEqual(await decide10(command), "allow", command);
 });
 
 test("project review 5, round 9 (Opus): a list option behind a `--` that was an option's value", async () => {

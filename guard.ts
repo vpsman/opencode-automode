@@ -3133,8 +3133,12 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
           const value = mark === undefined ? word.slice(2) : mark.slice(2);
           if (mark === undefined ? /[$`]/.test(value) : MARKS.test(value)) add("classify", `${name} ${word}: an option whose value bash builds at run time, which may name a file ${name} loads`);
         }
-        if (word.startsWith("-") && !word.includes("=")) continue;
-        const strip = (w: string) => w.replace(/^-[^=]*=/, "").replace(/^@/, "");
+        // (Round 12, Sol: past a git content command's real `--`, a word that begins with `-` is a
+        // pathspec like any other, `git diff -- "-$f"`; cross-check, Opus: and past any program's
+        // `--` an operand like any other, `for f in .env; do cat -- "-/../$f"; done`.)
+        const gitPath = (gitSub !== undefined && k > p + gitSub) || cmd.argv.slice(p + 1, k).includes("--");
+        if (word.startsWith("-") && !word.includes("=") && !gitPath) continue;
+        const strip = (w: string) => (gitPath ? w : w.replace(/^-[^=]*=/, "").replace(/^@/, ""));
         const text = strip(word);
         const mark = words ? strip(words[k]) : undefined;
         const dynamic = mark === undefined ? /[$`]/.test(text) : MARKS.test(mark);

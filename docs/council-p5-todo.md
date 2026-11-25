@@ -113,6 +113,13 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   git's pathspec reading (`for f in '.env*'; do git log -p -- "$f"; done`): a glob, escape or
   magic value now asks. Over-ask (both cross-checks): `for f in *; do git log -p -- "$f"; done`
   asks even where `*` matches ordinary files on disk (the pattern counts as a possible value).
+- Round 12 (Opus 9, Sol 9): a pathspec that begins with `-` past git's `--` skipped the
+  run-time and loop checks (`git diff -- "-$f"`); tox's `--discover`/`--installpkg` and nox's
+  `-P`/`--force-python(s)`/`--extra-python(s)` in a temp directory join the temp-python ask
+  (every value, `-P=`, prefixes); past any program's `--` a word that begins with `-` is an
+  operand for the run-time read checks (`for f in .env; do cat -- "-/../$f"; done`, also on main).
+  Notes left: `git stash show -p` prints a stashed file (the whole-history class); a file whose
+  name holds pathspec glob characters reached through a bash glob (`pages/[id].tsx`).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
