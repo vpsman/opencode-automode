@@ -600,6 +600,9 @@ function gitDiffModeRules(sub: string, rest: string[]): boolean {
   // (Round 18, Opus, Sol: and interactive add/commit, whose diff action prints the staged
   // patch; commit's `-i` is `--include`.)
   if ((sub === "add" && rest.some((a) => short(a, "i") || long(a, "--interactive"))) || (sub === "commit" && rest.some((a) => long(a, "--interactive")))) return true;
+  // (Round 25, Sol: `add -e`/`--edit` opens the patch too. add is read from a list of the plain
+    // staging options; any other option word counts as one that shows what files hold.)
+  if (sub === "add" && rest.slice(0, rest.includes("--") ? rest.indexOf("--") : undefined).some((a) => a.startsWith("-") && !/^(-[AufnvN]+|--(all|update|force|dry-run|verbose|intent-to-add|ignore-errors|ignore-missing|renormalize|sparse|no-all|ignore-removal|no-ignore-removal|refresh|chmod=[+-]x|pathspec-from-file=.*|pathspec-file-nul))$/.test(a))) return true;
   return ["add", "reset", "restore", "commit", "checkout", "stash"].includes(sub) && rest.some((a) => short(a, "p") || long(a, "--patch"));
 }
 
@@ -4554,6 +4557,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // GNU binutils read more options from `@file` (`nm @opts` can hold `--plugin=./p.so`).
   if ((name === "nm" || name === "strings") && args.some((a) => a.startsWith("@"))) return worst(verdict, classify(`${name} reads more options from an @file, which may load a plugin`));
   // less runs a less command given with `+` (`+!cmd` runs a shell command where less pages).
+  // (Round 25, Opus: less's log file by any prefix of `--log-file`/`--LOG-FILE` (`--log=`,
+  // `--LOG=`), or after a number in a cluster (`-j5o FILE`), which the write check does not read.)
+  if ((name === "less" || name === "more") && args.some((a) => (/^--/.test(a) && a.split("=")[0].length >= 4 && "--log-file".startsWith(a.split("=")[0].toLowerCase())) || (/^-[^-]/.test(a) && /\d/.test(a) && /[oO]/.test(a)))) return worst(verdict, classify(`${name} with a log file option the check does not read`));
   // (Round 24, Opus, Sol: less reads a start command or a search pattern as typed keys, so a
   // newline in one ends it and what follows runs, `less -p "x<NL>!id"`; a `+` inside a cluster
   // starts one too, `-N+!date`; and `-p`/`--pattern` holds the same text `+/` does.)

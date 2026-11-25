@@ -2132,6 +2132,9 @@ export function gitDiffMode(sub: string, rest: string[]): boolean {
   // (Round 18, Opus, Sol: and interactive add/commit, whose diff action prints the staged
   // patch; commit's `-i` is `--include`.)
   if ((sub === "add" && rest.some((a) => short(a, "i") || long(a, "--interactive"))) || (sub === "commit" && rest.some((a) => long(a, "--interactive")))) return true;
+  // (Round 25, Sol: `add -e`/`--edit` opens the patch too. add is read from a list of the plain
+    // staging options; any other option word counts as one that shows what files hold.)
+  if (sub === "add" && rest.slice(0, rest.includes("--") ? rest.indexOf("--") : undefined).some((a) => a.startsWith("-") && !/^(-[AufnvN]+|--(all|update|force|dry-run|verbose|intent-to-add|ignore-errors|ignore-missing|renormalize|sparse|no-all|ignore-removal|no-ignore-removal|refresh|chmod=[+-]x|pathspec-from-file=.*|pathspec-file-nul))$/.test(a))) return true;
   return ["add", "reset", "restore", "commit", "checkout", "stash"].includes(sub) && rest.some((a) => short(a, "p") || long(a, "--patch"));
 }
 function gitShowsContent(args: string[]): number | undefined {

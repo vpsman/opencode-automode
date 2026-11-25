@@ -167,6 +167,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   to the decider, as a `-p` value with `!`, `|` or `#`. Note left: eslint's top `.git` is the
   config file's directory, not the call's (`cd sub && eslint "**/*.js"` beside a repository in
   sub; matters only for a matching file inside that `.git`).
+- Round 25 (Opus 8, Sol 9), both also on main: `git add -e`/`--edit` (git add is now read from a
+  list of its plain staging options, any other option counting as a diff mode); less's log file
+  by a prefix of `--log-file`/`--LOG-FILE` (`--log=`, `--LOG=`) or after a number in a cluster
+  (`-j5o FILE`), which the write check and the write record missed: to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

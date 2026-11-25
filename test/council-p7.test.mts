@@ -565,3 +565,8 @@ test("round 24 (Opus, Sol): less's newline in a start command or pattern, a + in
   await all("ask", ["less -N+!date a", 'less -p "x\n!id" a', 'less -ip"x\n!id" a', 'less --pattern="x\n!id" a', 'more -p "x\n!id" a', 'less "+/x\nsout"', 'less -p "x!id" a']);
   await all("allow", ["less -p error a.txt", "less -ip error a.txt", "less -+F a", "less -N a", "less +/error a"]);
 });
+
+test("round 25 (Sol, Opus): git add read from its plain staging options; less's log file by prefix or after a number", async () => {
+  await all("ask", ["git add -e -- '*.local'", "git add --edit -- '*.local'", 'git add -e -- "$(date)"', "cat a | less --LOG=AGENTS.md", "cat a | less --log=.git/hooks/pre-commit", "cat a | less -j5o AGENTS.md"]);
+  await all("allow", ["git add -A", 'git add -u -- "$f"', "git add -N new.txt", "git add .", "less --line-numbers a", "less -x4 a"]);
+});
