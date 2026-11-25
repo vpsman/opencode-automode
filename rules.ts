@@ -5180,7 +5180,10 @@ const plainSpelling = (w: string) => !/['"\\]/.test(w) && !/(^|[=:,])~(?!\/)/.te
 function toolGlobSpellings(word: string): string[] | undefined {
   // (Round 1, Opus: an extglob, `!(README).md`, `.?(claude)`, is not read.)
   // (Cross-check 2, Opus: picomatch reads `(a|b)` as either.)
-  if (/[?*+@!]\(/.test(word) || word.includes("[:") || /\(.*\|/.test(word)) return undefined;
+  // (Round 7, Opus: a bracket that closes past a `/`, `.husky[/]pre-commit`, is one class to
+  // picomatch, a `/` to the walk; and one that begins with `]`, `[]A]`, `[!]x]`, a class of `]`
+  // to picomatch and an empty one to a JavaScript regex.)
+  if (/[?*+@!]\(/.test(word) || word.includes("[:") || /\(.*\|/.test(word) || /\[[^\]]*\//.test(word) || /\[[!^]?\]/.test(word)) return undefined;
   if (!/[{*?[]/.test(word)) return [];
   if (!word.includes("{")) return [word];
   return expandBraces(word, "u".repeat(word.length))?.map(([w]) => w);
@@ -5207,7 +5210,10 @@ function toolGlobPart(part: string): RegExp | undefined {
         continue;
       }
       const body = part.slice(k + 1, close).replace(/^!/, "^").replace(/\\/g, "\\\\");
-      re += `[${body}]`;
+      // (Round 7, Sol: picomatch and micromatch match a bracket as its class or as its own
+      // text, a directory named `[id]` too.)
+      const text = part.slice(k, close + 1).replace(/[.+^${}()|[\]\\*?]/g, "\\$&");
+      re += `(?:[${body}]|${text})`;
       k = close;
     } else re += c.replace(/[.+^${}()|\]]/g, "\\$&");
   }

@@ -390,3 +390,14 @@ test("round 6 (Sol): a ** walk that meets a link to a directory goes to the deci
     fs.rmSync(out, { recursive: true, force: true });
   }
 });
+
+test("round 7 (Sol): a bracket in a dev tool's glob is read as its class and as its own text; (Opus) a bracket that closes past a / goes to the decider", async () => {
+  fs.mkdirSync(path.join(repo, "docs", "[id]"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "docs", "[id]", "AGENTS.md"), "x\n");
+  try {
+    await all("ask", ['prettier --write "docs/[id]/*.md"', 'prettier --write "AGENTS.m[d/]"', 'prettier --write ".husky[/]pre-commit"', 'prettier --write "[]A]GENTS.md"', 'prettier --write "[!]x]GENTS.md"', 'prettier --write ".husky[]/]pre-commit"']);
+    await all("allow", ['prettier --write "src/[a]*.ts"', 'pytest "tests/test_x.py::test_a[flat]"']);
+  } finally {
+    fs.rmSync(path.join(repo, "docs"), { recursive: true, force: true });
+  }
+});

@@ -88,6 +88,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   taken: a system place needs no group or other write bit (an ACL is still not read). Not taken:
   a hooks path from GIT_CONFIG_PARAMETERS (configured() reads no command-scope value, on main
   too, and a shell that inherits it asks through gitElsewhere).
+- Round 7 (Opus 10, Sol 9): a bracket in a dev tool's glob is read as its class and as its own
+  text (`docs/[id]/AGENTS.md`); a bracket that closes past a `/` or begins with `]` (`[]A]`,
+  `[!]x]`) goes to the decider (Opus note, cross-check).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
