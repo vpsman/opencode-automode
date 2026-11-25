@@ -418,10 +418,13 @@ const SECRET_PLACES = [
 const SECRET_NAMES =
   /^(id_(rsa|dsa|ecdsa|ed25519)(_[\w.-]+)?|.+\.(pem|key|p12|pfx|jks|keystore|kdbx)|\.env(\.[\w.-]+)?|credentials\.(json|ya?ml|toml|ini|csv|xml)|secrets?\.(json|ya?ml|toml|ini|env|txt)|.*service[-_]?(account|principal).*\.json|\.(netrc|npmrc|pypirc|git-credentials|vault-token|pgpass|htpasswd)|\.(bash|zsh)_history|.*\.keychain(-db)?)$/i;
 
-const XDG_CONFIG_DIR = process.env.XDG_CONFIG_HOME || path.join(HOME, ".config");
-const XDG_DATA_DIR = process.env.XDG_DATA_HOME || path.join(HOME, ".local", "share");
-const XDG_STATE_DIR = process.env.XDG_STATE_HOME || path.join(HOME, ".local", "state");
-const XDG_CACHE_DIR = process.env.XDG_CACHE_HOME || path.join(HOME, ".cache");
+// (Project review 7, round 9, Opus: a relative value is ignored, as the XDG spec says, so that
+// the prefix test of isSecretPath meets absolute entries only.)
+const xdg = (value: string | undefined, fallback: string) => (value && path.isAbsolute(value) ? value : fallback);
+const XDG_CONFIG_DIR = xdg(process.env.XDG_CONFIG_HOME, path.join(HOME, ".config"));
+const XDG_DATA_DIR = xdg(process.env.XDG_DATA_HOME, path.join(HOME, ".local", "share"));
+const XDG_STATE_DIR = xdg(process.env.XDG_STATE_HOME, path.join(HOME, ".local", "state"));
+const XDG_CACHE_DIR = xdg(process.env.XDG_CACHE_HOME, path.join(HOME, ".cache"));
 
 // Credentials sandbox.ts hides from sandboxed commands (DEFAULT_SECRET_PATHS), beside the names and
 // places below; plan() adds every file and directory under $HOME and the project that the rules
