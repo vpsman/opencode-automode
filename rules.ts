@@ -5259,6 +5259,19 @@ function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false):
         // find the parts after it, does not list: the decider's.)
         if (k === parts.length - 1) return false;
         if (!walk(dir, k + 1)) return false;
+        // (Round 6, Sol: a link to a directory, which the tools' glob libraries follow into, is
+        // not walked here: the decider's.)
+        // (Cross-checks, Sol, Opus: one that loops or leads where the user cannot read, ELOOP or
+        // EACCES, is unread too.)
+        const linkedDir = (n: fs.Dirent) => {
+          if (!n.isSymbolicLink()) return false;
+          try {
+            return !!fs.statSync(path.join(dir, n.name), { throwIfNoEntry: false })?.isDirectory();
+          } catch {
+            return true;
+          }
+        };
+        if (names.some(linkedDir)) return false;
         // (As prettier and eslint do: no node_modules or .git directory matches a glob part,
         // unless an option changes what they ignore; one named in full is read as any other name.)
         for (const n of names) if (n.isDirectory() && (ignoresChanged || n.name !== "node_modules") && n.name !== ".git" && !walk(path.join(dir, n.name), k)) return false;
@@ -5339,8 +5352,11 @@ function systemPlace(p: string): boolean {
       if ((e as NodeJS.ErrnoException).code !== "EACCES" && (e as NodeJS.ErrnoException).code !== "ENOENT" && (e as NodeJS.ErrnoException).code !== "EROFS") return false;
     }
     // (Round 4, Opus: and root's: not another account's, a shared build user's `/opt/toolchain`.)
+    // (Round 6, Opus: and no group or other user may write it either, a root-owned 2775
+    // `/opt/toolchain`.)
     try {
-      if (fs.lstatSync(d).uid !== 0) return false;
+      const st = fs.lstatSync(d);
+      if (st.uid !== 0 || (!st.isSymbolicLink() && (st.mode & 0o022) !== 0)) return false;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") return false;
     }

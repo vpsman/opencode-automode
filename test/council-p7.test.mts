@@ -372,3 +372,21 @@ test("round 5 (Opus): a system or global git config that does not exist yet wher
     fs.rmSync(path.join(repo, "node_modules"), { recursive: true, force: true });
   }
 });
+
+test("round 6 (Sol): a ** walk that meets a link to a directory goes to the decider", async () => {
+  const out = fs.mkdtempSync(path.join(os.homedir(), "linked-"));
+  fs.mkdirSync(path.join(out, ".agents"), { recursive: true });
+  fs.writeFileSync(path.join(out, ".agents", "x.md"), "x\n");
+  fs.symlinkSync(out, path.join(repo, "linked"));
+  try {
+    await all("ask", ['markdownlint --fix --dot "**/*.md"']);
+    await all("allow", ['prettier --write "src/*.ts"']);
+    // (Cross-checks: a link that loops is unread, not a crash.)
+    fs.symlinkSync("loop", path.join(repo, "src", "loop"));
+    await all("ask", ['prettier --write "src/**/*.ts"']);
+  } finally {
+    fs.rmSync(path.join(repo, "src", "loop"), { force: true });
+    fs.rmSync(path.join(repo, "linked"));
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
