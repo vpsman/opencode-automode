@@ -1786,10 +1786,12 @@ function gitDestroys(sub: string, rest: string[], exists?: (word: string) => boo
     const creating = has(["--orphan"], "b");
     // `checkout <tree> <path>...`, or one operand that is a path: the files are overwritten.
     // (B7-8: `git checkout topic --` names a branch and no path: nothing follows the `--`.)
-    const pathsAfter = end >= 0 && rest.length > end + 1;
-    if (pathsAfter || (end >= 0 && operands.length !== 1) || operands.length > (creating ? 1 : 1)) return `git checkout ${operands.slice(1).join(" ") || "-- ..."} names paths, whose local changes it overwrites`;
+    // (Round 50, Neon: by the first `--`, which may have paths after it whatever the options are.)
+    const first = rest.indexOf("--");
+    const pathsAfter = first >= 0 && rest.length > first + 1;
+    if (pathsAfter || (first >= 0 && operands.length !== 1) || operands.length > (creating ? 1 : 1)) return `git checkout ${operands.slice(1).join(" ") || "-- ..."} names paths, whose local changes it overwrites`;
     const only = operands[0];
-    if (!creating && end < 0 && only !== undefined && only !== "-" && (only === "." || /^\.{1,2}(\/|$)/.test(only) || only.startsWith(":") || /[*?[\\]/.test(only) || exists?.(only))) return `git checkout ${only} names a path, whose local changes it overwrites`;
+    if (!creating && first < 0 && only !== undefined && only !== "-" && (only === "." || /^\.{1,2}(\/|$)/.test(only) || only.startsWith(":") || /[*?[\\]/.test(only) || exists?.(only))) return `git checkout ${only} names a path, whose local changes it overwrites`;
   }
   if (sub === "switch" && has(["--force", "--discard-changes", "--force-create"], "fC")) return discards;
   if (sub === "branch") {
@@ -5768,13 +5770,20 @@ function unnamedWrite(name: string, args: string[], filesOnly?: (sources: string
     // `--stat --apply`, `--stat --app`, `--check --no-check` apply the patch (round 4, finding 4,
     // second pass: read by git's own reading of the options).
     if (sub === "apply" && !gitApplies(call.rest)) return undefined;
-    if (sub === "stash" && ["list", "show", "create", "store"].includes(words[0] ?? "")) return undefined;
+    // (Round 50, Neon: the subcommand is the first word; with an option first it is a push, `git
+    // stash -m list`.)
+    if (sub === "stash" && ["list", "show", "create", "store"].includes(call.rest[0] ?? "")) return undefined;
     // (Council project review 1, round 3: a bare stash writes HEAD's version of each changed file,
     // and HEAD may have been moved without a write the record saw: `git symbolic-ref`.)
     if (sub === "branch" || sub === "tag") return undefined;
     // (Council project review 1, round 7: format-patch writes files whose text and suffix the
     // command chooses, `--format=%B --suffix=.test.js`, unless they go to its output.)
-    if (sub === "format-patch" && !call.rest.includes("--stdout")) return "git format-patch writes files the command shapes";
+    // (Round 50, Neon: `--stdout` only as an option of its own, before the first `--` and not after
+    // an option word that may take it as its value, `--to --stdout`.)
+    const out = call.rest.indexOf("--stdout");
+    const firstDash = call.rest.indexOf("--");
+    const toStdout = out >= 0 && (firstDash < 0 || out < firstDash) && (out === 0 || !/^-[^=]*$/.test(call.rest[out - 1]) || /^-\d+$/.test(call.rest[out - 1]));
+    if (sub === "format-patch" && !toStdout) return "git format-patch writes files the command shapes";
     // A new branch at HEAD changes no file (round 4, finding 4: the mark it would leave lasts).
     const end = gitOptionsEnd(call.rest, sub);
     const own = end < 0 ? call.rest : call.rest.slice(0, end);

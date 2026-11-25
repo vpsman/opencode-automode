@@ -262,6 +262,13 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 48 (Opus 10, Sol 8): gitShowsContent cut at that `--` (`git log --grep -- -p -- "$f"`):
   gitOptionsEnd. Opus's note: the tables were read without `Object.hasOwn` (`git valueOf -m --
   y` threw, then asked): own keys only.
+- Round 49: Opus 10, Sol 10. Round 50 (Neon 7): `gitOptionsEnd` returning -1 let relief read past
+  a `--` (`git restore --no-quiet -- a.txt --staged`, `git checkout --no-quiet -- del.txt`): what
+  relieves, and the test for paths behind a `--`, now read only up to the first `--`, and
+  `--staged` not as `-s`'s value; heldRewritten's relief flags the same (`hasRelief`).
+  `format-patch --to --stdout` wrote files unrecorded: `--stdout` counts only as an option of its
+  own. `git stash -m list` is a push: the subcommand is the first word. The remaining git tables
+  in decide.ts are read by own keys (Opus's round 49 note).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

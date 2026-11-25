@@ -4006,6 +4006,11 @@ function gitCall(args: string[], scope: Scope): Verdict {
   // --stdin`.
   const end = gitOptionsEnd(rest, sub);
   const opts = end < 0 ? rest : rest.slice(0, end);
+  // (Project review 7, round 50, Neon: what relieves, `restore --staged`, and the test for paths
+  // behind a `--`, read only up to the first `--`: a word past it is never an option that makes a
+  // call safer, and any `--` may have paths after it. What asks reads every word, above.)
+  const firstEnd = rest.indexOf("--");
+  const relief = firstEnd < 0 ? rest : rest.slice(0, firstEnd);
   // A long option (or an unambiguous prefix of it, as git accepts) or a letter in a short cluster
   // read up to the first letter that takes a value.
   const opt = (long: string | undefined, letter?: string, valued = "") =>
@@ -4066,7 +4071,7 @@ function gitCall(args: string[], scope: Scope): Verdict {
   if (sub === "reset" && opt("hard")) return ask("git reset --hard discards local changes");
   if (sub === "clean" && force) return ask("git clean -f deletes untracked files");
   if (sub === "checkout") {
-    if (end >= 0 || words.includes(".") || force || opt(undefined, "B", "bB") || opt("patch", "p", "bB")) return ask("git checkout discards local changes");
+    if (firstEnd >= 0 || words.includes(".") || force || opt(undefined, "B", "bB") || opt("patch", "p", "bB")) return ask("git checkout discards local changes");
     // An operand that names a path checks out that path over local changes.
     const named = opts.filter((a, k) => !a.startsWith("-") && !/^(-b|-B|--orphan)$/.test(opts[k - 1] ?? ""));
     if (named.length && !dir.cwd) return classify("git checkout in a directory the rules cannot place");
@@ -4075,7 +4080,10 @@ function gitCall(args: string[], scope: Scope): Verdict {
   }
   if (sub === "switch") return force || opt("discard-changes") || opt("force-create", "C", "cC") ? ask("git switch discards local changes or resets a branch") : ALLOW;
   // Only --staged alone keeps the working tree; --worktree with it still discards changes.
-  if (sub === "restore" && (!opt("staged", "S", "s") || opt("worktree", "W", "s"))) return ask("git restore discards local changes");
+  // (Round 50, Neon: `--staged` only before the first `--` and not as `-s`'s value, `git restore -s
+  // --staged a.txt` restores a.txt from the commit `--staged` in the work tree.)
+  const staged = relief.some((a, k) => (longIs(a, "staged") || shortIn(a, "S", "s")) && !/^(-[A-Za-z]*s|--source)$/.test(relief[k - 1] ?? ""));
+  if (sub === "restore" && (!staged || opt("worktree", "W", "s"))) return ask("git restore discards local changes");
   // Without --force git refuses to remove a worktree or submodule that has local changes.
   if (sub === "worktree" && words[0] === "remove" && force) return ask("git worktree remove --force deletes the worktree with its uncommitted changes");
   if (sub === "submodule" && words[0] === "deinit" && force) return ask("git submodule deinit --force deletes submodule working trees with their local changes");

@@ -2396,7 +2396,7 @@ const GLOB_AFTER: Record<string, RegExp> = {
 // segment (`src/`, `./`, `../`), so that no file it matches can become an option or pathspec
 // magic (`:(...)`, `:!`).
 function globPathOk(sub: string, rest: string[], at: number): boolean {
-  const after = GLOB_AFTER[sub];
+  const after = Object.hasOwn(GLOB_AFTER, sub) ? GLOB_AFTER[sub] : undefined;
   if (!after || at < 0 || rest.slice(0, at).some((w) => /^--pathspec-from-file/.test(w))) return false;
   const previous = rest[at - 1];
   const option = previous !== undefined && previous.startsWith("-") && previous !== "--" && !rest.slice(0, at - 1).includes("--");
@@ -2739,7 +2739,7 @@ function remoteUrls(dir: string, sub: string, rest: string[]): string[] {
     // `git remote update` alone takes the group `remotes.default`, or every remote.
     return remotesNamed.length ? remotesNamed.flatMap(named) : op === "update" ? every() : [];
   }
-  const table = sub === "ls-remote" ? LS_REMOTE_OPTIONS : GIT_OPTIONS[sub];
+  const table = sub === "ls-remote" ? LS_REMOTE_OPTIONS : Object.hasOwn(GIT_OPTIONS, sub) ? GIT_OPTIONS[sub] : undefined;
   if (!table) throw unknown("its options are not read here");
   const got = getopt(rest, table);
   if (got.unknown) throw unknown(`${got.unknown} is not an option of git ${sub} that is known here, so which word names the remote cannot be told`);
@@ -2993,7 +2993,7 @@ const GIT_WRITE: Record<string, GitWrite | ((words: string[], rest: string[]) =>
   rebase: "git-only", fetch: "git-only", pull: "git-only", push: "git-only", mv: "git-only", rm: "git-only", gc: "git-only", prune: "git-only", "pack-refs": "git-only", "update-index": "git-only",
   // `restore` without --staged writes only the work tree, but is listed as before.
   restore: "git-only",
-  stash: (words) => (["list", "show"].includes(words[0] ?? "") ? undefined : "git-only"),
+  stash: (words, rest) => (["list", "show"].includes(rest[0] ?? "") ? undefined : "git-only"),
   branch: (words, rest) => (words.length > 0 && !rest.some((w) => /^(-l|--list|-a|--all|-r|--remotes|--contains|--merged|--no-merged|--show-current|--points-at)$/.test(w)) ? "git-only" : undefined),
   tag: (words, rest) => (words.length > 0 && !rest.some((w) => /^(-l|--list|-n\d*|--contains|--no-contains|--merged|--no-merged|--points-at|-v|--verify)$/.test(w)) ? "git-only" : undefined),
   notes: (words) => (["list", "show", undefined].includes(words[0]) ? undefined : "git-only"),
@@ -3283,7 +3283,8 @@ function movesNothing(sub: string, rest: string[]): boolean {
   const first = rest.find((w) => !w.startsWith("-"));
   switch (sub) {
     case "stash":
-      return first === "list" || first === "show";
+      // (Round 50, Neon: the first word, `git stash -m list` is a push.)
+      return rest[0] === "list" || rest[0] === "show";
     case "worktree":
       return first === "list";
     case "remote":
@@ -3303,6 +3304,9 @@ function movesNothing(sub: string, rest: string[]): boolean {
 // what this one finds.
 function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: () => string[], after?: string): string | undefined {
   const words = c.rest.filter((w) => !w.startsWith("-"));
+  // (Round 50, Neon: relief flags only before the first `--` and not as another option's value.)
+  const reliefEnd = c.rest.indexOf("--");
+  const hasRelief = (...names: string[]) => (reliefEnd < 0 ? c.rest : c.rest.slice(0, reliefEnd)).some((w, k, ws) => names.includes(w) && (k === 0 || !/^-[^=]*$/.test(ws[k - 1]) || names.includes(ws[k - 1]) || /^-\d+$/.test(ws[k - 1])));
   const has = (...names: string[]) => c.rest.some((w) => names.includes(w));
   // A stash's `-u`/`-a` in any spelling git takes: in a cluster of short options, a long one by
   // any prefix (thirteenth pass; run with git 2.47.3: `-qu`, `push -ku`, `--incl`, `--al` stash
@@ -3325,7 +3329,7 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
   // A commit that HEAD holds already: a merge of it, or a rebase onto it, has nothing to do.
   const contained = (commit: string) => now && gitRun(["-C", c.dir, "merge-base", "--is-ancestor", commit, "HEAD"]).status === 0;
   // An autostash that the config asks for (and no `--no-autostash` on the line).
-  const autostash = (key: string) => !has("--no-autostash") && bool(key) !== false;
+  const autostash = (key: string) => !hasRelief("--no-autostash") && bool(key) !== false;
   // `branch.<name>.mergeOptions` of the branch HEAD is on, which git merge reads before the
   // words of the call (thirteenth pass; Sonnet's C12 F-4, run: `--autostash` there, a merge with
   // AGENTS.md changed was allowed and failed with 128): a word git may take for `--autostash` (a
@@ -3357,7 +3361,7 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
         return target === undefined ? "none" : target === null ? "cannot tell" : { from: "HEAD", to: target };
       }
       case "merge": {
-        if (has("--quit") || idle()) return "none";
+        if (hasRelief("--quit") || idle()) return "none";
         const operands = plainOperands(c.rest, PLAIN_MERGE, true);
         if (!operands || operands.length !== 1) return "cannot tell";
         // (FETCH_HEAD is every head the fetch marked for merge, and git merges them all; read
@@ -3374,19 +3378,19 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
         }
         // ("Already up to date" comes before an autostash: run, none is made.)
         if (contained(operands[0])) return "none";
-        if (autostash("merge.autoStash") || (!has("--no-autostash") && branchStash())) return "cannot tell";
+        if (autostash("merge.autoStash") || (!hasRelief("--no-autostash") && branchStash())) return "cannot tell";
         const base = gitRun(["-C", c.dir, "merge-base", "HEAD", operands[0]]);
         return base.status === 0 ? { from: base.out.trim(), to: operands[0], merges: "from" } : "cannot tell";
       }
       case "cherry-pick":
       case "revert": {
-        if (has("--quit") || idle()) return "none";
+        if (hasRelief("--quit") || idle()) return "none";
         const operands = plainOperands(c.rest, PLAIN_PICK);
         if (!operands || operands.length !== 1 || /\.\.|^\^/.test(operands[0])) return "cannot tell";
         return { from: `${operands[0]}^`, to: operands[0], merges: c.sub === "revert" ? "to" : "from" };
       }
       case "rebase": {
-        if (has("--quit", "--show-current-patch") || idle()) return "none";
+        if (hasRelief("--quit", "--show-current-patch") || idle()) return "none";
         const operands = plainOperands(c.rest, PLAIN_REBASE);
         if (!operands || operands.length > 1) return "cannot tell";
         // (A rebase stashes before it finds it is up to date, and puts the stash back: run.)
@@ -3431,14 +3435,14 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
         return { paths: isDir ? [...sources, ...sources.map((w) => path.join(dest, path.basename(w)))] : named };
       }
       case "rm":
-        return has("--cached") ? "none" : { paths: words.filter((w) => w !== "--"), pathspecs: true };
+        return hasRelief("--cached") ? "none" : { paths: words.filter((w) => w !== "--"), pathspecs: true };
       case "restore":
-        return has("--staged", "-S") && !has("--worktree", "-W") ? "none" : "cannot tell";
+        return hasRelief("--staged", "-S") && !has("--worktree", "-W") ? "none" : "cannot tell";
       case "apply":
         // (`--apply` by any prefix git takes for it: `--ap` is no other option of apply.)
-        return has("--cached") || (has("--check", "--stat", "--numstat", "--summary") && !c.rest.some((w) => w.length >= 4 && "--apply".startsWith(w))) ? "none" : "cannot tell";
+        return hasRelief("--cached") || (hasRelief("--check", "--stat", "--numstat", "--summary") && !c.rest.some((w) => w.length >= 4 && "--apply".startsWith(w))) ? "none" : "cannot tell";
       case "clean":
-        return has("-n", "--dry-run") ? "none" : "clean";
+        return hasRelief("-n", "--dry-run") ? "none" : "clean";
       case "worktree":
         return words[0] === "add" ? { paths: words.slice(1) } : "none";
       case "read-tree":
@@ -5023,7 +5027,8 @@ const HOOK_OPTIONS: Record<string, Getopt> = {
   push: GIT_OPTIONS.push,
 };
 export function gitHooksRun(sub: string, rest: string[]): string[] {
-  const hooks = new Set(HOOKS_OF[sub] ?? []);
+  // (Round 49, Opus: own keys only, as for the tables in rules.ts.)
+  const hooks = new Set(Object.hasOwn(HOOKS_OF, sub) ? HOOKS_OF[sub] : []);
   if (REF_WRITERS.has(sub)) hooks.add("reference-transaction");
   if (INDEX_WRITERS.has(sub)) hooks.add("post-index-change");
   // (Project review 7, round 47, Opus: `git stash push -m -- -k` keeps the index: gitOptionsEnd.)
@@ -5038,7 +5043,7 @@ export function gitHooksRun(sub: string, rest: string[]): string[] {
   // which implies it) checks the index's files out again, and `git stash branch` checks a branch
   // out: post-checkout (tried by the variant check). Read wide: a letter in any cluster.
   if (sub === "stash" && (first === "branch" || own.some((w) => /^-[a-zA-Z]*[kp]/.test(w) || (w.length > 2 && ("--keep-index".startsWith(w) || "--patch".startsWith(w)))))) hooks.add("post-checkout");
-  const table = HOOK_OPTIONS[sub];
+  const table = Object.hasOwn(HOOK_OPTIONS, sub) ? HOOK_OPTIONS[sub] : undefined;
   if (!table) return [...hooks];
   const got = getopt(rest, table);
   if (got.unknown) return [...hooks];

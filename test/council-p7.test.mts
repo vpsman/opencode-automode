@@ -770,3 +770,20 @@ test("round 48 (Sol, Opus): git's content reading takes a `--` an option takes a
   await all("ask", ['git log --grep -- -p -- "./$f"', 'for f in "*.local"; do git log --grep -- -p -- "./$f"; done', 'git reflog --grep -- -p -- "./$f"', 'git whatchanged --grep -- -p -- "./$f"', "git valueOf -m -- y", "git __proto__ -m -- y", "git constructor -x -- y"]);
   await all("allow", ['git log --oneline -- "$f"', "git log -p -- a.txt"]);
 });
+
+test("round 50 (Neon): relief reads only up to the first `--`; format-patch --stdout only as an option of its own; git stash's subcommand is its first word", async () => {
+  execFileSync("git", ["-C", repo, "add", "a.txt"]);
+  execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "r50", "--allow-empty"]);
+  fs.writeFileSync(path.join(repo, "a.txt"), "changed\n");
+  try {
+    await all("ask", ["git restore --no-quiet -- a.txt --staged", "git restore --ignore-skip-worktree-bits -- a.txt -S", "git restore -s --staged a.txt", "git checkout --no-quiet -- a.txt", "git checkout --no-guess -- a.txt"]);
+    await all("allow", ["git restore --staged a.txt", "git stash list"]);
+    for (const [c, after] of [["git format-patch --to --stdout -1", "ask"], ["git format-patch -1 --stdout", "allow"], ["git stash -m list", "ask"], ["git stash list", "allow"]] as const) {
+      const s = new SessionState(repo);
+      assert.equal((await decideShell(guard, s, repo, c)).effect, "allow", c);
+      assert.equal((await decideShell(guard, s, repo, "node --test")).effect, after, `node --test after ${c}`);
+    }
+  } finally {
+    fs.writeFileSync(path.join(repo, "a.txt"), "x\n");
+  }
+});
