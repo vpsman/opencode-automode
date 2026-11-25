@@ -4713,7 +4713,22 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if (name === "gh") return worst(verdict, gh(args));
   if (name === "llamastash") return worst(verdict, llamastash(args));
   if (name === "crontab") return worst(verdict, args.length === 1 && args[0] === "-l" ? ALLOW : ask("crontab changes scheduled jobs"));
-  if (name === "sysctl") return worst(verdict, args.some((a) => a === "-w" || a.includes("=")) ? ask("sysctl changes kernel settings") : ALLOW);
+  // (Project review 7, round 4, Sol: `-p`, `-f`, `--load`, `--system` apply settings from files.
+  // Only the reading options pass, and names without a value.)
+  if (name === "sysctl") {
+    let reads = true;
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (/^-[aAbeNnqoxX]+$/.test(a) || /^--(all|binary|ignore|names|values|quiet|deprecated|help|version)$/.test(a) || /^-[hV]$/.test(a)) continue;
+      if (a === "-r" || a === "--pattern") {
+        k++;
+        continue;
+      }
+      if (/^--pattern=/.test(a) || (!a.startsWith("-") && !a.includes("="))) continue;
+      reads = false;
+    }
+    return worst(verdict, reads ? ALLOW : ask("sysctl changes kernel settings"));
+  }
   if (name === "pacman" || name === "paru" || name === "yay") {
     // (Project review 7, from review 6, Neon: `-Fy`, `-Ssy`, `-Siu` refresh the databases or
     // upgrade, and round 2, Opus: `-Ssc` cleans the cache: a y, u or c letter with -S or -F, or a
@@ -5319,6 +5334,12 @@ function systemPlace(p: string): boolean {
       return false;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EACCES" && (e as NodeJS.ErrnoException).code !== "ENOENT" && (e as NodeJS.ErrnoException).code !== "EROFS") return false;
+    }
+    // (Round 4, Opus: and root's: not another account's, a shared build user's `/opt/toolchain`.)
+    try {
+      if (fs.lstatSync(d).uid !== 0) return false;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") return false;
     }
     if (d === "/") return true;
   }

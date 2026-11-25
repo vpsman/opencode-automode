@@ -1480,6 +1480,9 @@ function gitPaths(found: Found, searchDirs: string[], rwDirs: string[], gitWrita
   // (The closing reading, step 7 F1: the file itself too, where a call could write it, as git
   // reads it for every command run outside the sandbox.)
   for (const file of globals) if (lexists(file)) protect(file, "your git config", false, sayGlobal);
+  // (Project review 7, round 4, Opus: and the system's, where a call could write it, a
+  // GIT_CONFIG_SYSTEM or a git's prefix in the project.)
+  if (system !== undefined && lexists(system)) protect(system, "the system git config", false, sayGlobal);
   for (const { file } of globalIncludes) protect(file, "your git config includes", false, sayGlobal);
   for (const { file } of systemIncludes) protect(file, "the system git config includes", false, sayGlobal);
   conditionalHooks([...globalIncludes, ...systemIncludes], sayGlobal);

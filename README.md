@@ -443,7 +443,8 @@ For each shell tool call:
      leads to the repository, and under the git directory itself, where a push into the
      repository runs its hooks; where that place does not exist yet, its appearance pauses
      the session), files that `.git/config`, your own git config and the system's
-     (`/etc/gitconfig`, or `GIT_CONFIG_SYSTEM`) include, read as git expands their paths
+     (the file `git var GIT_CONFIG_SYSTEM` names: `/etc/gitconfig`, `GIT_CONFIG_SYSTEM` or
+     the one git was built with) include, and that file itself where a call could write it, read as git expands their paths
      (`~/`, `~user/`, `%(prefix)/`) and as deep as git follows them, the known hook-manager files (`.husky/`, `lefthook.yml` and its variants,
      `.pre-commit-config.yaml`, `.overcommit.yml`) and opencode's project files
      (`opencode.json[c]`, `.opencode/`, `.claude/`, `.agents/`, `AGENTS.md`, `CLAUDE.md`, in

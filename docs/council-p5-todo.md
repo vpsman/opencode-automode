@@ -68,6 +68,13 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   where it answered. Round 3 notes left: `git add -- "$f"` allows by rule while `git add -- .env`
   asks (staging shows nothing; the sandbox hides the file); with no pathspec or a directory
   pathspec git's content commands read committed credentials (README Known gap).
+- Round 4 (Opus 8, Sol 9), all also on main: `sysctl -p`/`-f`/`--load`/`--system` (only the
+  reading options pass now); the system git config file itself was never protected where a call
+  could write it (now as your own); `systemPlace` now needs root to own the path and every
+  directory above it, not only that the user cannot write it. Notes left: `pytest *` beside a
+  file named `@x` (pytest 8.2 reads it as arguments, `pytest @x` asks); a test tree or Makefile a
+  dev tool runs in a pre-existing `/tmp/<dir>` (`pytest /tmp/t`, `make -C /tmp/t`; README "/tmp
+  is shared").
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

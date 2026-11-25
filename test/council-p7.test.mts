@@ -311,3 +311,26 @@ test("round 3 (Opus): a git whose system config is not /etc/gitconfig, and names
     fs.rmSync(work, { recursive: true, force: true });
   }
 });
+
+test("round 4 (Opus): the system git config itself is protected where a call could write it; (Sol) sysctl's loading modes ask", async () => {
+  const work = fs.mkdtempSync(path.join(os.homedir(), "sysgit4-"));
+  const project = path.join(work, "proj");
+  const saved = { system: process.env.GIT_CONFIG_SYSTEM, nosystem: process.env.GIT_CONFIG_NOSYSTEM };
+  try {
+    fs.mkdirSync(path.join(project, "env", "etc"), { recursive: true });
+    execFileSync("git", ["init", "-q", project]);
+    const file = path.join(project, "env", "etc", "gitconfig");
+    fs.writeFileSync(file, "[user]\n\tname = x\n");
+    process.env.GIT_CONFIG_SYSTEM = file;
+    delete process.env.GIT_CONFIG_NOSYSTEM;
+    const p = plan({ projectRoots: [project], allowedPaths: [], cacheDirs: [], gitWritable: false, exposeSsh: false, keepSockets: [], showPaths: [], hidePaths: [], project });
+    assert.ok(p.problem !== undefined || p.ro.includes(fs.realpathSync(file)), `ro: ${p.ro.filter((r) => r.startsWith(work)).join(" ")}`);
+  } finally {
+    if (saved.system === undefined) delete process.env.GIT_CONFIG_SYSTEM;
+    else process.env.GIT_CONFIG_SYSTEM = saved.system;
+    if (saved.nosystem !== undefined) process.env.GIT_CONFIG_NOSYSTEM = saved.nosystem;
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+  await all("ask", ["sysctl -p settings.conf", "sysctl -f x", "sysctl --load", "sysctl --system", "sysctl -anp", "sysctl x=1"]);
+  await all("allow", ["sysctl -a", "sysctl net.ipv4.ip_forward", "sysctl -n kernel.hostname"]);
+});
