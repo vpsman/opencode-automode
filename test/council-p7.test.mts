@@ -542,7 +542,7 @@ test("round 21 (Sol): a glob that reaches .git for a tool that does not skip it 
   fs.mkdirSync(path.join(repo, ".git", "info"), { recursive: true });
   fs.writeFileSync(path.join(repo, ".git", "info", "review.md"), "x\n");
   try {
-    await all("ask", ['markdownlint --fix --dot "**/*.md"', 'markdownlint --fix ".*/info/*.md"']);
+    await all("ask", ['markdownlint --fix --dot "**/*.md"', 'markdownlint --fix ".*/info/*.md"', 'markdownlint -d --fix "**/*.md"', 'markdownlint -fd "**/*.md"']);
     await all("allow", ['markdownlint --fix "src/**/*.md"', 'prettier --write "src/**/*.ts"', 'eslint --fix "src/**/*.ts"']);
   } finally {
     fs.rmSync(path.join(repo, ".git", "info", "review.md"), { force: true });

@@ -5503,7 +5503,8 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // markdownlint and the rest walk into it.)
     const ignoresChanged = !/^(prettier|eslint)$/.test(name) || args.some((w) => /^--?(with-node-modules|no-ignore|ignore-path|ignore-pattern|no-ignore-pattern|unrestricted|hidden|no-gitignore)(=|$)/.test(w));
     // (prettier's and eslint 9's glob reading match dot names; markdownlint's and the rest's only with `--dot`.)
-    const dotMatch = name === "prettier" || name === "eslint" || args.some((w) => /^--dot(=|$)/.test(w));
+    // (Round 22, Opus: markdownlint's `-d`, alone or in a cluster, `-fd`, is `--dot` too.)
+    const dotMatch = name === "prettier" || name === "eslint" || args.some((w) => /^--dot(=|$)/.test(w) || (/^-[A-Za-z]+$/.test(w) && w.includes("d")));
     const globHit = spelled?.length ? toolGlobHit(spelled, scope, ignoresChanged, dotMatch) : undefined;
     if (globHit) return ask(`${name} ${a.slice(0, 60)}: a glob the tool expands to ${globHit}, a protected file or directory it may read as config or write`);
     if (spelled === undefined || globHit === null) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob the check does not read in full`);

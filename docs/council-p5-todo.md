@@ -156,7 +156,8 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 21 (Opus 10, Sol 9): the tool glob walk skipped `.git` for every tool (also on main);
   now only prettier and eslint (which skip it themselves) do, and for any other tool a `.git` the
   glob reaches is a protected match. Dot names are matched by `*`/`**` only where the tool's glob
-  library does: prettier, eslint 9, or `--dot` (markdownlint without it matches none).
+  library does: prettier, eslint 9, or `--dot`/`-d` (markdownlint without it matches none;
+  round 22, Opus: `-d` in any cluster).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
