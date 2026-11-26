@@ -1201,3 +1201,21 @@ test("round 99 (Sol): eslint's formatter or parser package named bare, and prett
   await all("ask", ["eslint -f h a.js", "eslint --format=h a.js", "eslint -f eslint-formatter-h a.js", "eslint --parser babel-eslint a.js", "prettier --plugin prettier-plugin-x --check ."]);
   await all("allow", ["eslint -f json a.js", "eslint --format stylish src", "eslint --parser espree a.js", "eslint .", "prettier --check ."]);
 });
+
+test("round 100 (Opus, Sol): eslint's own formatter name shadowed by a package in node_modules, eslint's --plugin, and vitest's dotted options attached with =", async () => {
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 1100));
+  fs.writeFileSync(path.join(repo, "p.js"), "x");
+  try {
+    for (const c of ["vitest run --coverage.customProviderModule=./p.js", "vitest run --typecheck.checker=./p.js"]) assert.notEqual((await decideShell(guard, ss, repo, c)).effect, "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "p.js"), { force: true });
+  }
+  await all("allow", ["eslint -f json a.js", "eslint ."]);
+  fs.mkdirSync(path.join(repo, "node_modules", "eslint-formatter-json"), { recursive: true });
+  try {
+    await all("ask", ["eslint -f json a.js", "eslint --plugin h a.js", "eslint --plugin=react,h a.js"]);
+  } finally {
+    fs.rmSync(path.join(repo, "node_modules"), { recursive: true, force: true });
+  }
+});

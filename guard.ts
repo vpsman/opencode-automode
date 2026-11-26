@@ -8186,7 +8186,23 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
     // (Round 99, Sol: eslint loads a formatter named bare from node_modules, `-f h` as
     // eslint-formatter-h; so a bare `--parser`, and prettier's bare `--plugin`: but eslint's own
     // formatters and parser, the decider's.)
-    if (name === "eslint" && (valued(args, "f", "--format").some((v) => !/^(stylish|json|json-with-metadata|html|checkstyle|compact|jslint-xml|junit|tap|unix|visualstudio)$/.test(v) && !/^\.|\//.test(v)) || valued(args, "\u0000", "--parser").some((v) => v !== "espree" && !/^\.|\//.test(v)))) add({ action: "classify", reason: "eslint loads a formatter or parser package it names" });
+    // (Round 100, Sol: eslint looks for eslint-formatter-<name> in node_modules before its own,
+    // `-f json` too; Opus: `--plugin h` is eslint-plugin-h, every value the decider's.)
+    const shadowed = (v: string) => {
+      let dir = ctx.cwdOf?.(cmd);
+      if (dir === undefined) return true;
+      for (let k = 0; k < 64; k++) {
+        if (fs.existsSync(path.join(dir, "node_modules", `eslint-formatter-${v}`))) return true;
+        const up = path.dirname(dir);
+        if (up === dir) break;
+        dir = up;
+      }
+      return false;
+    };
+    // The default formatter, stylish, is looked for the same way.
+    const formats = valued(args, "f", "--format");
+    if (name === "eslint" && ((formats.length ? formats : ["stylish"]).some((v) => !/^\.|\//.test(v) && (!/^(stylish|json|json-with-metadata|html|checkstyle|compact|jslint-xml|junit|tap|unix|visualstudio)$/.test(v) || shadowed(v))) || valued(args, "\u0000", "--plugin").length > 0)) add({ action: "classify", reason: "eslint loads a formatter or plugin package it names" });
+    if (name === "eslint" && (valued(args, "\u0000", "--parser").some((v) => v !== "espree" && !/^\.|\//.test(v)))) add({ action: "classify", reason: "eslint loads a formatter or parser package it names" });
     if (name === "prettier" && valued(args, "\u0000", "--plugin").some((v) => !/^\.|\//.test(v))) add({ action: "classify", reason: "prettier loads a plugin package it names" });
     // (Round 98, Opus: vitest's `--environment h` is vitest-environment-h.)
     if (name === "vitest" && args.some((a, i) => /^--environment(=|$)/.test(a) && !/^(node|jsdom|happy-dom|edge-runtime)$/.test(a.includes("=") ? a.slice(a.indexOf("=") + 1) : args[i + 1] ?? ""))) add({ action: "classify", reason: "vitest loads an environment package it names by prefix" });
@@ -8201,7 +8217,8 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
     // a change time as the spaced spelling is.)
     if (FILE_RUNNERS.has(name) || jsRunner || pyTest) {
       for (const a of dashes < 0 ? args : args.slice(0, dashes)) {
-        const m = /^--?[\w-]+=(.+)$/s.exec(a);
+        // (Round 100, Opus: a dotted option, `--coverage.customProviderModule=./p.js`, too.)
+        const m = /^--?[\w.-]+=(.+)$/s.exec(a);
         if (m) {
           for (const v of m[1].split(",")) if (v) moduleRuns(v);
         }

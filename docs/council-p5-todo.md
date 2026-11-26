@@ -477,6 +477,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   eslint-formatter-h), and so a bare `--parser` and prettier's bare `--plugin`: each goes to the
   decider, but eslint's own formatters and `espree`. Opus's notes: `rsync -a src/ .` onto
   AGENTS.md is held by the sandbox's read-only mount, not the rules.
+- Round 100 (Opus 8, Sol 9): eslint looks for eslint-formatter-<name> in node_modules before its
+  own (`-f json`, the default stylish), `--plugin h` is eslint-plugin-h, and vitest's dotted options
+  attached with `=` (`--coverage.customProviderModule=./p.js`) were not read: an own formatter
+  name with such a package here or above, and every `--plugin`, go to the decider; the dotted
+  option's value is read for a change time. Note left: rustc's `--extern pm=./libpm.so`.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
