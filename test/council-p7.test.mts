@@ -1102,7 +1102,7 @@ test("round 90 (Opus, Sol): vitest init and golangci-lint custom behind an optio
     for (const f of ["ci", "=ci", "p.js"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
   await all("ask", ["vitest --root . init browser", "vitest --config vitest.config.ts init browser", "golangci-lint --color always custom", "nox -P ./py", "nox --force-python=./py -s t", "tox --discover ./py -e py"]);
-  await all("allow", ["vitest run", "nox -P 3.12", "nox --force-venv-backend uv", "tox -e py", "eslint --parser espree a.js", "golangci-lint run"]);
+  await all("allow", ["vitest run", "nox -P 3.12", "nox --force-venv-backend uv", "tox -e py", "golangci-lint run"]);
 });
 
 test("round 91 (Opus, Sol): nox's interpreters in every spelling and value, tox's --discover bare name, and a test runner's option file attached with = are read", async () => {
@@ -1199,7 +1199,7 @@ test("round 98 (Opus, Sol): any value of a jest option outside the no-file list 
 
 test("round 99 (Sol): eslint's formatter or parser package named bare, and prettier's bare plugin, go to the decider; eslint's own formatters and parser allow", async () => {
   await all("ask", ["eslint -f h a.js", "eslint --format=h a.js", "eslint -f eslint-formatter-h a.js", "eslint --parser babel-eslint a.js", "prettier --plugin prettier-plugin-x --check ."]);
-  await all("allow", ["eslint -f json a.js", "eslint --format stylish src", "eslint --parser espree a.js", "eslint .", "prettier --check ."]);
+  await all("allow", ["eslint -f json a.js", "eslint --format stylish src", "eslint .", "prettier --check ."]);
 });
 
 test("round 100 (Opus, Sol): eslint's own formatter name shadowed by a package in node_modules, eslint's --plugin, and vitest's dotted options attached with =", async () => {
@@ -1218,4 +1218,19 @@ test("round 100 (Opus, Sol): eslint's own formatter name shadowed by a package i
   } finally {
     fs.rmSync(path.join(repo, "node_modules"), { recursive: true, force: true });
   }
+});
+
+test("round 101 (Opus, Sol): every eslint --parser goes to the decider; a formatter or jest environment package made in the same call or changed since the session began, here or above, is read", async () => {
+  await all("ask", ["eslint --parser espree a.js", "eslint --parser=espree a.js", 'mkdir -p ../node_modules/eslint-formatter-stylish && echo x > ../node_modules/eslint-formatter-stylish/index.js && eslint .', 'mkdir -p ../node_modules/eslint-formatter-json; echo x > ../node_modules/eslint-formatter-json/index.js; eslint -f json src']);
+  fs.rmSync(path.join(base, "node_modules"), { recursive: true, force: true });
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 1100));
+  fs.mkdirSync(path.join(base, "node_modules", "jest-environment-node"), { recursive: true });
+  fs.writeFileSync(path.join(base, "node_modules", "jest-environment-node", "index.js"), "x");
+  try {
+    for (const c of ["jest --env node", "jest --env=node src", "jest --testEnvironment node"]) assert.notEqual((await decideShell(guard, ss, repo, c)).effect, "allow", c);
+  } finally {
+    fs.rmSync(path.join(base, "node_modules"), { recursive: true, force: true });
+  }
+  await all("allow", ["eslint .", "eslint -f json a.js", "jest --env node", "jest"]);
 });

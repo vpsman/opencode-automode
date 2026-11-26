@@ -482,6 +482,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   attached with `=` (`--coverage.customProviderModule=./p.js`) were not read: an own formatter
   name with such a package here or above, and every `--plugin`, go to the decider; the dotted
   option's value is read for a change time. Note left: rustc's `--extern pm=./libpm.so`.
+- Round 101 (Opus 8, Sol 9): `--parser espree` may be a project's node_modules/espree, a formatter
+  package made in the same call was missed by the existence check, and jest looks for
+  jest-environment-<name> up from its rootDir before its own (`--env node`): every `--parser` goes
+  to the decider, and the formatter and environment packages are read here and above through the
+  write record and their change time. Note left: a scoped name read as a relative path.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -8199,10 +8199,25 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       }
       return false;
     };
+    // (Round 101, Opus: a package this call or session writes there is read through the write
+    // record and its change time, as a runner's module is.)
+    const pkgRuns = (pkg: string) => {
+      const depth = Math.min(64, (ctx.cwdOf?.(cmd) ?? "/").split("/").filter(Boolean).length);
+      for (let up = 0; up <= depth; up++) for (const tail of ["/index.js", "/index.cjs", "/index.mjs", "/package.json", ".js"]) runs(`${"../".repeat(up)}node_modules/${pkg}${tail}`, "file");
+    };
     // The default formatter, stylish, is looked for the same way.
     const formats = valued(args, "f", "--format");
+    if (name === "eslint") for (const v of formats.length ? formats : ["stylish"]) if (!/^\.|\//.test(v)) pkgRuns(`eslint-formatter-${v}`);
+    // (Round 101, Opus: jest looks for jest-environment-<name> up from its rootDir before its own,
+    // `--env node`, `--env jsdom`.)
+    if (name === "jest") for (const [k, a] of args.entries()) {
+      const m = /^--(env|testEnvironment|test-environment)(=(.*))?$/.exec(a);
+      const v = m ? (m[2] ? m[3] : args[k + 1]) : undefined;
+      if (v && !/^[./]/.test(v)) pkgRuns(`jest-environment-${v}`);
+    }
     if (name === "eslint" && ((formats.length ? formats : ["stylish"]).some((v) => !/^\.|\//.test(v) && (!/^(stylish|json|json-with-metadata|html|checkstyle|compact|jslint-xml|junit|tap|unix|visualstudio)$/.test(v) || shadowed(v))) || valued(args, "\u0000", "--plugin").length > 0)) add({ action: "classify", reason: "eslint loads a formatter or plugin package it names" });
-    if (name === "eslint" && (valued(args, "\u0000", "--parser").some((v) => v !== "espree" && !/^\.|\//.test(v)))) add({ action: "classify", reason: "eslint loads a formatter or parser package it names" });
+    // (Round 101, Sol: `--parser espree` may be a project's node_modules/espree too: every value.)
+    if (name === "eslint" && valued(args, "\u0000", "--parser").length > 0) add({ action: "classify", reason: "eslint loads a formatter or parser package it names" });
     if (name === "prettier" && valued(args, "\u0000", "--plugin").some((v) => !/^\.|\//.test(v))) add({ action: "classify", reason: "prettier loads a plugin package it names" });
     // (Round 98, Opus: vitest's `--environment h` is vitest-environment-h.)
     if (name === "vitest" && args.some((a, i) => /^--environment(=|$)/.test(a) && !/^(node|jsdom|happy-dom|edge-runtime)$/.test(a.includes("=") ? a.slice(a.indexOf("=") + 1) : args[i + 1] ?? ""))) add({ action: "classify", reason: "vitest loads an environment package it names by prefix" });
