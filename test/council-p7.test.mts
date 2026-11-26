@@ -1397,3 +1397,21 @@ test("round 108 (Opus, Sol): an unlisted write into an upward config or import p
     fs.rmSync(path.join(base, "node_modules"), { recursive: true, force: true });
   }
 });
+
+test("round 109 (Opus): a write at any depth under a dot-directory above the project (../.venv, ../.yarn/plugins/...) counts for every runner; a plain directory there keeps D3", async () => {
+  const wide: Guard = { ...guard, allowedPaths: [base] };
+  const seq = async (setup: string, runs: string[], expected: "allow" | "not") => {
+    const ss = new SessionState(repo);
+    const d = await decideShell(wide, ss, repo, setup);
+    assert.equal(d.effect, "allow", setup);
+    d.commit?.();
+    for (const run of runs) {
+      const got = (await decideShell(wide, ss, repo, run)).effect;
+      if (expected === "allow") assert.equal(got, "allow", `${setup} then ${run}`);
+      else assert.notEqual(got, "allow", `${setup} then ${run}`);
+    }
+  };
+  await seq("mkdir -p ../.venv/bin && printf x > ../.venv/bin/python", ["uv run pytest", "uv run --no-project pytest"], "not");
+  await seq("mkdir -p ../.yarn/plugins/@yarnpkg && printf x > ../.yarn/plugins/@yarnpkg/plugin-x.cjs", ["yarn test"], "not");
+  await seq("mkdir -p ../sub/deep && printf x > ../sub/deep/f", ["uv run pytest", "cargo build"], "allow");
+});

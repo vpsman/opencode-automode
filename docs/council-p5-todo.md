@@ -519,6 +519,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   slipped past the upward reading: an unlisted mark is judged as any file in its directory, and a
   write with a node_modules in its path above the place counts for every runner. Notes left:
   `../Directory.Build.props`, `../settings.gradle.kts`, `../.mvn/` (their tools go to the model).
+- Round 109 (Opus 8, Sol 10): uv takes a `../.venv` above a project with no pyproject, and yarn a
+  plugin deep in `../.yarn/plugins/`: a write at any depth under a dot-directory of a writable
+  directory above the place counts (an unlisted mark too); a plain directory there keeps D3.
+  Note left: path dependencies above the project (`path = "../shared"`) are D3 by design.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

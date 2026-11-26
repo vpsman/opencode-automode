@@ -9156,6 +9156,16 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
   const above = (w: string) => {
     if (packageRoot && underAncestor(w)) return true;
     if (/(^|\/)node_modules(\/|$)/.test(w) && underAncestor(w)) return true;
+    // (Round 109, Opus: uv takes a `../.venv` above a project with no pyproject, yarn a plugin deep
+    // in `../.yarn/plugins/`: a write at any depth under a dot-directory of a writable directory
+    // above the place counts.)
+    if (dirs.some((p) => {
+      for (let h = path.dirname(p); h !== "/" && h !== path.dirname(h); h = path.dirname(h)) {
+        if (ctx.inProject?.(h) || !writableDir(h) || !within(w, h) || w === h) continue;
+        if (path.relative(h, w).split("/")[0].startsWith(".")) return true;
+      }
+      return false;
+    })) return true;
     const d = path.dirname(w);
     if (d !== "/" && dirs.some((p) => within(p, d) && (!!ctx.inProject?.(d) || (!ctx.inProject?.(p) && writableDir(d))))) return true;
     const holders = [upward(path.basename(w)) ? d : undefined, UPWARD_DIR.test(path.basename(d)) ? path.dirname(d) : undefined, UPWARD_DIR.test(path.basename(path.dirname(d))) ? path.dirname(path.dirname(d)) : undefined];
