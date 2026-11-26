@@ -8167,12 +8167,16 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
     // (Round 96, Opus: jest reads `--root-dir` as `--rootDir`, and resolves its option files from
     // the rootDir a `-c` config or a config above sets: a relative path in any jest option's value
     // is the decider's.)
-    const JEST_FILE_OPTIONS = /^(c|config|setupfiles|setupfilesafterenv|globalsetup|globalteardown|testenvironment|resolver|reporters|testrunner|testsequencer|snapshotresolver|watchplugins|testresultsprocessor|filter|prettierpath|transform|modulenamemapper|projects)$/;
+    // (Round 97, Sol, Opus: `--env`, `--runner`, `--preset`, `--snapshotSerializers`, `<rootDir>/x`:
+    // every jest option's value that is a relative path or names `<rootDir>`, but those of the
+    // options that take no file.)
+    const JEST_NO_FILE = /^(t|testnamepattern|w|maxworkers|coverage|collectcoverage|watch|watchall|ci|bail|b|silent|verbose|i|runinband|testpathpattern|testpathignorepatterns|testpathpatterns|selectprojects|shard|detectopenhandles|forceexit|passwithnotests|updatesnapshot|u|o|onlychanged|lastcommit|listtests|clearcache|cache|colors|debug|showconfig|errorondeprecated|logheapusage|nostacktrace|notify|json|usestderr|expand|e|all|watchman|testlocationinresults|detectleaks|injectglobals|randomize|seed|changedsince|outputfile|coveragedirectory|testtimeout|maxconcurrency|workeridlememorylimit)$/;
     if (name === "jest" && args.some((a, i) => {
+      if (a.includes("<rootDir>")) return true;
       const key = /^--?([A-Za-z][\w-]*)/.exec(a)?.[1]?.replace(/-/g, "").toLowerCase();
-      if (key === undefined || !JEST_FILE_OPTIONS.test(key)) return false;
-      const value = a.includes("=") ? a.slice(a.indexOf("=") + 1) : /^-c./.test(a) ? a.slice(2) : args[i + 1];
-      return value !== undefined && !value.startsWith("/") && !value.startsWith("{");
+      if (key === undefined || key.startsWith("no") && /^--no-/.test(a) || JEST_NO_FILE.test(key)) return false;
+      const value = a.includes("=") ? a.slice(a.indexOf("=") + 1) : /^-[A-Za-z]./.test(a) && !a.startsWith("--") ? a.slice(2) : (args[i + 1] ?? "-").startsWith("-") ? undefined : args[i + 1];
+      return value !== undefined && !value.startsWith("/") && !value.startsWith("{") && (/^\./.test(value) || value.includes("/") || /\.([cm]?[jt]sx?|json)$/.test(value));
     })) add({ action: "classify", reason: "jest reads its option files from its rootDir, which a config may move" });
     if (jsRunner && args.some((a) => /^--(rootDir|root-dir|roots|root|dir)(=|$)/.test(a) || (name === "vitest" && /^-r/.test(a)))) add({ action: "classify", reason: `${name} with another root directory, where the files it names are looked up` });
     if (pyTest || isPytestCall(name, args)) {

@@ -1186,3 +1186,8 @@ test("round 96 (Opus, Sol): node_modules is read up to the root; jest's kebab --
   await all("ask", ["jest --root-dir sub --setupFiles ./h.js", "jest --root-dir=sub --setup-files-after-env=./h.js", "jest -c sub/jest.config.js --setupFiles ./h.js", "jest --config=sub/c0.js", "cd src && jest --setupFiles ./h.js"]);
   await all("allow", ["jest", "jest --coverage src/a.test.js", "jest -t name", "jest --watch"]);
 });
+
+test("round 97 (Opus, Sol): any jest option's relative path or <rootDir> goes to the decider, but those of the options that take no file", async () => {
+  await all("ask", ["jest --env '<rootDir>/sub/h.js'", "cd src && jest --env ./h.js", "cd src && jest --env=./h", "cd src && jest --runner=./h.js", "cd src && jest --preset ./p", "cd src && jest --snapshotSerializers ./s.js", "cd src && jest --snapshot-serializers=./s.js", "jest --reporters=./r.js"]);
+  await all("allow", ["jest", "jest --coverage src/a.test.js", "jest -t name", "jest --watch", "jest --testPathPattern src/foo", "jest --ci --bail src/a.test.js", "jest --no-cache src/a.test.js", "jest --env jsdom", "jest --maxWorkers=50%", "jest -i src/a.test.js"]);
+});

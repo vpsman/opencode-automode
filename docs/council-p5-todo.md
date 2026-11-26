@@ -464,6 +464,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `--root-dir` and moves its rootDir through a `-c` config or one above: the walk goes to the
   root, and a relative path in a jest file option (`--setupFiles`, `-c`, `--globalSetup`, ...)
   goes to the decider.
+- Round 97 (Opus 8, Sol 8): `--env`, `--runner`, `--preset`, `--snapshotSerializers` and
+  `<rootDir>/x` were outside the round 96 list: the list is turned around, so any jest option's
+  relative path or `<rootDir>` goes to the decider, but those of the options that take no file
+  (`-t`, `-w`, `--coverage`, `--testPathPattern`, `--no-*`, ...).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
