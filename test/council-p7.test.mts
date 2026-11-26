@@ -1144,3 +1144,17 @@ test("round 93 (Opus, Sol): python -m pytest/unittest operands, a file inside a 
   }
   await all("allow", ["uv run -p 3.12 pytest", "python -m pytest", "jest -i", "vitest run"]);
 });
+
+test("round 94 (Opus, Sol): a Python module name and a JS runner's bare module name are read for a change time; uv's -qp with its value in the next word", async () => {
+  fs.mkdirSync(path.join(repo, "pkg"), { recursive: true });
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 1100));
+  for (const f of ["test_h.py", "h.py", "h.js", "pkg/test_h.py", "py"]) fs.writeFileSync(path.join(repo, f), "x");
+  try {
+    for (const c of ["python -m unittest test_h", "python -m unittest pkg.test_h", "python -m unittest -k x test_h", "python -m pytest --pyargs test_h", "python -m pytest -p h", "mocha -r h", "mocha --require=h", "mocha -rh"]) assert.notEqual((await decideShell(guard, ss, repo, c)).effect, "allow", c);
+    await all("ask", ["uv venv -qp ./py v", "uv venv v -qp ./py", "uv venv -qp py v"]);
+  } finally {
+    for (const f of ["test_h.py", "h.py", "h.js", "pkg", "py"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+  await all("allow", ["python -m unittest", "python -m pytest -q", "uv venv -qp 3.12 v", "jest -i"]);
+});

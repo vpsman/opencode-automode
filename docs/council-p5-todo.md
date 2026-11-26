@@ -450,6 +450,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   an extensionless module (`--require ./h`) and uv's `-p ./py` skipped the change-time read: each
   is read (every tail of a short-option word; Node's extensions and index files), and uv's or
   virtualenv's interpreter path goes to the decider.
+- Round 94 (Opus 7, Sol 9): a Python module name (`unittest test_h`, `pkg.test_h`, `pytest -p h`)
+  and a JS runner's bare module (`mocha -r h`) skipped the change-time read, and uv's `-qp ./py`
+  took its value from the next word: each module name is read as its file (and its packages'
+  `__init__.py`; Node's extensions), and the cluster's next word is read.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

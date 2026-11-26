@@ -5844,7 +5844,8 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     for (let k = 0; k < args.length; k++) {
       const a = args[k];
       if (a === "--") break;
-      const v = a === "--python" || a === "--interpreter" || (a === "-p" && /^(uv|uvx|virtualenv)$/.test(name)) ? args[k + 1] : /^--(python|interpreter)=/.test(a) ? a.slice(a.indexOf("=") + 1) : /^(uv|uvx|virtualenv)$/.test(name) && /^-[A-Za-z]*p./.test(a) && !a.startsWith("--") ? a.slice(a.indexOf("p") + 1).replace(/^=/, "") : undefined;
+      const v = a === "--python" || a === "--interpreter" || (a === "-p" && /^(uv|uvx|virtualenv)$/.test(name)) ? args[k + 1] : /^--(python|interpreter)=/.test(a) ? a.slice(a.indexOf("=") + 1) : /^(uv|uvx|virtualenv)$/.test(name) && /^-[A-Za-z]*p/.test(a) && !a.startsWith("--") ? a.slice(a.indexOf("p") + 1).replace(/^=/, "") || args[k + 1] : undefined;
+      // (Round 94, Opus: `-qp ./py`, the cluster's value in the next word.)
       if (v === undefined) continue;
       const p = resolveWord(v, scope);
       if (v.includes("/") || (p !== undefined && fs.existsSync(p))) return classify(`${name} runs the interpreter at ${v}`);

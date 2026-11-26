@@ -8132,7 +8132,18 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       for (const v of jsRunner ? value.split(",") : [value]) {
         if (!v) continue;
         runs(v, "file");
-        if (jsRunner && /^\.|\//.test(v) && !/\.([cm]?[jt]sx?|json)$/.test(v)) for (const ext of [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".json", "/index.js", "/index.mjs", "/index.cjs", "/index.ts"]) runs(v + ext, "file");
+        // (Round 94, Sol, Opus: a Python module name, `unittest test_h`, `pkg.test_h.Case`, `pytest
+        // -p h`, is its file and its packages' __init__.py at each prefix.)
+        if ((pyTest || isPytestCall(name, args)) && /^[A-Za-z_][\w.]*$/.test(v)) {
+          const parts = v.split(".");
+          for (let n = 1; n <= parts.length; n++) {
+            const stem = parts.slice(0, n).join("/");
+            runs(`${stem}.py`, "file");
+            runs(`${stem}/__init__.py`, "file");
+          }
+        }
+        // (Round 94, Opus: a bare name too, `mocha -r h`, which mocha loads as ./h.js where it is.)
+        if (jsRunner && !/\.([cm]?[jt]sx?|json)$/.test(v)) for (const ext of [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".json", "/index.js", "/index.mjs", "/index.cjs", "/index.ts"]) runs(v + ext, "file");
       }
     };
     if (SHELLS.has(name) || INTERPRETERS.has(name) || FILE_RUNNERS.has(name) || /^python3?(\.\d+)?$/.test(name)) {
