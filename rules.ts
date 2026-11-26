@@ -4595,6 +4595,9 @@ function patchDiffNames(args: string[], cmd: Simple, scope: Scope): string[] | u
   let src: string | undefined;
   for (let k = 0; k < args.length; k++) {
     const a = args[k];
+    // (Round 61, Opus: getopt takes any prefix, `--inp=d.diff`, `--in d.diff`: a spelling other
+    // than these is no reading.)
+    if (/^--i/.test(a) && !/^--input(=|$)/.test(a)) return undefined;
     if (a === "-i" || a === "--input") src = args[k + 1];
     else if (/^--input=/.test(a)) src = a.slice(8);
     else if (/^-[lcenuNREZTbtfsv]*i./.test(a) && !a.startsWith("--")) src = a.slice(a.indexOf("i") + 1);
@@ -4617,6 +4620,9 @@ function patchDiffNames(args: string[], cmd: Simple, scope: Scope): string[] | u
   }
   const out: string[] = [];
   for (const line of text.split("\n")) {
+    // (Round 61, Opus: a quoted or escaped name, `"a/.env"`, `"\056env"`, is a name the reading
+    // here does not decode: no reading.)
+    if (/^(?:---|\+\+\+|\*\*\*|Index:|diff |rename |copy )/.test(line) && /["\\]/.test(line)) return undefined;
     const m = /^(?:---|\+\+\+|\*\*\*) ([^\t\r]+)/.exec(line) ?? /^Index: ([^\r]+)/.exec(line);
     if (m && m[1].trim() !== "/dev/null") out.push(m[1].trim().replace(/^"|"$/g, ""));
     const g = /^diff --git (\S+) (\S+)/.exec(line);
@@ -4625,6 +4631,23 @@ function patchDiffNames(args: string[], cmd: Simple, scope: Scope): string[] | u
   return out;
 }
 
+// Whether the diff patch reads exists and holds a quoted or escaped name in a header (round 61):
+// patchDiffNames gives no reading then, and the diff is not one patch could not open.
+function patchDiffQuoted(args: string[], cmd: Simple, scope: Scope): boolean {
+  let src: string | undefined;
+  for (let k = 0; k < args.length; k++) {
+    if (args[k] === "-i" || args[k] === "--input") src = args[k + 1];
+    else if (/^--input=/.test(args[k])) src = args[k].slice(8);
+    else if (/^-[lcenuNREZTbtfsv]*i./.test(args[k]) && !args[k].startsWith("--")) src = args[k].slice(args[k].indexOf("i") + 1);
+  }
+  src ??= (cmd.in ?? [])[0] ?? (operands(args).length >= 2 ? operands(args)[1] : undefined);
+  const file = src && !/[$`*?[]/.test(src) ? resolveWord(src, scope) : undefined;
+  try {
+    return !!file && fs.statSync(file).isFile() && fs.readFileSync(file, "latin1").split("\n").some((l) => /^(?:---|\+\+\+|\*\*\*|Index:|diff |rename |copy )/.test(l) && /["\\]/.test(l));
+  } catch {
+    return false;
+  }
+}
 function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   let verdict = ALLOW;
   const argv = unwrap(cmd.argv);
@@ -4841,17 +4864,23 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // `.env~`, and a recursive copy backs up files inside the directories it copies, which no word
   // names; unzip -B keeps an overwritten file as `<name>~`.)
   // (A backup under a standard suffix is a credential by name, BACKUP_SUFFIX: only a suffix of the
-  // call's own choosing asks.)
+  // call's own choosing asks, any but exactly one of those (round 61, Sol: `.backup~`, `.txt.bak`).)
   const cpSuffix = args.flatMap((a, k) => (/^-[a-zA-Z]*S$/.test(a) && !a.startsWith("--") ? [args[k + 1] ?? ""] : /^-[a-zA-Z]*S./.test(a) && !a.startsWith("--") ? [a.slice(a.indexOf("S") + 1)] : a.length >= 4 && "--suffix".startsWith(a.split("=")[0]) ? [a.includes("=") ? a.slice(a.indexOf("=") + 1) : (args[k + 1] ?? "")] : []));
-  if (name === "cp" && cpSuffix.some((x) => !BACKUP_SUFFIX.test(`x${x}`) || /[$`]/.test(x)) && args.some((a) => (/^-[a-zA-Z]*[rRa]/.test(a) && !a.startsWith("--")) || (a.length >= 4 && a.startsWith("--") && ["--recursive", "--archive"].some((o) => o.startsWith(a.split("=")[0]))))) return worst(verdict, ask("cp backs up the files it overwrites inside the directories it copies, which no word names"));
+  if (name === "cp" && cpSuffix.some((x) => !/^(~|\.orig|\.bak|\.old)$/i.test(x)) && args.some((a) => (/^-[a-zA-Z]*[rRa]/.test(a) && !a.startsWith("--")) || (a.length >= 4 && a.startsWith("--") && ["--recursive", "--archive"].some((o) => o.startsWith(a.split("=")[0]))))) return worst(verdict, ask("cp backs up the files it overwrites inside the directories it copies, which no word names"));
   if (name === "unzip" && args.some((a) => /^-[^-]*B/.test(a))) return worst(verdict, ask("unzip -B keeps each file it overwrites under a new name"));
   // (Round 60, Opus: patch writes, and backs up as `<name>.orig` by default, the files its diff
   // names: the diff is read, and a credential among its names asks; a diff the check cannot read
   // (a pipe, a name built at run time, a file not there yet) goes to the decider.)
   if (name === "patch") {
-    // (A diff the check cannot read writes and backs up what it names as before: a backup under a
-    // standard suffix is a credential by name, BACKUP_SUFFIX.)
-    for (const n of patchDiffNames(args, cmd, scope) ?? []) {
+    // (A diff the check cannot read writes and backs up what it names in place, and a backup under
+    // a standard suffix is a credential by name, BACKUP_SUFFIX; but with `-o`/`--output` the
+    // patched file goes to standard output or a name of the call's own (round 61, Opus): then, and
+    // for an input spelling or a quoted name the reading does not decode, the decider's.)
+    const named = patchDiffNames(args, cmd, scope);
+    const output = args.some((a) => /^-[lcenuNREZTbtfsv]*o/.test(a) && !a.startsWith("--")) || args.some((a) => a.length >= 4 && a.startsWith("--o") && "--output".startsWith(a.split("=")[0]));
+    const unread = args.some((a) => /^--i/.test(a) && !/^--input(=|$)/.test(a)) || (named === undefined && (output || patchDiffQuoted(args, cmd, scope)));
+    if (unread) return worst(verdict, classify("patch with a diff whose names the check cannot read, writing a file it names or its standard output"));
+    for (const n of named ?? []) {
       const parts = n.split("/").filter(Boolean);
       for (let k = 0; k < parts.length; k++) {
         const secret = secretIn(parts.slice(k).join("/"), scope, true);

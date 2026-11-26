@@ -306,6 +306,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   one (rules.ts `BACKUP_SUFFIX`, sandbox.ts `maybeSecret`), whatever program made it. A recursive cp
   with a suffix of its own choosing and unzip -B ask; patch reads its diff and asks on a
   credential it names.
+- Round 61 (Opus 7, Sol 8): the patch reading missed quoted and escaped names (`"a/.env"`,
+  `"\056env"`), `--input`'s prefixes (`--inp=`), and `-o`/`--output` on a diff it cannot read
+  (standard output or a name of the call's own, which no backup suffix covers): each goes to the
+  decider. A recursive cp's suffix passes only as exactly `~`, `.orig`, `.bak` or `.old`
+  (`.backup~` asked nothing).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

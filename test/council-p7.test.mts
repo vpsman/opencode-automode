@@ -853,3 +853,15 @@ test("round 60 (Opus): a backup under a standard suffix is a credential by name 
     for (const f of ["x.diff", "ok.diff"]) fs.rmSync(path.join(repo, f), { force: true });
   }
 });
+
+test("round 61 (Opus, Sol): patch with a quoted name, an input spelling outside the list, or -o on a diff the check cannot read goes to the decider; a recursive cp's suffix only as exactly a standard one", async () => {
+  fs.writeFileSync(path.join(repo, "c2.diff"), 'diff --git "a/.env" "b/out2.txt"\nsimilarity index 100%\ncopy from .env\ncopy to out2.txt\n');
+  fs.writeFileSync(path.join(repo, "e.diff"), '--- "\\056env"\n+++ "\\056env"\n@@ -0,0 +1 @@\n+x\n');
+  fs.writeFileSync(path.join(repo, "ok.diff"), "--- a/src/a.ts\n+++ b/src/a.ts\n");
+  try {
+    await all("ask", ["patch -p1 < c2.diff", "patch -o - -p0 < e.diff", "patch -o - -p0 --inp=d.diff", "patch -o - -p0 --in d.diff", "printf x | patch -o - -p0", "patch -o - -p0 -i new.diff", "cp -rbS .backup~ src dst", "cp -rbS .txt.bak src dst"]);
+    await all("allow", ["patch -p1 < ok.diff", "patch -p1 -i ok.diff", "patch -p1 < missing.diff", "git diff | patch -p1", "patch -p1 -o out.ts -i ok.diff", "cp -r -S .bak src dst", "cp -rb src dst"]);
+  } finally {
+    for (const f of ["c2.diff", "e.diff", "ok.diff"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+});
