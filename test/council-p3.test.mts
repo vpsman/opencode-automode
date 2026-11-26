@@ -174,7 +174,11 @@ test("round 3 (Mythos, on the fixes): a variable before a glob, a name the rules
 
 test("round 3 (Mythos, on the fixes): in a project under a directory of a protected name, a glob's names are read from where the command runs", async () => {
   const decideUnder = async (command: string) => (await decideShell(guard, new SessionState(under), under, command)).effect;
-  for (const command of ["gunzip g*.gz", "sed -i.bak p src/*.ts", "patch -b -z .orig src/*.ts a.diff", "x=out; echo hi > $x.txt"]) assert.equal(await decideUnder(command), "allow", command);
+  for (const command of ["gunzip g*.gz", "sed -i.bak p src/*.ts", "x=out; echo hi > $x.txt"]) assert.equal(await decideUnder(command), "allow", command);
+  // (Project review 7, round 63: a glob before patch's patchfile may stand for several words,
+  // which moves the patchfile: the diff patch reads is unknown, an over-ask.)
+  assert.equal(await decideUnder("patch -b -z .orig src/*.ts a.diff"), "ask");
+  assert.equal(await decideUnder("patch -b -z .orig src/a.ts a.diff"), "allow");
   for (const command of ["sed -i.md p src/../AGENT*", "x=opencode; echo '{}' > $x.json", "gunzip AGENTS.md"]) assert.equal(await decideUnder(command), "ask", command);
 });
 

@@ -879,3 +879,26 @@ test("round 62 (Opus, Sol): patch -o goes to the decider whatever its diff says;
     for (const f of [".env", "d1.diff", "d4.diff", "g.diff", "ok.diff"]) fs.rmSync(path.join(repo, f), { force: true });
   }
 });
+
+test("round 63 (Opus): the patch reader is strict: a header-like line in another form, or a rename or copy, goes to the decider", async () => {
+  const diffs: Record<string, string> = {
+    "f.diff": "---\t.env\n+++\t.env\n@@ -1 +1 @@\n-S=1\n+S=2\n",
+    "h.diff": "Index:.env\n1c1\n< a\n---\n> b\n",
+    "n.diff": "--- /dev/null\n+++\t.git/hooks/pre-commit\n",
+    "d1.diff": "diff --git  a/.env  b/notes.txt\nsimilarity index 100%\nrename from .env\nrename to notes.txt\n",
+    "ok.diff": "--- a/src/a.ts\t2024\n+++ b/src/a.ts\t2024\n@@ -1 +1 @@\n-x\n+y\n",
+    "ctx.diff": "*** a.txt\t2024\n--- a.txt\t2024\n***************\n*** 1 ****\n! a\n--- 1 ----\n! b\n",
+    "git.diff": "diff --git a/src/a.ts b/src/a.ts\nindex 1..2 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n",
+  };
+  try {
+    for (const [f, t] of Object.entries(diffs)) fs.writeFileSync(path.join(repo, f), t);
+    await all("ask", ["patch < f.diff", "patch -b < f.diff", "patch < h.diff", "patch -p0 < n.diff", "patch -p1 < d1.diff"]);
+    await all("allow", ["patch -p1 < ok.diff", "patch -p0 < ctx.diff", "patch -p1 < git.diff", "git diff | patch -p1", "patch -p1 < missing.diff"]);
+  } finally {
+    for (const f of Object.keys(diffs)) fs.rmSync(path.join(repo, f), { force: true });
+  }
+});
+
+test("round 63 (Sol): patch --o abbreviates --output", async () => {
+  await all("ask", ["git diff | patch --o - -p1", "patch --o out.txt -p1 < change.diff", "patch --out=x -p1 < change.diff"]);
+});

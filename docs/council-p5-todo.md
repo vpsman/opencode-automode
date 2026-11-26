@@ -317,6 +317,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   extra layer for in-place patching, whose backups are credentials by name) takes indented
   headers, the whole name and its first word, the last redirect (several: no reading), and asks
   on a `.git` name.
+- Round 63 (Opus 7): the reader still took only some spellings (`---<tab>.env`, `Index:.env`,
+  `diff --git  a/.env  b/x` with a rename): it is strict now (rules.ts `patchDiff`). A header-like
+  line passes only in the one form it reads, a rename or copy is never read, and either goes to
+  the decider; no diff the check can open (a pipe, a file not there yet) is in-place patching as
+  before. One source finder serves both readings. Sol: `--o` abbreviates `--output`: any `--o...`
+  counts as output.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

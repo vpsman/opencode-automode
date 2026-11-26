@@ -4589,70 +4589,83 @@ function command(cmd: Simple, scope: Scope, depth: number): Verdict {
   return unread ? worst(verdict, { ...ask(unread), spelling: true }) : verdict;
 }
 
-// The file names a diff given to patch holds (round 60): read from `-i`/`--input`, the input
-// redirect, or the second operand; undefined where the check cannot read it.
-function patchDiffNames(args: string[], cmd: Simple, scope: Scope): string[] | undefined {
+// The diff patch reads (rounds 60 to 63): the file names it holds, "none" where there is no diff
+// the check can open (a pipe, a file not there yet), or "unreadable" where the call or the diff is
+// one the reading here does not take whole. Read strictly (round 63, Opus: a tab after `---`, no
+// space after `Index:`, two spaces in `diff --git`, a rename): a header-like line passes only in
+// the one form read here, and a rename or a copy, which moves a file, is never read.
+function patchDiff(args: string[], cmd: Simple, scope: Scope): string[] | "none" | "unreadable" {
   let src: string | undefined;
   for (let k = 0; k < args.length; k++) {
     const a = args[k];
-    // (Round 61, Opus: getopt takes any prefix, `--inp=d.diff`, `--in d.diff`: a spelling other
-    // than these is no reading.)
-    if (/^--i/.test(a) && !/^--input(=|$)/.test(a)) return undefined;
+    // (Round 61, Opus: getopt takes any prefix, `--inp=d.diff`: a spelling other than these.)
+    if (/^--i/.test(a) && !/^--input(=|$)/.test(a)) return "unreadable";
     if (a === "-i" || a === "--input") src = args[k + 1];
     else if (/^--input=/.test(a)) src = a.slice(8);
     else if (/^-[lcenuNREZTbtfsv]*i./.test(a) && !a.startsWith("--")) src = a.slice(a.indexOf("i") + 1);
   }
   // (Round 62, Sol: bash gives the last input redirect; several are no reading.)
-  if (src === undefined && (cmd.in ?? []).length > 1) return undefined;
+  if (src === undefined && (cmd.in ?? []).length > 1) return "unreadable";
   if (src === undefined) src = (cmd.in ?? [])[0];
   if (src === undefined) {
-    const ops = operands(args);
-    if (ops.length >= 2) src = ops[1];
+    // patch [options] [originalfile [patchfile]]: the operands past the options' values; a glob
+    // before the patchfile may stand for several words, which moves it (an over-ask).
+    const ops: string[] = [];
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (a === "--") { ops.push(...args.slice(k + 1)); break; }
+      if (a.startsWith("--")) {
+        if (!a.includes("=") && ["--suffix", "--prefix", "--basename-prefix", "--directory", "--ifdef", "--fuzz", "--get", "--input", "--output", "--strip", "--reject-file", "--version-control", "--debug", "--quoting-style", "--reject-format", "--merge"].some((o) => a.length >= 4 && o.startsWith(a))) k++;
+        continue;
+      }
+      if (a.startsWith("-") && a !== "-") {
+        if (/^-[lcenuNREZTbtfsv]*[zBYdDFgiopVrx]$/.test(a)) k++;
+        continue;
+      }
+      ops.push(a);
+    }
+    if (ops.length >= 2) {
+      if (/[*?[{]/.test(ops[0])) return "unreadable";
+      src = ops[1];
+    }
   }
-  if (src === undefined || /[$`*?[]/.test(src) || src === "-") return undefined;
+  if (src === undefined || src === "-") return "none";
+  if (/[$`*?[]/.test(src)) return "unreadable";
   const file = resolveWord(src, scope);
-  if (!file) return undefined;
+  if (!file) return "unreadable";
   let text: string;
   try {
     const st = fs.statSync(file);
-    if (!st.isFile() || st.size > 4 << 20) return undefined;
+    if (!st.isFile()) return "unreadable";
+    if (st.size > 4 << 20) return "unreadable";
     text = fs.readFileSync(file, "latin1");
   } catch {
-    return undefined;
+    return "none";
   }
   const out: string[] = [];
   for (const line of text.split("\n")) {
-    // (Round 61, Opus: a quoted or escaped name, `"a/.env"`, `"\056env"`, is a name the reading
-    // here does not decode: no reading.)
-    // (Round 62, Opus, Sol: patch reads an indented diff, and ends a name at a space before a
-    // timestamp: a header after leading blanks counts, and both the whole name and its first word
-    // are read.)
-    const l = line.replace(/^[ \t]+/, "");
-    if (/^(?:---|\+\+\+|\*\*\*|Index:|diff |rename |copy )/.test(l) && /["\\]/.test(l)) return undefined;
-    const m = /^(?:---|\+\+\+|\*\*\*) ([^\t\r]+)/.exec(l) ?? /^Index: ([^\r]+)/.exec(l);
-    if (m && m[1].trim() !== "/dev/null") out.push(m[1].trim(), m[1].trim().split(/\s+/)[0]);
-    const g = /^diff --git (\S+) (\S+)/.exec(l);
-    if (g) out.push(g[1], g[2]);
+    const l = line.replace(/^[ \t]+/, "").replace(/\r$/, "");
+    if (/^(rename|copy) /.test(l)) return "unreadable";
+    if (/^\*{4,}$/.test(l)) continue; // a context diff's hunk separator
+    if (/^(?:---|\+\+\+|\*\*\*)/.test(l)) {
+      const m = /^(?:---|\+\+\+|\*\*\*) ([^\s"\\][^\t"\\]*)(?:\t.*)?$/.exec(l);
+      if (!m) return "unreadable";
+      if (m[1].trim() !== "/dev/null") out.push(m[1].trim(), m[1].trim().split(/\s+/)[0]);
+      continue;
+    }
+    if (/^Index:/.test(l)) {
+      const m = /^Index: ([^\s"\\][^\t"\\]*)$/.exec(l);
+      if (!m) return "unreadable";
+      out.push(m[1].trim(), m[1].trim().split(/\s+/)[0]);
+      continue;
+    }
+    if (/^diff /.test(l)) {
+      const g = /^diff --git ([^\s"\\]+) ([^\s"\\]+)$/.exec(l);
+      if (g) out.push(g[1], g[2]);
+      else if (/^diff --git/.test(l) || /["\\]/.test(l)) return "unreadable";
+    }
   }
   return out;
-}
-
-// Whether the diff patch reads exists and holds a quoted or escaped name in a header (round 61):
-// patchDiffNames gives no reading then, and the diff is not one patch could not open.
-function patchDiffQuoted(args: string[], cmd: Simple, scope: Scope): boolean {
-  let src: string | undefined;
-  for (let k = 0; k < args.length; k++) {
-    if (args[k] === "-i" || args[k] === "--input") src = args[k + 1];
-    else if (/^--input=/.test(args[k])) src = args[k].slice(8);
-    else if (/^-[lcenuNREZTbtfsv]*i./.test(args[k]) && !args[k].startsWith("--")) src = args[k].slice(args[k].indexOf("i") + 1);
-  }
-  src ??= (cmd.in ?? [])[0] ?? (operands(args).length >= 2 ? operands(args)[1] : undefined);
-  const file = src && !/[$`*?[]/.test(src) ? resolveWord(src, scope) : undefined;
-  try {
-    return !!file && fs.statSync(file).isFile() && fs.readFileSync(file, "latin1").split("\n").some((l) => /^(?:---|\+\+\+|\*\*\*|Index:|diff |rename |copy )/.test(l) && /["\\]/.test(l));
-  } catch {
-    return false;
-  }
 }
 function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   let verdict = ALLOW;
@@ -4882,13 +4895,11 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     // a standard suffix is a credential by name, BACKUP_SUFFIX; but with `-o`/`--output` the
     // patched file goes to standard output or a name of the call's own (round 61, Opus): then, and
     // for an input spelling or a quoted name the reading does not decode, the decider's.)
-    const named = patchDiffNames(args, cmd, scope);
-    const output = args.some((a) => /^-[lcenuNREZTbtfsv]*o/.test(a) && !a.startsWith("--")) || args.some((a) => a.length >= 4 && a.startsWith("--o") && "--output".startsWith(a.split("=")[0]));
-    // (Round 62, Opus: with `-o` the patched file is printed or written under a name of the call's
-    // own, and no reading of the diff is sure enough: the decider's, whatever the diff says.)
-    const unread = output || args.some((a) => /^--i/.test(a) && !/^--input(=|$)/.test(a)) || (named === undefined && patchDiffQuoted(args, cmd, scope));
-    if (unread) return worst(verdict, classify("patch with a diff whose names the check cannot read, writing a file it names or its standard output"));
-    for (const n of named ?? []) {
+    const diff = patchDiff(args, cmd, scope);
+    const output = args.some((a) => /^-[lcenuNREZTbtfsv]*o/.test(a) && !a.startsWith("--")) || args.some((a) => a.startsWith("--o")); // (round 63, Sol: `--o` abbreviates it too; any `--o...`)
+    if (output || diff === "unreadable") return worst(verdict, classify("patch with a diff whose names the check cannot read, writing a file it names or its standard output"));
+    const named = diff === "none" ? [] : diff;
+    for (const n of named) {
       const parts = n.split("/").filter(Boolean);
       // (Round 62, Opus: a git directory's file, `a/.git/hooks/pre-commit`, as `-d .git/hooks`.)
       if (parts.includes(".git")) return worst(verdict, ask(`patch writes into a git directory its diff names: ${n}`));
