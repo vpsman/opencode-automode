@@ -860,8 +860,22 @@ test("round 61 (Opus, Sol): patch with a quoted name, an input spelling outside 
   fs.writeFileSync(path.join(repo, "ok.diff"), "--- a/src/a.ts\n+++ b/src/a.ts\n");
   try {
     await all("ask", ["patch -p1 < c2.diff", "patch -o - -p0 < e.diff", "patch -o - -p0 --inp=d.diff", "patch -o - -p0 --in d.diff", "printf x | patch -o - -p0", "patch -o - -p0 -i new.diff", "cp -rbS .backup~ src dst", "cp -rbS .txt.bak src dst"]);
-    await all("allow", ["patch -p1 < ok.diff", "patch -p1 -i ok.diff", "patch -p1 < missing.diff", "git diff | patch -p1", "patch -p1 -o out.ts -i ok.diff", "cp -r -S .bak src dst", "cp -rb src dst"]);
+    await all("allow", ["patch -p1 < ok.diff", "patch -p1 -i ok.diff", "patch -p1 < missing.diff", "git diff | patch -p1", "cp -r -S .bak src dst", "cp -rb src dst"]);
   } finally {
     for (const f of ["c2.diff", "e.diff", "ok.diff"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+});
+
+test("round 62 (Opus, Sol): patch -o goes to the decider whatever its diff says; the diff reader takes indented headers, a name before a space, the last input redirect, and asks on a .git name", async () => {
+  fs.writeFileSync(path.join(repo, ".env"), "S=1\n");
+  fs.writeFileSync(path.join(repo, "d1.diff"), "--- a/.env 2024-01-01 00:00:00.000000000 +0000\n+++ b/.env 2024-01-01 00:00:00.000000000 +0000\n@@ -0,0 +1 @@\n+x\n");
+  fs.writeFileSync(path.join(repo, "d4.diff"), "  --- a/.env\n  +++ b/.env\n  @@ -0,0 +1 @@\n  +x\n");
+  fs.writeFileSync(path.join(repo, "g.diff"), "--- a/.git/hooks/pre-commit\n+++ b/.git/hooks/pre-commit\n");
+  fs.writeFileSync(path.join(repo, "ok.diff"), "--- a/src/a.ts\t2024\n+++ b/src/a.ts\t2024\n");
+  try {
+    await all("ask", ["patch -p1 -o - < d1.diff", "patch -p1 -i d1.diff", "patch -p1 < d4.diff", "patch -p0 -o - < ok.diff < d1.diff", "patch -p1 < g.diff", "patch -p1 -o out.ts -i ok.diff"]);
+    await all("allow", ["patch -p1 < ok.diff", "git diff | patch -p1"]);
+  } finally {
+    for (const f of [".env", "d1.diff", "d4.diff", "g.diff", "ok.diff"]) fs.rmSync(path.join(repo, f), { force: true });
   }
 });

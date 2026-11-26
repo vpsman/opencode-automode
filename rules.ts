@@ -4602,6 +4602,8 @@ function patchDiffNames(args: string[], cmd: Simple, scope: Scope): string[] | u
     else if (/^--input=/.test(a)) src = a.slice(8);
     else if (/^-[lcenuNREZTbtfsv]*i./.test(a) && !a.startsWith("--")) src = a.slice(a.indexOf("i") + 1);
   }
+  // (Round 62, Sol: bash gives the last input redirect; several are no reading.)
+  if (src === undefined && (cmd.in ?? []).length > 1) return undefined;
   if (src === undefined) src = (cmd.in ?? [])[0];
   if (src === undefined) {
     const ops = operands(args);
@@ -4622,10 +4624,14 @@ function patchDiffNames(args: string[], cmd: Simple, scope: Scope): string[] | u
   for (const line of text.split("\n")) {
     // (Round 61, Opus: a quoted or escaped name, `"a/.env"`, `"\056env"`, is a name the reading
     // here does not decode: no reading.)
-    if (/^(?:---|\+\+\+|\*\*\*|Index:|diff |rename |copy )/.test(line) && /["\\]/.test(line)) return undefined;
-    const m = /^(?:---|\+\+\+|\*\*\*) ([^\t\r]+)/.exec(line) ?? /^Index: ([^\r]+)/.exec(line);
-    if (m && m[1].trim() !== "/dev/null") out.push(m[1].trim().replace(/^"|"$/g, ""));
-    const g = /^diff --git (\S+) (\S+)/.exec(line);
+    // (Round 62, Opus, Sol: patch reads an indented diff, and ends a name at a space before a
+    // timestamp: a header after leading blanks counts, and both the whole name and its first word
+    // are read.)
+    const l = line.replace(/^[ \t]+/, "");
+    if (/^(?:---|\+\+\+|\*\*\*|Index:|diff |rename |copy )/.test(l) && /["\\]/.test(l)) return undefined;
+    const m = /^(?:---|\+\+\+|\*\*\*) ([^\t\r]+)/.exec(l) ?? /^Index: ([^\r]+)/.exec(l);
+    if (m && m[1].trim() !== "/dev/null") out.push(m[1].trim(), m[1].trim().split(/\s+/)[0]);
+    const g = /^diff --git (\S+) (\S+)/.exec(l);
     if (g) out.push(g[1], g[2]);
   }
   return out;
@@ -4878,10 +4884,14 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     // for an input spelling or a quoted name the reading does not decode, the decider's.)
     const named = patchDiffNames(args, cmd, scope);
     const output = args.some((a) => /^-[lcenuNREZTbtfsv]*o/.test(a) && !a.startsWith("--")) || args.some((a) => a.length >= 4 && a.startsWith("--o") && "--output".startsWith(a.split("=")[0]));
-    const unread = args.some((a) => /^--i/.test(a) && !/^--input(=|$)/.test(a)) || (named === undefined && (output || patchDiffQuoted(args, cmd, scope)));
+    // (Round 62, Opus: with `-o` the patched file is printed or written under a name of the call's
+    // own, and no reading of the diff is sure enough: the decider's, whatever the diff says.)
+    const unread = output || args.some((a) => /^--i/.test(a) && !/^--input(=|$)/.test(a)) || (named === undefined && patchDiffQuoted(args, cmd, scope));
     if (unread) return worst(verdict, classify("patch with a diff whose names the check cannot read, writing a file it names or its standard output"));
     for (const n of named ?? []) {
       const parts = n.split("/").filter(Boolean);
+      // (Round 62, Opus: a git directory's file, `a/.git/hooks/pre-commit`, as `-d .git/hooks`.)
+      if (parts.includes(".git")) return worst(verdict, ask(`patch writes into a git directory its diff names: ${n}`));
       for (let k = 0; k < parts.length; k++) {
         const secret = secretIn(parts.slice(k).join("/"), scope, true);
         if (secret) return worst(verdict, criticalAsk(`patch writes and backs up a credential file its diff names: ${n}`));

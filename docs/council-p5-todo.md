@@ -311,6 +311,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   (standard output or a name of the call's own, which no backup suffix covers): each goes to the
   decider. A recursive cp's suffix passes only as exactly `~`, `.orig`, `.bak` or `.old`
   (`.backup~` asked nothing).
+- Round 62 (Opus 8, Sol 8): the patch reader missed a name before a space and a timestamp, an
+  indented diff, and took the first of several input redirects. With `-o`/`--output`, the one form
+  that shows a patched file, patch goes to the decider whatever the diff says; the reader (an
+  extra layer for in-place patching, whose backups are credentials by name) takes indented
+  headers, the whole name and its first word, the last redirect (several: no reading), and asks
+  on a `.git` name.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
