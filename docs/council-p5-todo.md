@@ -375,6 +375,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `opt value` and `opt=value` alike, any other option word built at run time is the decider's,
   and only `bun run` and a `go run` of a package keep program arguments. `python -m compileall -i`
   (a list file, printed; `-i.env`) asks.
+- Round 78 (Opus 8, Sol 8): go's `-gcflags`/`-asmflags` were on the value list, but their compiler
+  and assembler flags write profiles and read includes (`-gcflags="all=-cpuprofile=$d"`): off the
+  list, and checked by name with `-gccgoflags`. `go run -tags netgo main.go "./$1.go"` took the
+  tag for the package: go run keeps program arguments only with the package right after `run`.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

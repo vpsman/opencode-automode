@@ -967,3 +967,8 @@ test("round 77 (Neon): run-time values by each tool's own list, attached with = 
   await all("ask", ['cargo test foo -m "../$x"', 'cargo check -m="../$x"', 'bun test --preload="../$x"', 'go build --overlay="../$x"', 'go test -coverprofile=".git/hooks/$x"', 'uv lock --config-file="../$x"', 'npm pack --pack-destination=".git/hooks/$x"', 'cargo build --out-dir="../$x"', 'go run main.go "../$f"', 'bun test -- "../$x"', "python3 -m compileall -i.env", "echo ../e | python3 -m compileall -i -"]);
   await all("allow", ['go test -run "$T" ./...', 'go test -run="$T" ./...', 'go build -tags="$t" .', "make -j$(nproc)", "cargo build -j$(nproc)", 'cargo clippy -- -W "clippy::$l"', 'cargo test -- "$filter"', 'npm test -- "$x"', 'npm test -w "packages/$p"', 'go run . "arg$x"', "python3 -m compileall src"]);
 });
+
+test("round 78 (Opus, Sol): go's -gcflags and -asmflags name places their compiler flags write or read; go run keeps program arguments only with the package right after run", async () => {
+  await all("ask", ['d=$(cat dest); go test -gcflags="all=-cpuprofile=$d" ./...', 'go test -asmflags="-I $(cat d)" ./...', 'go build -gcflags="$GCFLAGS" ./...', 'set -- extra; go run -tags netgo main.go "./$1.go"', 'go run -p 4 main.go "x$(cat f)"']);
+  await all("allow", ['go run . "arg$x"', 'go test -run "$T" ./...', 'go build -tags="$t" .', 'go build -gcflags="all=-N -l" .']);
+});

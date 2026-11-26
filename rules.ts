@@ -5858,7 +5858,9 @@ function systemPlace(p: string): boolean {
 // cargo's --target, which takes a target JSON's path too, round 75, Sol).
 const PROJECT_VALUE_OPTIONS: Record<string, string[]> = {
   // (Round 77, Neon: by tool, `-m` is pytest's marker and cargo's manifest path.)
-  go: ["-run", "-bench", "-benchtime", "-count", "-timeout", "-tags", "-ldflags", "-gcflags", "-asmflags", "-p", "-parallel", "-cpu", "-skip", "-shuffle"],
+  // (Round 78, Opus: not -gcflags or -asmflags, whose compiler and assembler flags write profiles
+  // and read includes from a place they name.)
+  go: ["-run", "-bench", "-benchtime", "-count", "-timeout", "-tags", "-ldflags", "-p", "-parallel", "-cpu", "-skip", "-shuffle"],
   cargo: ["-j", "--jobs", "--features", "-F", "--profile", "--package", "-p", "--test", "--bench", "--example", "--bin", "--color", "--message-format"],
   npm: ["-w", "--workspace"],
   pytest: ["-k", "-m"],
@@ -5905,7 +5907,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // 77, Neon: `bun test` loads its operands), `cargo run`/`test`/`bench`'s past `--` (not `cargo
       // fmt`'s, rustfmt's options), and `go run`'s after a package (not after `.go` files, all of
       // which it compiles, round 77).)
-      const goRunPkg = name === "go" && args[0] === "run" ? args.findIndex((w, j) => j > 0 && !w.startsWith("-")) : -1;
+      // (Round 78, Sol, Opus: only where the package is the word right after `run`; an option before
+      // it may take the next word as its value, `go run -tags netgo main.go "./$1.go"`.)
+      const goRunPkg = name === "go" && args[0] === "run" && args[1] !== undefined && !args[1].startsWith("-") ? 1 : -1;
       const goRunFiles = goRunPkg > 0 && /\.go$/.test(args[goRunPkg]);
       const scriptArg = (pastDashes && (["npm", "pnpm", "yarn"].includes(name) || (name === "bun" && args[0] === "run") || (name === "cargo" && ["run", "test", "bench"].includes(args[0])))) || (goRunPkg > 0 && !goRunFiles && k > goRunPkg);
       // (Round 74, Opus, Sol: an option's value only after an option of the tool's short list that
