@@ -8122,19 +8122,38 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
     // (B7-2: a test runner's or a builder's file operand is code it runs, `pytest x_test.py`,
     // `go run x.go`: judged by its change time too, where it names a file.)
     // (Round 6: `pytest tests/test_a.py::test_one` names the file before the `::`.)
-    if (SHELLS.has(name) || INTERPRETERS.has(name) || FILE_RUNNERS.has(name) || /^python3?(\.\d+)?$/.test(name)) for (const f of files) runs(f.includes("::") ? f.replace(/::.*$/, "") : f, FILE_RUNNERS.has(name) || f.includes("::") ? "file" : false);
+    // (Project review 7, round 93, Opus: `python -m pytest test_h.py`, `python -m unittest
+    // test_h.py` run their operands as a test runner does.)
+    const pyTest = /^python3?(\.\d+)?$/.test(name) && (isPytestCall(name, args) || args.some((a, i) => (a === "-m" && args[i + 1] === "unittest") || a === "-munittest"));
+    const jsRunner = ["vitest", "jest", "mocha"].includes(name) || (name === "bun" && args[0] === "test");
+    // (Round 93, Sol, Opus: a JS runner's module name without its extension, `--require ./h`, is
+    // `./h.js` or another Node tries; a comma list, `-r ./a.js,./h.js`, names each.)
+    const moduleRuns = (value: string) => {
+      for (const v of jsRunner ? value.split(",") : [value]) {
+        if (!v) continue;
+        runs(v, "file");
+        if (jsRunner && /^\.|\//.test(v) && !/\.([cm]?[jt]sx?|json)$/.test(v)) for (const ext of [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".json", "/index.js", "/index.mjs", "/index.cjs", "/index.ts"]) runs(v + ext, "file");
+      }
+    };
+    if (SHELLS.has(name) || INTERPRETERS.has(name) || FILE_RUNNERS.has(name) || /^python3?(\.\d+)?$/.test(name)) {
+      for (const f of files) {
+        const word = f.includes("::") ? f.replace(/::.*$/, "") : f;
+        if (FILE_RUNNERS.has(name) || pyTest || jsRunner) moduleRuns(word);
+        else runs(word, f.includes("::") ? "file" : false);
+      }
+    }
     // (Project review 7, round 91, Opus: an option's file attached with `=`, `vitest --config=v.ts`,
     // `jest --setupFiles=./h.js`, `mocha --require=./h.js`, `bun test --preload=./h.js`, is read for
     // a change time as the spaced spelling is.)
-    if (FILE_RUNNERS.has(name) || (name === "bun" && args[0] === "test")) {
+    if (FILE_RUNNERS.has(name) || jsRunner || pyTest) {
       for (const a of dashes < 0 ? args : args.slice(0, dashes)) {
         const m = /^--?[\w-]+=(.+)$/s.exec(a);
         if (m) {
-          for (const v of m[1].split(",")) if (v) runs(v, "file");
+          for (const v of m[1].split(",")) if (v) moduleRuns(v);
         }
-        // (Round 92, Sol, Opus: a short option's file attached with no `=`, `mocha -r./h.js`,
-        // `vitest run -cv.ts`, `jest -ch.js`.)
-        else if (/^-[A-Za-z]./s.test(a)) runs(a.slice(2).replace(/^=/, ""), "file");
+        // (Round 92, Sol, Opus: a short option's file attached with no `=`, `mocha -r./h.js`; round
+        // 93: inside a cluster, `mocha -br./h.js`, `jest -ic./h.js`: every tail of the word.)
+        if (/^-[A-Za-z]./s.test(a)) for (let k = 2; k < a.length; k++) moduleRuns(a.slice(k).replace(/^=/, ""));
       }
     }
     if (INTERPRETERS.has(name) || /^python3?(\.\d+)?$/.test(name)) {

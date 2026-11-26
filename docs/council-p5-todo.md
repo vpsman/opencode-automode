@@ -445,6 +445,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   run -cv.ts`, `jest -ch.js`) was not read, and nox looks an interpreter name up from its
   noxfile's directory (`nox -f sub/noxfile.py -P py`): the attached value is read for a change
   time, and a nox interpreter that is no version (`3.12`, `python3.11`) goes to the decider.
+- Round 93 (Opus 7, Sol 8): `python -m pytest test_h.py`/`-m unittest` operands, a file inside a
+  short-option cluster (`mocha -br./h.js`, `jest -ich.js`), mocha's comma lists (`-r ./a.js,./h.js`),
+  an extensionless module (`--require ./h`) and uv's `-p ./py` skipped the change-time read: each
+  is read (every tail of a short-option word; Node's extensions and index files), and uv's or
+  virtualenv's interpreter path goes to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

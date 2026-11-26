@@ -1130,3 +1130,17 @@ test("round 92 (Opus, Sol): a test runner's short option file attached with no =
   await all("ask", ["nox -f sub/noxfile.py -P py -s t", "nox --noxfile=sub/noxfile.py --force-python py -s t"]);
   await all("allow", ["nox -P 3.12 -s t", "nox -P python3.11", "nox -P pypy3.10", "jest -i", "vitest run -t foo", "jest -w4"]);
 });
+
+test("round 93 (Opus, Sol): python -m pytest/unittest operands, a file inside a short-option cluster, comma lists, extensionless module names, and uv's -p path", async () => {
+  fs.writeFileSync(path.join(repo, "a2.js"), "x");
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 1100));
+  for (const f of ["h.js", "test_h.py", "py"]) fs.writeFileSync(path.join(repo, f), "x");
+  try {
+    for (const c of ["python -m pytest test_h.py", "python3 -m pytest --rootdir=. test_h.py", "python -m unittest test_h.py", "mocha -br./h.js", "jest -ic./h.js", "jest -ich.js", "mocha -r./a2.js,./h.js", "mocha -r ./a2.js,./h.js", "mocha --file ./a2.js,./h.js", "mocha --require ./h", "mocha --require=./h"]) assert.notEqual((await decideShell(guard, ss, repo, c)).effect, "allow", c);
+    await all("ask", ["uv run -p ./py pytest", "uv venv --python=./py v", "uv pip list -p ./py", "uv venv -p py"]);
+  } finally {
+    for (const f of ["h.js", "test_h.py", "py", "a2.js"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+  await all("allow", ["uv run -p 3.12 pytest", "python -m pytest", "jest -i", "vitest run"]);
+});

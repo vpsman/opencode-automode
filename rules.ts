@@ -5838,6 +5838,18 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     // but a version, `3.12`, `python3.12`, `pypy3.10`, is the decider's.)
     if (name === "nox" && !/^((python|pypy)?\d+(\.\d+)*t?|python3?|pypy3?)$/.test(v)) return classify(`nox runs the interpreter at ${v || "a value it reads"}`);
   }
+  // (Round 93, Opus: uv's and virtualenv's `-p ./py`, `--python=./py` run the interpreter they
+  // name to ask for its version: a value with a `/` or naming a file here is the decider's.)
+  if (/^(uv|uvx|virtualenv|pip3?|pipenv)$/.test(name)) {
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (a === "--") break;
+      const v = a === "--python" || a === "--interpreter" || (a === "-p" && /^(uv|uvx|virtualenv)$/.test(name)) ? args[k + 1] : /^--(python|interpreter)=/.test(a) ? a.slice(a.indexOf("=") + 1) : /^(uv|uvx|virtualenv)$/.test(name) && /^-[A-Za-z]*p./.test(a) && !a.startsWith("--") ? a.slice(a.indexOf("p") + 1).replace(/^=/, "") : undefined;
+      if (v === undefined) continue;
+      const p = resolveWord(v, scope);
+      if (v.includes("/") || (p !== undefined && fs.existsSync(p))) return classify(`${name} runs the interpreter at ${v}`);
+    }
+  }
   return undefined;
 }
 
