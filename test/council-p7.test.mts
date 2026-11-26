@@ -1172,3 +1172,17 @@ test("round 95 (Opus, Sol): a runner's other root, a package in node_modules, an
   await all("ask", ["jest --rootDir sub --setupFiles ./h.js", "jest --rootDir=sub --setupFiles=./h.js", "vitest --root sub run ./t.test.js", "PYTHONPATH=src pytest --pyargs pkg.test_h", "PYTHONPATH=src python -m pytest -p h", "export PYTHONPATH=src; pytest -p h a", "env PYTHONPATH=src pytest -p h", "pytest -o pythonpath=src -p h", "pytest --pyargs pkg.test_h"]);
   await all("allow", ["pytest -p no:cacheprovider", "jest", "vitest run", "mocha -r ts-node/register"]);
 });
+
+test("round 96 (Opus, Sol): node_modules is read up to the root; jest's kebab --root-dir and a relative file in a jest file option go to the decider", async () => {
+  for (const d of ["n1/b/c/d/e/f/g", "node_modules/h", "sub"]) fs.mkdirSync(path.join(repo, d), { recursive: true });
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 1100));
+  fs.writeFileSync(path.join(repo, "node_modules/h/index.js"), "x");
+  try {
+    assert.notEqual((await decideShell(guard, ss, repo, "cd n1/b/c/d/e/f/g && mocha --require h/index.js")).effect, "allow");
+  } finally {
+    for (const f of ["n1", "node_modules", "sub"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+  await all("ask", ["jest --root-dir sub --setupFiles ./h.js", "jest --root-dir=sub --setup-files-after-env=./h.js", "jest -c sub/jest.config.js --setupFiles ./h.js", "jest --config=sub/c0.js", "cd src && jest --setupFiles ./h.js"]);
+  await all("allow", ["jest", "jest --coverage src/a.test.js", "jest -t name", "jest --watch"]);
+});

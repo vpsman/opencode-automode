@@ -8144,7 +8144,11 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         }
         // (Round 95, Sol: a bare package path, `mocha -r h/index.js`, is found in node_modules,
         // here or in a directory above.)
-        if (jsRunner && !/^[./]/.test(v) && !v.startsWith("node_modules/")) for (let up = 0; up < 6; up++) moduleRuns(`${"../".repeat(up)}node_modules/${v}`);
+        // (Round 96, Sol, Opus: every directory up to the root, as Node walks.)
+        if (jsRunner && !/^[./]/.test(v) && !v.startsWith("node_modules/")) {
+          const depth = Math.min(64, (ctx.cwdOf?.(cmd) ?? "/").split("/").filter(Boolean).length);
+          for (let up = 0; up <= depth; up++) moduleRuns(`${"../".repeat(up)}node_modules/${v}`);
+        }
         // (Round 94, Opus: a bare name too, `mocha -r h`, which mocha loads as ./h.js where it is.)
         if (jsRunner && !/\.([cm]?[jt]sx?|json)$/.test(v)) for (const ext of [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".json", "/index.js", "/index.mjs", "/index.cjs", "/index.ts"]) runs(v + ext, "file");
       }
@@ -8160,7 +8164,17 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
     // not where the check reads them: jest's `--rootDir`/`--roots`, vitest's `--root`/`-r`/`--dir`,
     // and pytest's module names (`-p NAME`, `--pyargs`) under a PYTHONPATH or `-o pythonpath`, and
     // every `--pyargs` name: the decider's.)
-    if (jsRunner && args.some((a) => /^--(rootDir|roots|root|dir)(=|$)/.test(a) || (name === "vitest" && /^-r/.test(a)))) add({ action: "classify", reason: `${name} with another root directory, where the files it names are looked up` });
+    // (Round 96, Opus: jest reads `--root-dir` as `--rootDir`, and resolves its option files from
+    // the rootDir a `-c` config or a config above sets: a relative path in any jest option's value
+    // is the decider's.)
+    const JEST_FILE_OPTIONS = /^(c|config|setupfiles|setupfilesafterenv|globalsetup|globalteardown|testenvironment|resolver|reporters|testrunner|testsequencer|snapshotresolver|watchplugins|testresultsprocessor|filter|prettierpath|transform|modulenamemapper|projects)$/;
+    if (name === "jest" && args.some((a, i) => {
+      const key = /^--?([A-Za-z][\w-]*)/.exec(a)?.[1]?.replace(/-/g, "").toLowerCase();
+      if (key === undefined || !JEST_FILE_OPTIONS.test(key)) return false;
+      const value = a.includes("=") ? a.slice(a.indexOf("=") + 1) : /^-c./.test(a) ? a.slice(2) : args[i + 1];
+      return value !== undefined && !value.startsWith("/") && !value.startsWith("{");
+    })) add({ action: "classify", reason: "jest reads its option files from its rootDir, which a config may move" });
+    if (jsRunner && args.some((a) => /^--(rootDir|root-dir|roots|root|dir)(=|$)/.test(a) || (name === "vitest" && /^-r/.test(a)))) add({ action: "classify", reason: `${name} with another root directory, where the files it names are looked up` });
     if (pyTest || isPytestCall(name, args)) {
       const moved = ctx.allAssigned?.has("PYTHONPATH") || cmd.argv.some((w) => /^PYTHONPATH=/.test(w)) || process.env.PYTHONPATH !== undefined || args.some((a, i) => /pythonpath/i.test(a) && (/^(-o|--override-ini)/.test(a) || ["-o", "--override-ini"].includes(args[i - 1] ?? "")));
       const named = args.some((a, i) => (a === "-p" && !/^no:/.test(args[i + 1] ?? "")) || (/^-p[^-]/.test(a) && !/^-p=?no:/.test(a)));

@@ -460,6 +460,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   pytest's `-p NAME` under a PYTHONPATH (assigned, exported, `env`, inherited) or `-o pythonpath`,
   and every `--pyargs`, go to the decider. Notes left: a compiled `h.so`/`h.pyc` beside `h.py`, and
   a directory's package.json `main`.
+- Round 96 (Opus 8, Sol 8): the node_modules walk stopped six levels up, and jest takes
+  `--root-dir` and moves its rootDir through a `-c` config or one above: the walk goes to the
+  root, and a relative path in a jest file option (`--setupFiles`, `-c`, `--globalSetup`, ...)
+  goes to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
