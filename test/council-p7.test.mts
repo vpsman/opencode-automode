@@ -1196,3 +1196,8 @@ test("round 98 (Opus, Sol): any value of a jest option outside the no-file list 
   await all("ask", ["jest --projects p2", "jest --projects=p2", "cd src && jest --setupFiles /abs/proj/ok.js ./h.js", "jest --env h", "jest --testEnvironment h", "jest --runner r", "jest --preset p", "jest --watchPlugins w", "jest --testSequencer s", "vitest run --environment h"]);
   await all("allow", ["jest", "jest --env jsdom", "jest --coverage src/a.test.js", "jest -t name", "jest --watch", "jest --testPathPattern src/foo", "jest --maxWorkers=50%", "jest --coverageReporters text", "vitest run --environment jsdom", "jest --silent=false"]);
 });
+
+test("round 99 (Sol): eslint's formatter or parser package named bare, and prettier's bare plugin, go to the decider; eslint's own formatters and parser allow", async () => {
+  await all("ask", ["eslint -f h a.js", "eslint --format=h a.js", "eslint -f eslint-formatter-h a.js", "eslint --parser babel-eslint a.js", "prettier --plugin prettier-plugin-x --check ."]);
+  await all("allow", ["eslint -f json a.js", "eslint --format stylish src", "eslint --parser espree a.js", "eslint .", "prettier --check ."]);
+});

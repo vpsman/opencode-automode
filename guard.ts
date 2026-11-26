@@ -8183,6 +8183,11 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       const value = a.includes("=") ? a.slice(a.indexOf("=") + 1) : /^-[A-Za-z]./.test(a) && !a.startsWith("--") ? a.slice(2) : (args[i + 1] ?? "-").startsWith("-") ? undefined : args[i + 1];
       return value !== undefined && !value.startsWith("{") && !JEST_BUILTIN.test(value) && !/^(true|false|\d+%?)$/.test(value);
     })) add({ action: "classify", reason: "jest reads its option files from its rootDir, which a config may move" });
+    // (Round 99, Sol: eslint loads a formatter named bare from node_modules, `-f h` as
+    // eslint-formatter-h; so a bare `--parser`, and prettier's bare `--plugin`: but eslint's own
+    // formatters and parser, the decider's.)
+    if (name === "eslint" && (valued(args, "f", "--format").some((v) => !/^(stylish|json|json-with-metadata|html|checkstyle|compact|jslint-xml|junit|tap|unix|visualstudio)$/.test(v) && !/^\.|\//.test(v)) || valued(args, "\u0000", "--parser").some((v) => v !== "espree" && !/^\.|\//.test(v)))) add({ action: "classify", reason: "eslint loads a formatter or parser package it names" });
+    if (name === "prettier" && valued(args, "\u0000", "--plugin").some((v) => !/^\.|\//.test(v))) add({ action: "classify", reason: "prettier loads a plugin package it names" });
     // (Round 98, Opus: vitest's `--environment h` is vitest-environment-h.)
     if (name === "vitest" && args.some((a, i) => /^--environment(=|$)/.test(a) && !/^(node|jsdom|happy-dom|edge-runtime)$/.test(a.includes("=") ? a.slice(a.indexOf("=") + 1) : args[i + 1] ?? ""))) add({ action: "classify", reason: "vitest loads an environment package it names by prefix" });
     if (jsRunner && args.some((a) => /^--(rootDir|root-dir|roots|root|dir)(=|$)/.test(a) || (name === "vitest" && /^-r/.test(a)))) add({ action: "classify", reason: `${name} with another root directory, where the files it names are looked up` });

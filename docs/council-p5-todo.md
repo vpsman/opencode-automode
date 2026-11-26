@@ -473,6 +473,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   ./h.js`) and a prefixed package name (`--env h` is jest-environment-h; vitest's `--environment
   h`): any value of a jest option outside the no-file list goes to the decider, but jest's own
   names (`jsdom`, `node`, ...).
+- Round 99 (Opus 10, Sol 9): eslint loads a formatter named bare from node_modules (`-f h` is
+  eslint-formatter-h), and so a bare `--parser` and prettier's bare `--plugin`: each goes to the
+  decider, but eslint's own formatters and `espree`. Opus's notes: `rsync -a src/ .` onto
+  AGENTS.md is held by the sandbox's read-only mount, not the rules.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
