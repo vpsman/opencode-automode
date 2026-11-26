@@ -294,6 +294,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 57 (Opus 8, Sol 8): the runner's first plain word could be an option's value (`uv run
   --group pytest --env-file .env yq ...`): an option word with no attached value, `--env-file`
   aside, ends the exemption.
+- Round 58: Opus 10, Sol 10. Round 59 (Neon 7): a backup renames a credential to a name the check
+  does not know (`cp -b a.txt .env` makes `.env~`; `sed -i.bak ... secrets.json`): cp/mv/ln/install
+  with `-b`, `-S`, `--backup`, `--suffix` read every operand, and `sed -i` with a suffix keeps no
+  exemption. `git bisect view -p -- '.en*'` runs git log: view/visualize with any word, and replay,
+  go to the decider. Neon's notes: the `--env-file` exemption keeps only uv, bun and deno (`node
+  --eval=... pytest`); `git reflog drop` asks.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

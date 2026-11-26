@@ -832,7 +832,9 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
   let words = args;
   if (name === "sed") {
     const r = sedReading(args);
-    if (r.inPlace && !r.debug && !r.unknownLong) {
+    // (Project review 7, round 59, Neon: a backup suffix, `-i.bak`, `-i~`, keeps a copy of the file
+    // under a name the credential check does not know: no exemption then.)
+    if (r.inPlace && !r.debug && !r.unknownLong && !r.suffixes.some((x) => x !== "")) {
       for (const f of r.scriptFiles) {
         const secret = secretIn(f, scope, false, true) ?? globSecret(f, scope);
         if (secret) return secret;
@@ -856,7 +858,10 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
     // sight every operand is read, the directory too.)
     // (Project review 7, round 56, Neon: `mv --exchange a .env` swaps the two, so the last operand
     // is read as well; and wherever the copy reading is unsure.)
-    const swap = name === "mv" && (() => { const r = copyReading("mv", args); return r.unknown || !!r.exchange; })();
+    // (Round 59, Neon: a backup, `-b`, `--backup`, a suffix, renames the destination, `.env` to
+    // `.env~`, a name the check does not know: every operand is read.)
+    const backup = args.some((a) => (/^-[a-zA-Z]*[bS]/.test(a) && !a.startsWith("--")) || (a.length >= 3 && a.startsWith("--") && ["--backup", "--suffix"].some((o) => o.startsWith(a.split("=")[0]))));
+    const swap = backup || (name === "mv" && (() => { const r = copyReading("mv", args); return r.unknown || !!r.exchange; })());
     words = target || swap ? operands(args) : operands(args).slice(0, -1);
   }
   // A compiler names the files it reads inside other words too: `-include.env`, `-imacros`,
@@ -897,7 +902,9 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
     }
     return false;
   })();
-  const envRunner = ["uv", "node", "bun", "deno", "docker", "podman", "tsx"].includes(runnerBase) && runsTests;
+  // (Round 59, Neon: node and tsx take code in an option, `--eval=... pytest`; docker and podman
+  // never run a test runner first: only uv, bun and deno keep the exemption.)
+  const envRunner = ["uv", "bun", "deno"].includes(runnerBase) && runsTests;
   const ownEnvFile = (i: number) => i === 0 || !/^-[^=]*$/.test(words[i - 1]);
   if (!shows && envRunner) words = words.filter((w, i) => !(/^--env-file=/.test(w) && dotenv(w.slice(11)) && ownEnvFile(i)) && !(w === "--env-file" && dotenv(words[i + 1]) && ownEnvFile(i)) && !(words[i - 1] === "--env-file" && dotenv(w) && ownEnvFile(i - 1)));
   // (Round 41, Mythos: a word that starts with `-` and holds a slash is a path to the programs that
@@ -4146,7 +4153,9 @@ function gitCall(args: string[], scope: Scope): Verdict {
   // (Round 38, Mythos: `git bisect view <words>` runs `git <words>`, or the program when it is tig
   // or git-something; with options only it is git log.)
   const viewAt = rest.findIndex((a) => a === "view" || a === "visualize");
-  if (sub === "bisect" && (words[0] === "run" || (["view", "visualize"].includes(words[0] ?? "") && rest[viewAt + 1] !== undefined && !rest[viewAt + 1].startsWith("-")))) return classify(`git bisect ${words[0]} runs a command`);
+  // (Project review 7, round 59, Neon: `git bisect view -p -- '.en*'` runs git log with the words:
+  // view or visualize with any word, and replay, which runs steps from a file, go to the decider.)
+  if (sub === "bisect" && (words[0] === "run" || words[0] === "replay" || (["view", "visualize"].includes(words[0] ?? "") && rest[viewAt + 1] !== undefined))) return classify(`git bisect ${words[0]} runs a command`);
   if (sub === "grep" && (opt("open-files-in-pager", "O", "eABCfm"))) return classify("git grep -O runs a pager program");
   if (sub === "reset" || sub === "clean" || sub === "restore") return ALLOW;
   // (Project review 6, round 2, Opus: `git credential fill` prints a stored password, as `gh auth
@@ -4154,7 +4163,7 @@ function gitCall(args: string[], scope: Scope): Verdict {
   if (sub === "credential" || sub?.startsWith("credential-")) return criticalAsk("git credential prints or changes stored passwords");
   if (sub === "config") return gitConfig(opts, rest, dir, scope);
   if (sub === "remote") return words.some((w) => ["add", "set-url", "remove", "rm", "rename"].includes(w)) ? ask("changes where git pushes and fetches") : ALLOW;
-  if (sub === "reflog") return words.includes("expire") || words.includes("delete") ? ask("deletes git recovery data") : ALLOW;
+  if (sub === "reflog") return words.includes("expire") || words.includes("delete") || words.includes("drop") ? ask("deletes git recovery data") : ALLOW;
   if (sub === "gc") return opt("prune") || opt("aggressive") ? ask("deletes git recovery data") : ALLOW;
   return subcommand("git", [sub, ...rest]);
 }

@@ -832,3 +832,13 @@ test("round 57 (Opus, Sol): an option word that may take the next word ends the 
   await all("ask", ["uv run --group pytest --env-file .env yq -n 'strenv(S)'", "uv run --extra jest --env-file=.env yq -n 'strenv(S)'", "uv run --python pytest --env-file .env yq -n 'strenv(S)'"]);
   await all("allow", ["uv run --env-file .env pytest", "uv run --env-file=.env pytest -k x", "uv run --group=dev --env-file .env pytest"]);
 });
+
+test("round 59 (Neon): a backup renames a credential to a name the check does not know (cp/mv/ln/install -b, sed -i.bak); git bisect view with words runs git log", async () => {
+  fs.writeFileSync(path.join(repo, ".env"), "S=1\n");
+  try {
+    await all("ask", ["cp -b a.txt .env", "cp --backup=numbered a.txt .env", "mv -b a.txt .env", "ln -bf a.txt .env", "install -b a.txt .env", "sed -i~ 's/x/x/' .env", "sed --in-place=.bak 's/x/x/' .env", "git bisect view -p -- '.en*'", "git bisect view --stat", "git bisect replay log.txt", "git reflog drop", "node --env-file=.env --eval='1' pytest"]);
+    await all("allow", ["cp a.txt b.txt", "mv a.txt b.txt", "sed -i 's/x/x/' .env", "sed -i 's/x/x/' a.txt", "git bisect view", "git reflog", "uv run --env-file .env pytest"]);
+  } finally {
+    fs.rmSync(path.join(repo, ".env"), { force: true });
+  }
+});
