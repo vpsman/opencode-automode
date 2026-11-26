@@ -4688,7 +4688,8 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
       const bad = (v: string | undefined) => v === undefined || v === "" || /^-|[=;\s$`'"\\]/.test(v);
       for (let i = 0; i < before.length; i++) {
         const a = before[i];
-        const attached = /^(--target=|-t)(.+)$/.exec(a);
+        // (Round 87, Sol: cmake splits `'--target -fx'` at its space too.)
+        const attached = /^(--target[=\s]|-t)(.+)$/s.exec(a);
         if (attached && a !== "-t" && bad(attached[2])) return `cmake --build ${a.split("=")[0]}: a target the build tool may read as an option or a variable`;
         if (a === "--target" || a === "-t") {
           if (bad(before[i + 1])) return `cmake --build ${a}: a target the build tool may read as an option or a variable`;

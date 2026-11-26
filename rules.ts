@@ -4979,6 +4979,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   }
   // (Project review 6, Neon, Opus: `meson wrap install`, `meson subprojects download` fetch a
   // dependency's sources; `meson subprojects foreach` runs a command.)
+  // (Project review 7, round 87, Opus: `meson --internal exe -- <cmd>` and `commandrunner` run any
+  // command, `meson runpython -c` any Python, `rewrite` and `env2mfile` change or write files.)
+  if (name === "meson" && (args[0] === "--internal" || ["runpython", "rewrite", "env2mfile"].includes(args[0] ?? "") || ["runpython", "rewrite", "env2mfile"].includes(operands(args)[0] ?? ""))) return worst(verdict, classify(`meson ${args[0]} runs a command or code the call names, or writes files`));
   if (name === "meson" && ["wrap", "subprojects"].includes(operands(args)[0] ?? "")) verdict = worst(verdict, classify(`meson ${operands(args)[0]} fetches or changes a dependency's sources, or runs a command in each`));
   // (Round 8, Opus: a tool run as a module, `python -m pytest`, `python3 -m ruff`, is read as
   // the tool.)

@@ -417,6 +417,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   not a plain name, every prefix, and every `*_args` option ask. Notes left: just's `dir/recipe`
   form and the build directory's own files (build.ninja, Makefile) are not read for a change
   time; meson's `--native-file`/`--cross-file` are config.
+- Round 87 (Opus 7, Sol 8): cmake splits a quoted `'--target -fx'` at its space, and meson
+  `--internal exe -- <cmd>`, `runpython -c`, `rewrite` and `env2mfile` run a command or code, or
+  write files, the call names: the space counts as `=`, and those meson calls go to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

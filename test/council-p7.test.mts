@@ -1052,3 +1052,9 @@ test("round 86 (Opus, Sol): cmake --build's targets that read as a build tool op
   await all("ask", ["cmake --build sub --target SHELL=./shell", "cmake --build sub --target=-f../outside/Makefile", "cmake --build sub -t 'a;-fx'", "meson compile -C build --ninja-a=-f,evil.ninja", "meson compile -C build --n=-f,x.ninja", "meson setup build2 -Dc_args=-fplugin=./x.so", "meson setup build2 -D c_link_args=-fuse-ld=./x.sh", "meson configure build -Dcpp_args=-B./"]);
   await all("allow", ["cmake --build sub", "cmake --build sub --target all", "cmake --build sub -t foo bar", "meson compile -C build", "meson setup build2 -Dbuildtype=release"]);
 });
+
+test("round 87 (Opus, Sol): cmake splits a quoted --target at its space; meson's --internal, runpython, rewrite and env2mfile go to the decider", async () => {
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  await all("ask", ["cmake --build sub '--target -fother.mk'", "cmake --build sub '--target all;SHELL=./shell'", "meson --internal exe -- git push --force origin main", "meson --internal commandrunner . build sub meson git push", "meson runpython -c 'exec(open(0).read())'", "meson runpython x.py", "meson rewrite target x add y.c"]);
+  await all("allow", ["cmake --build sub --target all", "meson build", "meson setup build", "meson compile -C build", "meson test -C build"]);
+});
