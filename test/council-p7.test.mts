@@ -982,3 +982,15 @@ test("round 80 (Opus, Sol): a package manager call with global options and a wor
   await all("ask", ['go -C . tool pprof -tags "$P"', 'go -C . tool pprof -tags "${P:-../cpu.prof}"', 'for p in .agents/a.go; do go -C . fmt -- "$p"; done', 'go -C . fmt -- "$1"', 'go -C . run -tags netgo main.go "./$1.go"', 'cargo -q fmt -- -v "$1"', 'cargo -q fmt -- --config-path "$1"']);
   await all("allow", ["go -C . test ./...", "cargo -q build", "pnpm --filter web test"]);
 });
+
+test("round 81 (Opus, Sol): make's, go's and cargo's -C move the tool before it reads its other paths: those are judged from there, in the rules and in the global-options re-check", async () => {
+  fs.mkdirSync(path.join(base, "out"), { recursive: true });
+  fs.writeFileSync(path.join(base, "out", "Makefile"), "all:\n");
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  try {
+    await all("ask", ["cd sub && make -C .. -f ../out/Makefile", "cd sub && make --directory=.. --file=../out/Makefile", "cd sub && make -C .. -I ../out", "cd sub && go -C .. run ../out/main.go", 'make -C "$d" all']);
+    await all("allow", ["make -C sub", "go -C sub test ./...", "cd sub && make -C ..", "make -j4"]);
+  } finally {
+    fs.rmSync(path.join(base, "out"), { recursive: true, force: true });
+  }
+});

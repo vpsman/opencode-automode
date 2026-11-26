@@ -5871,6 +5871,33 @@ const PROJECT_VALUE_OPTIONS: Record<string, string[]> = {
 };
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
   if (!scope.root) return undefined;
+  // (Project review 7, round 81, Opus, Sol: make's, go's and cargo's `-C`/`--directory` move the tool
+  // before it reads its other path words, `cd sub && make -C .. -f ../out/Makefile`: those words
+  // are read from there, the directory's own word is not read again, and a directory built at
+  // run time is the decider's.)
+  const dirWords = new Set<number>();
+  if (["make", "gmake", "go", "cargo"].includes(name) && scope.cwd !== undefined) {
+    let cwd = scope.cwd;
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (a === "--") break;
+      const sep = a === "-C" || (name.endsWith("make") && a === "--directory");
+      const eq = /^(-C=?|--directory=)(.+)$/.exec(a);
+      if (!sep && !eq) continue;
+      const value = sep ? args[k + 1] : eq![2];
+      const at = sep ? k + 1 : k;
+      if (value === undefined) break;
+      dirWords.add(at);
+      if (sep) dirWords.add(k);
+      if (/[$`]/.test(value) || dyn(at)) return classify(`${name} moves to ${value}, a directory named at run time, before it reads its other paths`);
+      // The directory itself is a path as before, read from where the call stands.
+      const own = projectToolPlaces(name, [value], { ...scope, cwd }, () => false);
+      if (own && own.action !== "allow") return own;
+      cwd = path.resolve(cwd, value);
+      if (sep) k++;
+    }
+    if (cwd !== scope.cwd) scope = { ...scope, cwd };
+  }
   // (Cross-check, Opus: prettier's `--with-node-modules` or eslint's `--no-ignore` with a
   // directory, `prettier --write --with-node-modules .`, reaches what node_modules holds, which
   // the check does not walk.)
@@ -5886,6 +5913,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   const tails = new Set<string>();
   let verdict: Verdict | undefined;
   for (let [k, a] of args.entries()) {
+    if (dirWords.has(k)) continue;
     // (A process substitution, `-c <(echo ...)`, `-c<(...)`, reads as `$()` here, in a word with no
     // expansion bash computes a name from: a file made when the command runs.)
     if (a.includes("$()") && !dyn(k)) verdict ??= classify(`${name} reads a file made when the command runs (a process substitution)`);

@@ -5589,7 +5589,21 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
         if (!rest) continue;
         const own = cmd.argv.slice(p).join(" ");
         const words = [cmd.argv[p], ...rest].map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(" ");
-        const v = at === undefined ? undefined : bashVerdict(words, scopeFor(guard, session, at, plain));
+        // (Project review 7, round 81, Sol: a global option that changes the directory, `go -C sub`,
+        // `pnpm --dir web`, `npm --prefix x`, moves where the operands are read from: judged there,
+        // and no allow where the place is built at run time.)
+        const removed = cmd.argv.slice(p + 1, cmd.argv.length - rest.length);
+        let where = at;
+        let placeUnknown = false;
+        for (let i = 0; i < removed.length; i++) {
+          const m = /^(-C|--dir|--cwd|--prefix|--directory|--project|--manifest-path)(=(.*))?$/.exec(removed[i]);
+          const attached = /^-C(.+)$/.exec(removed[i]);
+          const value = m ? (m[3] ?? removed[i + 1]) : attached?.[1];
+          if (value === undefined) continue;
+          if (/[$`]/.test(value) || where === undefined) placeUnknown = true;
+          else where = path.resolve(where, m?.[1] === "--manifest-path" ? path.dirname(value) : value);
+        }
+        const v = where === undefined || placeUnknown ? undefined : bashVerdict(words, scopeFor(guard, session, where, plain));
         // (Project review 7, round 80, Opus, Sol: the words are quoted here, so one bash builds at
         // run time reads as text, `go -C . fmt -- "$1"`, and the checks of rounds 70 to 79 never
         // see it: such a call gets no allow from this reading.)

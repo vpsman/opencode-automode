@@ -388,6 +388,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   re-check without them, which quotes every word, so a word built at run time read as text and
   rounds 70 to 79 never saw it: a call with such a word gets no allow from that re-check (an
   over-ask for `go -C . test -run "$T"`); the `go tool` check finds `tool` past go's global options.
+- Round 81 (Opus 8, Sol 8): make's, go's and cargo's `-C`/`--directory` move the tool before it reads
+  its other paths, but they were judged from where the command started (`cd sub && make -C .. -f
+  ../out/Makefile` ran an outside Makefile; `go -C sub fmt a.go` with sub/a.go a link to
+  .agents): rules.ts projectToolPlaces and decide.ts's global-options re-check judge them from the
+  `-C` directory, and one named at run time goes to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
