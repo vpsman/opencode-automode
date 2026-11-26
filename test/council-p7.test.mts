@@ -1062,6 +1062,9 @@ test("round 87 (Opus, Sol): cmake splits a quoted --target at its space; meson's
 test("round 88 (Opus, Sol): a config or plugin file nox, eslint, prettier, markdownlint or nextest imports is read for a change time; ctest --script-run and a cmake or ctest option word with a space ask", async () => {
   fs.mkdirSync(path.join(repo, "ci"), { recursive: true });
   fs.writeFileSync(path.join(repo, "ci", "old.mjs"), "x");
+  // (Well before the session's moment, so a loaded machine's clock does not make it new.)
+  const past = new Date(Date.now() - 3600_000);
+  fs.utimesSync(path.join(repo, "ci", "old.mjs"), past, past);
   const ss = new SessionState(repo);
   await new Promise((r) => setTimeout(r, 1100));
   for (const f of ["noxfile.py", "e.mjs", "p.mjs", "r.js", "n.toml"]) fs.writeFileSync(path.join(repo, "ci", f), "x");
@@ -1287,4 +1290,26 @@ test("round 104 (Opus, Sol): a project's own runner counts a write in a writable
     fs.rmSync(path.join(repo, "packages"), { recursive: true, force: true });
   }
   await all("allow", ["cargo build", "npm --workspaces test"]);
+});
+
+test("round 105 (Opus, Sol): an upward config in any case, any dotfile and any file of a config kind written above the project count for its runner; a plain write there keeps D3", async () => {
+  const wide: Guard = { ...guard, allowedPaths: [base] };
+  for (const [w, run] of [[".pytest.ini", "pytest -q"], ["pytest.toml", "pytest -q"], ["tox.toml", "tox -q"], ["JUSTFILE", "just t"], [".Justfile", "just t"], [".flake8", "flake8 ."]]) {
+    const ss = new SessionState(repo);
+    const d = await decideShell(wide, ss, repo, `printf x > ../${w}`);
+    assert.equal(d.effect, "allow", w);
+    d.commit?.();
+    fs.writeFileSync(path.join(base, w), "x");
+    try {
+      assert.notEqual((await decideShell(wide, ss, repo, run)).effect, "allow", `${w} then ${run}`);
+    } finally {
+      fs.rmSync(path.join(base, w), { force: true });
+    }
+  }
+  const ss = new SessionState(repo);
+  for (const w of ["notes.txt", "x.py", "x.mk"]) {
+    const d = await decideShell(wide, ss, repo, `printf x > ../${w}`);
+    d.commit?.();
+  }
+  for (const run of ["pytest", "make", "just t"]) assert.equal((await decideShell(wide, ss, repo, run)).effect, "allow", run);
 });

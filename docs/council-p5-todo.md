@@ -501,6 +501,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   a config a runner reads upward (go.work, conftest.py, a justfile, an eslint config, `.cargo/`,
   ...) in a writable directory above the runner's place counts; a `-w` path is walked, and a walk
   cut short goes to the decider.
+- Round 105 (Opus 8, Sol 9): the upward-config names were a list of spellings (`.pytest.ini`,
+  `pytest.toml`, `tox.toml`, `JUSTFILE`, `.flake8` missed): the names count in any case, and so
+  does every dotfile and every file of a config kind (`.toml`, `.ini`, `.cfg`, `.json`, `.yaml`,
+  `.js`, `.ts`); a plain write above the project (`../notes.txt`, `../x.py`) keeps D3. Notes left:
+  `go.mod` above a project with none; pnpm's root `.pnpmfile.cjs`; vite's upward PostCSS config.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

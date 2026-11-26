@@ -9132,11 +9132,15 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
   // writable directory above the runner's place.)
   const UPWARD = /^(go\.work(\.sum)?|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|[Jj]ustfile|\.justfile|eslint\.config\.[cm]?[jt]s|\.eslintrc.*|prettier\.config\.[cm]?[jt]s|\.prettierrc.*|babel\.config\..*|\.babelrc.*|jest\.config\..*|vitest\.config\..*|vite\.config\..*|\.mocharc.*|package\.json|\.npmrc|\.yarnrc.*|Cargo\.toml|rust-toolchain(\.toml)?|GNUmakefile|[Mm]akefile|sitecustomize\.py|usercustomize\.py)$/;
   const UPWARD_DIR = /^\.(cargo|config|yarn|pnpm)$/;
+  // (Round 105, Sol, Opus: just takes its justfile in any case, pytest `.pytest.ini` and
+  // `pytest.toml`, tox `tox.toml`, flake8 `.flake8`: the names in any case, every dotfile, and every
+  // file of a config kind count; a plain `../notes.txt`, `../x.py`, `../x.mk` keeps D3.)
+  const upward = (b: string) => UPWARD.test(b) || new RegExp(UPWARD.source, "i").test(b) || b.startsWith(".") || /\.(toml|ini|cfg|jsonc?|ya?ml|[cm]?js|[cm]?ts)$/i.test(b);
   const above = (w: string) => {
     const d = path.dirname(w);
     if (d !== "/" && dirs.some((p) => within(p, d) && (!!ctx.inProject?.(d) || (!ctx.inProject?.(p) && writableDir(d))))) return true;
-    const holder = UPWARD.test(path.basename(w)) ? d : UPWARD_DIR.test(path.basename(d)) ? path.dirname(d) : UPWARD_DIR.test(path.basename(path.dirname(d))) ? path.dirname(path.dirname(d)) : undefined;
-    return holder !== undefined && holder !== "/" && dirs.some((p) => within(p, holder) && writableDir(holder));
+    const holders = [upward(path.basename(w)) ? d : undefined, UPWARD_DIR.test(path.basename(d)) ? path.dirname(d) : undefined, UPWARD_DIR.test(path.basename(path.dirname(d))) ? path.dirname(path.dirname(d)) : undefined];
+    return holders.some((holder) => holder !== undefined && holder !== "/" && dirs.some((p) => within(p, holder) && writableDir(holder)));
   };
   const near = (w: string) => anywhere || dirs.some((p) => within(w, p)) || above(w);
   const all = [...written];
