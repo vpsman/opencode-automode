@@ -9651,6 +9651,16 @@ export function expansionProblem(command: string, cwd?: string): GuardVerdict | 
       // and managerProblem read it there: `npm audit -- "fix$u"`, `uv pip -- "install$u" x`, `go
       // tool -- "test2json$u" cmd`, `go run -- "pkg$v"`.)
       const through = name === "go" ? ["tool", "run"] : name === "uv" ? ["pip"] : NPM_FAMILY.includes(name) ? ["audit"] : [];
+      // (Project review 7, round 79, Opus: past `go tool`, the tool reads its own flags, which go's
+      // table does not describe, `go tool pprof -tags "$P"` (pprof's -tags takes no value): any
+      // word bash builds at run time there is the decider's.)
+      if (found === undefined && name === "go" && unmark(args[0] ?? "") === "tool") {
+        const built = args.slice(1).find((w) => MARKS.test(w));
+        if (built !== undefined) {
+          found = unmark(built);
+          named = true;
+        }
+      }
       if (found === undefined && handed >= 0 && args.slice(0, handed).some((w) => through.includes(unmark(w)))) {
         const behind = args.slice(handed + 1).find((w) => MARKS.test(w));
         if (behind !== undefined) {

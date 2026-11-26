@@ -5917,7 +5917,8 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // lint levels keep a value. Round 77, Neon: the same for a value attached with `=`, `bun test
       // --preload="../$x"`, `go build --overlay="../$x"`: any other option word built at run time is
       // the decider's.)
-      const values = Object.hasOwn(PROJECT_VALUE_OPTIONS, name) ? PROJECT_VALUE_OPTIONS[name] : [];
+      // (Round 79, Opus: not past `go tool`, whose tool reads its own flags.)
+      const values = Object.hasOwn(PROJECT_VALUE_OPTIONS, name) && !(name === "go" && args[0] === "tool") ? PROJECT_VALUE_OPTIONS[name] : [];
       const clippyLint = name === "cargo" && args[0] === "clippy" && /^(-[WADF]|--(warn|allow|deny|forbid))$/.test(args[k - 1] ?? "");
       const optionValue = k > 0 && ((values.includes(args[k - 1]) && !pastDashes) || clippyLint);
       // (A dev tool's option words built at run time are judged in runtimeReads, with its own

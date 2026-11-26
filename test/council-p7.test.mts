@@ -972,3 +972,8 @@ test("round 78 (Opus, Sol): go's -gcflags and -asmflags name places their compil
   await all("ask", ['d=$(cat dest); go test -gcflags="all=-cpuprofile=$d" ./...', 'go test -asmflags="-I $(cat d)" ./...', 'go build -gcflags="$GCFLAGS" ./...', 'set -- extra; go run -tags netgo main.go "./$1.go"', 'go run -p 4 main.go "x$(cat f)"']);
   await all("allow", ['go run . "arg$x"', 'go test -run "$T" ./...', 'go build -tags="$t" .', 'go build -gcflags="all=-N -l" .']);
 });
+
+test("round 79 (Opus): past go tool, the tool reads its own flags: a word built at run time there goes to the decider", async () => {
+  await all("ask", ['go tool pprof -tags "$P"', 'go tool pprof -top -tags "$P"', 'go tool pprof -tags "$(cat last-profile)"']);
+  await all("allow", ["go tool pprof -top cpu.prof", "go tool cover -html=c.out", 'go test -run "$T" ./...']);
+});
