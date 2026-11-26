@@ -3381,7 +3381,9 @@ describe("r4 20: every option of an allowed git subcommand that names a file git
     "git apply --unsafe-paths p.diff",
     "git apply --uns p.diff",
   ]);
-  expectR4("20", "allow", ["git apply p.diff", "git apply --check p.diff", "git apply --stat p.diff", "git apply --build-fake-ancestor=r4-fa.idx p.diff"]);
+  // (Project review 7, round 66: a git apply that applies goes to the decider, as patch does.)
+  expectR4("20", "allow", ["git apply --check p.diff", "git apply --stat p.diff"]);
+  expectR4("20", "classify", ["git apply p.diff", "git apply --build-fake-ancestor=r4-fa.idx p.diff"]);
 });
 
 // Second pass on finding 20 (the cross-check). git apply's options are read as git's own parser
@@ -3416,7 +3418,9 @@ describe("r4 20, second pass: git apply's options by git's own reading, and the 
     // A later absolute -C starts over: the file lands outside the project.
     `git -C r4-20b/build -C ${repo}/r4-20b/sub apply --build-fake-ancestor=${path.relative(path.join(repo, "r4-20b", "sub"), path.join(os.homedir(), "r4-fa"))} p.diff`,
   ]);
-  expectR4("20b", "allow", ["git apply -p1 p.diff", "git apply --3way p.diff", "git apply --index --whitespace=fix p.diff", "git apply -v --reject p.diff", "git apply --bu=r4-fa.idx --check p.diff", "git apply --unsafe-paths --no-unsafe-paths p.diff"]);
+  // (Project review 7, round 66: a git apply that applies, or one with an option outside the short
+  // list of checking and summing up, goes to the decider.)
+  expectR4("20b", "classify", ["git apply -p1 p.diff", "git apply --3way p.diff", "git apply --index --whitespace=fix p.diff", "git apply -v --reject p.diff", "git apply --bu=r4-fa.idx --check p.diff", "git apply --unsafe-paths --no-unsafe-paths p.diff"]);
 });
 
 describe("r4 7: git config is read or written by the positions of its words", () => {
@@ -3826,13 +3830,13 @@ describe("r4 4: code the session wrote, however it wrote it, goes to the model",
   scenario(["tar -xf a.tar", "./scripts/build.sh"], ["allow", "classify"]);
   scenario(["tar -xf a.tar", "bash scripts/build.sh"], ["allow", "classify"]);
   scenario(["patch -p1 < x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; this harness approves nothing, and an approved or model-allowed patch marks the project, decide.ts unread)
-  scenario(["git apply x.diff", "./scripts/build.sh"], ["allow", "classify"]);
+  scenario(["git apply x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 66: git apply goes to the decider; this harness approves nothing, and an approved or model-allowed call marks the project, decide.ts unread)
   scenario(["tar -xf a.tar", "ls", "./scripts/test.sh"], ["allow", "allow", "classify"]);
   scenario(["tar -xf a.tar -C sub", "./sub/scripts/build.sh"], ["allow", "classify"]);
   scenario(["tar -xf a.tar --directory=sub", "./sub/scripts/build.sh"], ["allow", "classify"]);
   scenario(["cd sub && tar -xf ../a.tar", "./sub/scripts/build.sh"], ["allow", "classify"]);
   scenario(["patch -d sub -p1 < x.diff", "./sub/scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; this harness approves nothing, and an approved or model-allowed patch marks the project, decide.ts unread)
-  scenario(["git -C sub apply ../x.diff", "./sub/scripts/build.sh"], ["allow", "classify"]);
+  scenario(["git -C sub apply ../x.diff", "./sub/scripts/build.sh"], ["classify", "allow"]); // (round 66: git apply goes to the decider; this harness approves nothing, and an approved or model-allowed call marks the project, decide.ts unread)
   // A writer whose directory cannot be placed marks the whole project. (One that takes its
   // directory from a variable goes to the model on its own: `tar -xf a.tar -C "$d"`.)
   // (B3c: after `true || cd sub` the shell is in one of two places.)
@@ -3932,9 +3936,9 @@ describe("r4 4: code the session wrote, however it wrote it, goes to the model",
   // A run word the guard cannot place while a mark exists.
   scenario(["tar -xf a.tar", "x=scripts; ./$x/build.sh"], ["allow", "classify"]);
   // git apply applies the patch with `--apply` after `--stat`, and with `--check` undone.
-  scenario(["git apply --stat --apply x.diff", "./scripts/build.sh"], ["allow", "classify"]);
-  scenario(["git apply --stat --app x.diff", "./scripts/build.sh"], ["allow", "classify"]);
-  scenario(["git apply --check --no-check x.diff", "./scripts/build.sh"], ["allow", "classify"]);
+  scenario(["git apply --stat --apply x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 66: git apply goes to the decider; this harness approves nothing, and an approved or model-allowed call marks the project, decide.ts unread)
+  scenario(["git apply --stat --app x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 66: git apply goes to the decider; this harness approves nothing, and an approved or model-allowed call marks the project, decide.ts unread)
+  scenario(["git apply --check --no-check x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 66: git apply goes to the decider; this harness approves nothing, and an approved or model-allowed call marks the project, decide.ts unread)
   scenario(["git apply --stat x.diff", "./scripts/build.sh"], ["allow", "allow"]);
   // make reads `-f` where its `-C` options lead.
   scenario(["printf 'all:\\n\\tid\\n' > sub/m.mk && make -C sub -f m.mk"], ["classify"]);

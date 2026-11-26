@@ -909,3 +909,16 @@ test("round 64 (the user's choice after rounds 60 to 64): every patch goes to th
     fs.rmSync(path.join(repo, "s.diff"), { force: true });
   }
 });
+
+test("round 66 (Neon): a PEM backup is judged by its name, never by the original's text; chained backups are hidden; git apply and am that apply go to the decider", async () => {
+  const cert = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+  const key = "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n";
+  const files: Record<string, string> = { "ca.pem": cert, "ca.pem.bak": key, "ca.pem~": key, "server.pem.bak~": key };
+  try {
+    for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(repo, f), t);
+    await all("ask", ["cat ca.pem.bak", "cat ca.pem~", "cat server.pem.bak~", "git apply copy.diff", "git apply --cached copy.diff", "git apply --stat --apply copy.diff", "git am mbox.patch", "git am --continue"]);
+    await all("allow", ["cat ca.pem", "git apply --check copy.diff", "git apply --stat copy.diff", "git am --abort"]);
+  } finally {
+    for (const f of Object.keys(files)) fs.rmSync(path.join(repo, f), { force: true });
+  }
+});

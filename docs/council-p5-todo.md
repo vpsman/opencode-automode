@@ -327,6 +327,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   and a here-document or `-i -` read as no diff. After five rounds in the patch reading, the user
   chose: every patch goes to the decider; a readable diff naming a credential or a git directory
   asks outright, and the `-d` protected-place checks stay.
+- Round 65: Opus 10, Sol 10. Round 66 (Neon 7): a PEM backup inherited the original file's
+  certificate proof (`ca.pem.bak` holding a key beside a certificate-only `ca.pem`): a backup is
+  judged by its name only; the sandbox's `maybeSecret` strips chained backup suffixes
+  (`server.pem.bak~`); `git apply` and `git am` that apply go to the decider, as patch does (a
+  `copy from .env` diff, the index too with `--cached`); apply's checking and summing up, and
+  am's abort, quit and showing, pass. The dev-tool glob walk holds no PEM proof.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

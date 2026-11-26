@@ -534,7 +534,15 @@ function isSecretPath(p: string): boolean {
   const name = path.basename(p);
   if (BACKUP_SUFFIX.test(name)) {
     const original = name.replace(BACKUP_SUFFIX, "");
-    if (original && original !== name && isSecretPath(path.join(path.dirname(p), original))) return true;
+    // (Round 66, Neon: the backup is judged by its name, never by the original file's text: no PEM
+    // proof for it, `ca.pem.bak` holding a key beside a certificate-only `ca.pem`.)
+    const before = pemProofOff;
+    pemProofOff = true;
+    try {
+      if (original && original !== name && isSecretPath(path.join(path.dirname(p), original))) return true;
+    } finally {
+      pemProofOff = before;
+    }
   }
   const at = path.resolve(p);
   // By prefix, on the resolved text: the sandbox's walk asks this of every dotfile it meets, and
@@ -4170,6 +4178,17 @@ function gitCall(args: string[], scope: Scope): Verdict {
   if (sub === "credential" || sub?.startsWith("credential-")) return criticalAsk("git credential prints or changes stored passwords");
   if (sub === "config") return gitConfig(opts, rest, dir, scope);
   if (sub === "remote") return words.some((w) => ["add", "set-url", "remove", "rm", "rename"].includes(w)) ? ask("changes where git pushes and fetches") : ALLOW;
+  // (Project review 7, round 66, Neon: as patch, `git apply` and `git am` write, copy and rename the
+  // files a diff names, `copy from .env` / `copy to leak.txt`, the index too with `--cached`: what
+  // applies goes to the decider; apply only checking or summing up, and am's abort, quit and
+  // showing, pass.)
+  if (sub === "apply") {
+    const own = firstEnd < 0 ? rest : rest.slice(0, firstEnd);
+    const flags = own.filter((a) => a.startsWith("-"));
+    const summary = flags.some((a) => /^--(check|stat|numstat|summary)$/.test(a));
+    if (!summary || !flags.every((a) => /^--(check|stat|numstat|summary|verbose|quiet)$|^-[vq]$|^-p\d+$/.test(a))) return classify("git apply writes, copies and renames the files its diff names");
+  }
+  if (sub === "am" && !(rest.some((w) => /^--(abort|quit|show-current-patch(=\S+)?)$/.test(w)) && rest.every((w) => /^--(abort|quit|show-current-patch(=\S+)?|quiet)$|^-q$/.test(w)))) return classify("git am applies a mailbox of diffs, which write, copy and rename the files they name");
   if (sub === "reflog") return words.includes("expire") || words.includes("delete") || words.includes("drop") ? ask("deletes git recovery data") : ALLOW;
   if (sub === "gc") return opt("prune") || opt("aggressive") ? ask("deletes git recovery data") : ALLOW;
   return subcommand("git", [sub, ...rest]);
@@ -5708,7 +5727,8 @@ function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, 
     // `hooks-link -> .husky`; one that leads out of the project goes to the decider.)
     // (Round 26, Opus: and a credential file, which the tool may print, `prettier "**/*.json"`
     // beside a nested credentials.json; the credential check reads `**` as bash's `*`.)
-    const protectedAt = (p: string) => protectedPlace(p, scope) || p.split("/").some((n) => PROTECTED_BASENAMES.includes(n)) || isSecretPath(p);
+    // (Round 66, Neon: a dev tool is no program that reads a proved PEM as it stands.)
+    const protectedAt = (p: string) => protectedPlace(p, scope) || p.split("/").some((n) => PROTECTED_BASENAMES.includes(n)) || (() => { const was = pemProofOff; pemProofOff = true; try { return isSecretPath(p); } finally { pemProofOff = was; } })();
     const hit = found.find((p) => protectedAt(p) || protectedAt(realish(p)));
     if (hit) return hit;
     if (found.some((p) => !isLocal(realish(p), scope))) return null;
