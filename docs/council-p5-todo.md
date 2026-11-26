@@ -487,6 +487,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   jest-environment-<name> up from its rootDir before its own (`--env node`): every `--parser` goes
   to the decider, and the formatter and environment packages are read here and above through the
   write record and their change time. Note left: a scoped name read as a relative path.
+- Round 102 (Opus 8, Sol 10): npm's scripts run with every node_modules/.bin from the project up
+  to / in front of the PATH (as npx's, which npmShadow read): a `sh` or `node` there, or a write
+  under a node_modules/.bin, sends an npm, pnpm or yarn call to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

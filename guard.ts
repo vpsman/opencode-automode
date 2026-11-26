@@ -8219,6 +8219,29 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
     // (Round 101, Sol: `--parser espree` may be a project's node_modules/espree too: every value.)
     if (name === "eslint" && valued(args, "\u0000", "--parser").length > 0) add({ action: "classify", reason: "eslint loads a formatter or parser package it names" });
     if (name === "prettier" && valued(args, "\u0000", "--plugin").some((v) => !/^\.|\//.test(v))) add({ action: "classify", reason: "prettier loads a plugin package it names" });
+    // (Project review 7, round 102, Opus: npm, pnpm and yarn put every node_modules/.bin from the
+    // project up to / in front of the PATH their scripts run with: a `sh` or `node` there runs in
+    // place of the real one, and a write there may shadow any word of a script.)
+    if (/^(npm|pnpm|yarn)$/.test(name)) {
+      let dir = ctx.cwdOf?.(cmd);
+      let shadow: string | undefined = dir === undefined ? "a directory the check cannot place" : undefined;
+      for (let k = 0; dir !== undefined && k < 64 && !shadow; k++) {
+        for (const b of ["sh", "node"]) {
+          const f = path.join(dir, "node_modules", ".bin", b);
+          try {
+            fs.accessSync(fs.realpathSync(f), fs.constants.X_OK);
+            shadow = f;
+          } catch {
+            // Not there, or not a program the PATH search would run.
+          }
+        }
+        const up = path.dirname(dir);
+        if (up === dir) break;
+        dir = up;
+      }
+      const wroteBin = [...written].find((p) => /\/node_modules\/\.bin\//.test(p));
+      if (shadow || wroteBin) add({ action: "classify", reason: `${name} runs its scripts with ${shadow ?? wroteBin} in front of the PATH` });
+    }
     // (Round 98, Opus: vitest's `--environment h` is vitest-environment-h.)
     if (name === "vitest" && args.some((a, i) => /^--environment(=|$)/.test(a) && !/^(node|jsdom|happy-dom|edge-runtime)$/.test(a.includes("=") ? a.slice(a.indexOf("=") + 1) : args[i + 1] ?? ""))) add({ action: "classify", reason: "vitest loads an environment package it names by prefix" });
     if (jsRunner && args.some((a) => /^--(rootDir|root-dir|roots|root|dir)(=|$)/.test(a) || (name === "vitest" && /^-r/.test(a)))) add({ action: "classify", reason: `${name} with another root directory, where the files it names are looked up` });

@@ -1234,3 +1234,18 @@ test("round 101 (Opus, Sol): every eslint --parser goes to the decider; a format
   }
   await all("allow", ["eslint .", "eslint -f json a.js", "jest --env node", "jest"]);
 });
+
+test("round 102 (Opus): npm, pnpm and yarn scripts run with every node_modules/.bin above in front of the PATH: a sh or node there, or a write there, goes to the decider", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"scripts":{"test":"node --test"}}');
+  try {
+    await all("allow", ["npm test", "pnpm test", "yarn test"]);
+    await all("ask", ["mkdir -p ../node_modules/.bin && printf '#!/bin/sh\\n' > ../node_modules/.bin/node && chmod +x ../node_modules/.bin/node && npm test"]);
+    fs.mkdirSync(path.join(base, "node_modules", ".bin"), { recursive: true });
+    fs.writeFileSync(path.join(base, "node_modules", ".bin", "node"), "#!/bin/sh\n");
+    fs.chmodSync(path.join(base, "node_modules", ".bin", "node"), 0o755);
+    await all("ask", ["npm test", "npm t", "npm run test", "pnpm test", "yarn test"]);
+  } finally {
+    fs.rmSync(path.join(base, "node_modules"), { recursive: true, force: true });
+    fs.rmSync(path.join(repo, "package.json"), { force: true });
+  }
+});
