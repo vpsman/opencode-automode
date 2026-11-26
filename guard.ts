@@ -8129,7 +8129,12 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
     if (FILE_RUNNERS.has(name) || (name === "bun" && args[0] === "test")) {
       for (const a of dashes < 0 ? args : args.slice(0, dashes)) {
         const m = /^--?[\w-]+=(.+)$/s.exec(a);
-        if (m) for (const v of m[1].split(",")) if (v) runs(v, "file");
+        if (m) {
+          for (const v of m[1].split(",")) if (v) runs(v, "file");
+        }
+        // (Round 92, Sol, Opus: a short option's file attached with no `=`, `mocha -r./h.js`,
+        // `vitest run -cv.ts`, `jest -ch.js`.)
+        else if (/^-[A-Za-z]./s.test(a)) runs(a.slice(2).replace(/^=/, ""), "file");
       }
     }
     if (INTERPRETERS.has(name) || /^python3?(\.\d+)?$/.test(name)) {

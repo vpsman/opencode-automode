@@ -1117,3 +1117,16 @@ test("round 91 (Opus, Sol): nox's interpreters in every spelling and value, tox'
   }
   await all("allow", ["nox -P 3.12 -s t", "nox -s tests", "tox -e py", "tox --discover /usr/bin/python3 -e x", "vitest --reporter=verbose", "jest --coverage=false"]);
 });
+
+test("round 92 (Opus, Sol): a test runner's short option file attached with no = is read for a change time; a nox interpreter that is no version goes to the decider", async () => {
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 1100));
+  for (const f of ["h.js", "v.ts"]) fs.writeFileSync(path.join(repo, f), "x");
+  try {
+    for (const c of ["mocha -r./h.js", "vitest run -cv.ts", "jest -ch.js --runInBand", "bun test -r./h.js", "mocha -R./h.js"]) assert.notEqual((await decideShell(guard, ss, repo, c)).effect, "allow", c);
+  } finally {
+    for (const f of ["h.js", "v.ts"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+  await all("ask", ["nox -f sub/noxfile.py -P py -s t", "nox --noxfile=sub/noxfile.py --force-python py -s t"]);
+  await all("allow", ["nox -P 3.12 -s t", "nox -P python3.11", "nox -P pypy3.10", "jest -i", "vitest run -t foo", "jest -w4"]);
+});

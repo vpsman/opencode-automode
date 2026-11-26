@@ -5834,7 +5834,9 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   for (const v of named) {
     const p = resolveWord(v, scope);
     if (name === "tox" && !(v.startsWith("/") && p && systemPlace(p))) return classify(`tox runs the interpreter or builds the package at ${v || "a value it reads"}`);
-    if (name === "nox" && (v === "" || v.includes("/") || (p !== undefined && fs.existsSync(p)))) return classify(`nox runs the interpreter at ${v || "a value it reads"}`);
+    // (Round 92, Opus: nox moves to its noxfile's directory before it looks a name up: any value
+    // but a version, `3.12`, `python3.12`, `pypy3.10`, is the decider's.)
+    if (name === "nox" && !/^((python|pypy)?\d+(\.\d+)*t?|python3?|pypy3?)$/.test(v)) return classify(`nox runs the interpreter at ${v || "a value it reads"}`);
   }
   return undefined;
 }

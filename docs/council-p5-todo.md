@@ -441,6 +441,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   and `--installpkg`; and a test runner's option file attached with `=` (`vitest --config=v.ts`,
   `jest --setupFiles=./h.js`): tempPython reads every nox and tox value (a `/`, or a file here,
   for nox; anything but a system path for tox) and the attached files are read for a change time.
+- Round 92 (Opus 8, Sol 9): a short option's file attached with no `=` (`mocha -r./h.js`, `vitest
+  run -cv.ts`, `jest -ch.js`) was not read, and nox looks an interpreter name up from its
+  noxfile's directory (`nox -f sub/noxfile.py -P py`): the attached value is read for a change
+  time, and a nox interpreter that is no version (`3.12`, `python3.11`) goes to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
