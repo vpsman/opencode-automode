@@ -1074,3 +1074,17 @@ test("round 88 (Opus, Sol): a config or plugin file nox, eslint, prettier, markd
   await all("ask", ["ctest --script-run x.cmake", "ctest --script-run=x.cmake", "ctest '--script x.cmake'", "ctest '--script-new-process x.cmake'", "cmake --build sub '--install x'"]);
   await all("allow", ["ctest --test-dir build", "cmake -B b '-DCMAKE_BUILD_TYPE=Rel With'", "cmake -B b '-GUnix Makefiles'"]);
 });
+
+test("round 89 (Opus, Sol): nextest's config past cargo's global options, eslint's formatter path and a shortened --noxfile are read; eslint --init, vitest init, golangci-lint custom, pyright --pythonpath and a spaced cmake -D ask", async () => {
+  fs.mkdirSync(path.join(repo, "ci"), { recursive: true });
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 1100));
+  for (const f of ["c.toml", "f.js"]) fs.writeFileSync(path.join(repo, "ci", f), "x");
+  try {
+    for (const c of ["cargo +nightly nextest run --config-file ci/c.toml", "cargo -q nextest run --config-file=ci/c.toml", "eslint -f ci/f.js .", "eslint --format=./ci/f.js src"]) assert.notEqual((await decideShell(guard, ss, repo, c)).effect, "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "ci"), { recursive: true, force: true });
+  }
+  await all("ask", ["cmake -B b '-D CMAKE_TOOLCHAIN_FILE=ci/x.cmake'", "eslint --init", "eslint --inspect-config", "vitest init browser", "golangci-lint custom", "nox --noxf ci/n.py", "nox --noxfi=ci/n.py", "pyright --pythonpath ci/p a.py"]);
+  await all("allow", ["cmake -B b '-DCMAKE_BUILD_TYPE=Rel With'", "eslint -f json .", "eslint --format stylish src", "nox -s tests", "vitest run", "pyright a.py", "cargo -q nextest run", "golangci-lint run"]);
+});

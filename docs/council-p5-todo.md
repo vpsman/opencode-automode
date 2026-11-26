@@ -425,6 +425,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   with no change-time read; ctest's `--script-run` runs a script; CMake's parser splits an option
   word at a space (`'--script x.cmake'`): codeFiles reads those files, `--script-run` asks, and a
   cmake or ctest option word with a space asks (a `-D` value or a `-G` name aside).
+- Round 89 (Opus 7, Sol 9): nextest's config was read only with `nextest` first (`cargo -q
+  nextest`), a `'-D CMAKE_TOOLCHAIN_FILE=x'` with a space after the D passed the -D exemption,
+  `eslint --init`/`--inspect-config`, `vitest init`, `golangci-lint custom` download and run
+  packages, nox takes a prefix of `--noxfile`, eslint's `-f ./x.js` loads a formatter and
+  pyright's `--pythonpath` runs an interpreter: each is read or asks. Notes left: mypy's and
+  flake8's config can name plugins (config, by design); eslintrc-mode options (ESLint 8).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

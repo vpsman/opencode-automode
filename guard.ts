@@ -4280,7 +4280,7 @@ export interface CodeFile {
 const expands = (w: string) => /[$`*?[\]]/.test(w) || /^~[^/]/.test(w);
 const CODE_FILE_OPTIONS: Record<string, [string, string][]> = {
   nox: [["f", "--noxfile"]],
-  eslint: [["c", "--config"]],
+  eslint: [["c", "--config"], ["f", "--format"]],
   prettier: [["", "--config"], ["", "--plugin"]],
   markdownlint: [["c", "--config"], ["r", "--rules"]],
   "markdownlint-cli2": [["", "--config"]],
@@ -4340,8 +4340,10 @@ export function codeFiles(name: string, args: string[], cwd: string | undefined)
   // (Project review 7, round 88, Opus: a config or plugin file these tools import or run, `nox -f`,
   // `eslint -c e.mjs`, `prettier --plugin=p.mjs`, `markdownlint -r r.js`, nextest's config, is read
   // for a change time as make's `-f` is.)
-  const options = name === "cargo" && args[0] === "nextest" ? CODE_FILE_OPTIONS["cargo-nextest"] : CODE_FILE_OPTIONS[name];
-  if (options) return options.flatMap(([short, long]) => (short ? valued(args, short, long) : valued(args, "\u0000", long))).map((word) => ({ word, dir: cwd }));
+  // (Round 89, Sol, Opus: past cargo's global options or a `+toolchain` too.)
+  const options = name === "cargo" && args.includes("nextest") ? CODE_FILE_OPTIONS["cargo-nextest"] : CODE_FILE_OPTIONS[name];
+  // (eslint's `-f json` is a formatter by name; a path, with a `/` or a leading `.`, is a file.)
+  if (options) return options.flatMap(([short, long]) => (short ? valued(args, short, long) : valued(args, "\u0000", long)).filter((w) => !(name === "eslint" && long === "--format" && !/^\.|\//.test(w)))).map((word) => ({ word, dir: cwd }));
   if (SHELLS.has(name)) {
     const script = shellScript(name, args);
     return script === undefined ? [] : [{ word: script, dir: cwd }];
@@ -4673,7 +4675,8 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     const own = args[0] === "--build" ? ownWords : args;
     // (Round 88, Sol: CMake's parser splits an option word at a space, `'--target -fx'`,
     // `'--install x'`: one with a space asks, but a -D value or a -G generator name.)
-    const spaced = own.find((a) => /^-.*\s/s.test(a) && !/^-[DG]/.test(a));
+    // (Round 89, Opus: `'-D CMAKE_TOOLCHAIN_FILE=x'`, a space right after the D, is no -D the reader reads.)
+    const spaced = own.find((a) => /^-.*\s/s.test(a) && !/^-D\S/.test(a) && !/^-G/.test(a));
     if (spaced) return `cmake ${spaced.split(/\s/)[0]}: an option word with a space, which cmake reads as the option and its value`;
     const word = own.find((a) => /^-[EPC]/.test(a) || /^--toolchain(=|$)/.test(a));
     if (word) return `cmake ${word.slice(0, 2)} runs a command or a script the call names`;
@@ -4753,6 +4756,22 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     if (passed) return `meson ${passed.split("=")[0]} hands its build tool arguments the rules do not read`;
     const flags = own.find((a, i) => /^[\w.:-]*_args(=|$)/.test(a === "-D" ? (own[i + 1] ?? "") : a.startsWith("-D") ? a.slice(2) : a.startsWith("--") ? a.slice(2) : ""));
     if (flags) return `meson ${flags.split("=")[0]} hands the compiler or linker options the call names`;
+  }
+  // (Project review 7, round 89, Opus: `eslint --init`, `--inspect-config`, `vitest init` and
+  // `golangci-lint custom` download and run packages; pyright's `--pythonpath` runs the interpreter
+  // it names, as mypy's `--python-executable`; nox takes a prefix of `--noxfile`.)
+  if (name === "eslint") {
+    const word = own.find((a) => /^--(init|inspect-config)(=|$)/.test(a));
+    if (word) return `eslint ${word} installs or downloads packages and runs them`;
+  }
+  if ((name === "vitest" && operands[0] === "init") || (name === "golangci-lint" && operands[0] === "custom")) return `${name} ${operands[0]} installs or builds packages it downloads`;
+  if (name === "pyright") {
+    const word = own.find((a) => /^--pythonpath(=|$)/.test(a));
+    if (word) return "pyright --pythonpath runs the interpreter the call names";
+  }
+  if (name === "nox") {
+    const word = own.find((a) => abbreviates(a, ["--noxfile"]) && a.split("=")[0] !== "--noxfile");
+    if (word) return `nox ${word.split("=")[0]} is a shortened --noxfile, a file nox runs`;
   }
   if (name === "mypy") {
     const word = own.find((a) => abbreviates(a, ["--python-executable", "--install-types"]));
