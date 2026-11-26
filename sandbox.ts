@@ -26,13 +26,10 @@ const HOME = os.homedir();
 // other projects), Maven and Gradle jars, Go's build cache, wheels. `sandboxWritable` opts in.
 export const DEFAULT_CACHE_DIRS: string[] = [];
 
-// (Project review 7, round 68, Neon: a relative value is ignored, as the XDG spec says and rules.ts
-// does.)
-const xdgDir = (value: string | undefined, fallback: string) => (value && path.isAbsolute(value) ? value : fallback);
-const XDG_CONFIG = xdgDir(process.env.XDG_CONFIG_HOME, path.join(HOME, ".config"));
-const XDG_DATA = xdgDir(process.env.XDG_DATA_HOME, path.join(HOME, ".local", "share"));
-const XDG_STATE = xdgDir(process.env.XDG_STATE_HOME, path.join(HOME, ".local", "state"));
-const XDG_CACHE = xdgDir(process.env.XDG_CACHE_HOME, path.join(HOME, ".cache"));
+const XDG_CONFIG = process.env.XDG_CONFIG_HOME || path.join(HOME, ".config");
+const XDG_DATA = process.env.XDG_DATA_HOME || path.join(HOME, ".local", "share");
+const XDG_STATE = process.env.XDG_STATE_HOME || path.join(HOME, ".local", "state");
+const XDG_CACHE = process.env.XDG_CACHE_HOME || path.join(HOME, ".cache");
 
 // Credentials hidden from sandboxed commands: the rules' list (rules.ts SECRET_PATHS), which the
 // rules also ask about for every read, the Read tool's included (project review 6).
