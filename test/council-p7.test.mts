@@ -1313,3 +1313,30 @@ test("round 105 (Opus, Sol): an upward config in any case, any dotfile and any f
   }
   for (const run of ["pytest", "make", "just t"]) assert.equal((await decideShell(wide, ss, repo, run)).effect, "allow", run);
 });
+
+test("round 106 (Opus): a written ../__init__.py, any ../x.py above a package root, a ../Pipfile and a ../go.mod count for their runners; a plain ../x.py above a non-package root keeps D3", async () => {
+  const wide: Guard = { ...guard, allowedPaths: [base] };
+  const check = async (w: string, run: string, expected: "allow" | "not") => {
+    const ss = new SessionState(repo);
+    const d = await decideShell(wide, ss, repo, `printf x > ../${w}`);
+    d.commit?.();
+    fs.writeFileSync(path.join(base, w), "x");
+    try {
+      const got = (await decideShell(wide, ss, repo, run)).effect;
+      if (expected === "allow") assert.equal(got, "allow", `${w} then ${run}`);
+      else assert.notEqual(got, "allow", `${w} then ${run}`);
+    } finally {
+      fs.rmSync(path.join(base, w), { force: true });
+    }
+  };
+  await check("__init__.py", "pytest -q", "not");
+  await check("Pipfile", "pipenv run test", "not");
+  await check("go.mod", "go test ./...", "not");
+  await check("x.py", "pytest -q", "allow");
+  fs.writeFileSync(path.join(repo, "__init__.py"), "");
+  try {
+    await check("requests.py", "pytest -q", "not");
+  } finally {
+    fs.rmSync(path.join(repo, "__init__.py"), { force: true });
+  }
+});

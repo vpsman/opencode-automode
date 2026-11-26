@@ -506,6 +506,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   does every dotfile and every file of a config kind (`.toml`, `.ini`, `.cfg`, `.json`, `.yaml`,
   `.js`, `.ts`); a plain write above the project (`../notes.txt`, `../x.py`) keeps D3. Notes left:
   `go.mod` above a project with none; pnpm's root `.pnpmfile.cjs`; vite's upward PostCSS config.
+- Round 106 (Opus 8, Sol 10): pytest imports a package root's modules from the first directory
+  above with no `__init__.py` (a written `../__init__.py` runs; any `../x.py` may shadow an import),
+  and pipenv reads a `../Pipfile` upward: for Python runners a written `__init__.py` above counts,
+  and so does any `.py` where the runner's place is a package; Pipfile and go.mod count too.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -9135,7 +9135,12 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
   // (Round 105, Sol, Opus: just takes its justfile in any case, pytest `.pytest.ini` and
   // `pytest.toml`, tox `tox.toml`, flake8 `.flake8`: the names in any case, every dotfile, and every
   // file of a config kind count; a plain `../notes.txt`, `../x.py`, `../x.mk` keeps D3.)
-  const upward = (b: string) => UPWARD.test(b) || new RegExp(UPWARD.source, "i").test(b) || b.startsWith(".") || /\.(toml|ini|cfg|jsonc?|ya?ml|[cm]?js|[cm]?ts)$/i.test(b);
+  // (Round 106, Opus: pipenv reads a Pipfile upward, go a go.mod; pytest imports a package's
+  // modules by their dotted name from the first directory above with no __init__.py, so a written
+  // `../__init__.py` runs, and in a package root any `../x.py` may shadow an import.)
+  const pyRunner = /^(pytest|py\.test|python\d*(\.\d+)?|tox|nox|uv|poetry|pdm|hatch|pipenv)$/.test(name);
+  const packageRoot = pyRunner && dirs.some((p) => fs.existsSync(path.join(p, "__init__.py")));
+  const upward = (b: string) => UPWARD.test(b) || new RegExp(UPWARD.source, "i").test(b) || /^(pipfile(\.lock)?|go\.(mod|sum))$/i.test(b) || b.startsWith(".") || /\.(toml|ini|cfg|jsonc?|ya?ml|[cm]?js|[cm]?ts)$/i.test(b) || (pyRunner && (b === "__init__.py" || (packageRoot && b.endsWith(".py"))));
   const above = (w: string) => {
     const d = path.dirname(w);
     if (d !== "/" && dirs.some((p) => within(p, d) && (!!ctx.inProject?.(d) || (!ctx.inProject?.(p) && writableDir(d))))) return true;
