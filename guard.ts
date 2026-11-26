@@ -8142,6 +8142,9 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
             runs(`${stem}/__init__.py`, "file");
           }
         }
+        // (Round 95, Sol: a bare package path, `mocha -r h/index.js`, is found in node_modules,
+        // here or in a directory above.)
+        if (jsRunner && !/^[./]/.test(v) && !v.startsWith("node_modules/")) for (let up = 0; up < 6; up++) moduleRuns(`${"../".repeat(up)}node_modules/${v}`);
         // (Round 94, Opus: a bare name too, `mocha -r h`, which mocha loads as ./h.js where it is.)
         if (jsRunner && !/\.([cm]?[jt]sx?|json)$/.test(v)) for (const ext of [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".json", "/index.js", "/index.mjs", "/index.cjs", "/index.ts"]) runs(v + ext, "file");
       }
@@ -8152,6 +8155,16 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         if (FILE_RUNNERS.has(name) || pyTest || jsRunner) moduleRuns(word);
         else runs(word, f.includes("::") ? "file" : false);
       }
+    }
+    // (Project review 7, round 95, Opus, Sol: where the runner looks a name up moves, its files are
+    // not where the check reads them: jest's `--rootDir`/`--roots`, vitest's `--root`/`-r`/`--dir`,
+    // and pytest's module names (`-p NAME`, `--pyargs`) under a PYTHONPATH or `-o pythonpath`, and
+    // every `--pyargs` name: the decider's.)
+    if (jsRunner && args.some((a) => /^--(rootDir|roots|root|dir)(=|$)/.test(a) || (name === "vitest" && /^-r/.test(a)))) add({ action: "classify", reason: `${name} with another root directory, where the files it names are looked up` });
+    if (pyTest || isPytestCall(name, args)) {
+      const moved = ctx.allAssigned?.has("PYTHONPATH") || cmd.argv.some((w) => /^PYTHONPATH=/.test(w)) || process.env.PYTHONPATH !== undefined || args.some((a, i) => /pythonpath/i.test(a) && (/^(-o|--override-ini)/.test(a) || ["-o", "--override-ini"].includes(args[i - 1] ?? "")));
+      const named = args.some((a, i) => (a === "-p" && !/^no:/.test(args[i + 1] ?? "")) || (/^-p[^-]/.test(a) && !/^-p=?no:/.test(a)));
+      if (args.includes("--pyargs") || (moved && named)) add({ action: "classify", reason: `${name} imports a module by name from a search path the check does not read` });
     }
     // (Project review 7, round 91, Opus: an option's file attached with `=`, `vitest --config=v.ts`,
     // `jest --setupFiles=./h.js`, `mocha --require=./h.js`, `bun test --preload=./h.js`, is read for

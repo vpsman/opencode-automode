@@ -1158,3 +1158,17 @@ test("round 94 (Opus, Sol): a Python module name and a JS runner's bare module n
   }
   await all("allow", ["python -m unittest", "python -m pytest -q", "uv venv -qp 3.12 v", "jest -i"]);
 });
+
+test("round 95 (Opus, Sol): a runner's other root, a package in node_modules, and pytest's module names under a moved search path", async () => {
+  for (const d of ["sub", "node_modules/h", "src/pkg"]) fs.mkdirSync(path.join(repo, d), { recursive: true });
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 1100));
+  for (const f of ["node_modules/h/index.js", "src/h.py"]) fs.writeFileSync(path.join(repo, f), "x");
+  try {
+    for (const c of ["mocha --require h/index.js", "mocha -r h/index", "mocha -r h"]) assert.notEqual((await decideShell(guard, ss, repo, c)).effect, "allow", c);
+  } finally {
+    for (const f of ["sub", "node_modules", "src"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+  await all("ask", ["jest --rootDir sub --setupFiles ./h.js", "jest --rootDir=sub --setupFiles=./h.js", "vitest --root sub run ./t.test.js", "PYTHONPATH=src pytest --pyargs pkg.test_h", "PYTHONPATH=src python -m pytest -p h", "export PYTHONPATH=src; pytest -p h a", "env PYTHONPATH=src pytest -p h", "pytest -o pythonpath=src -p h", "pytest --pyargs pkg.test_h"]);
+  await all("allow", ["pytest -p no:cacheprovider", "jest", "vitest run", "mocha -r ts-node/register"]);
+});
