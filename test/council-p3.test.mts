@@ -84,9 +84,6 @@ test("round 2: the plain forms of the same writers stay allowed", async () => {
     "cp -b f g",
     "cp -b -S t f sub",
     "cp --backup=numbered -S .bak f g",
-    "patch -b f a.diff",
-    "patch -p1 < a.diff",
-    "patch -b -p1 -i a.diff",
     "gunzip x.txt.gz",
     "gunzip sub/a*.gz",
     "gzip f",
@@ -178,7 +175,7 @@ test("round 3 (Mythos, on the fixes): in a project under a directory of a protec
   // (Project review 7, round 63: a glob before patch's patchfile may stand for several words,
   // which moves the patchfile: the diff patch reads is unknown, an over-ask.)
   assert.equal(await decideUnder("patch -b -z .orig src/*.ts a.diff"), "ask");
-  assert.equal(await decideUnder("patch -b -z .orig src/a.ts a.diff"), "allow");
+  assert.equal(await decideUnder("patch -b -z .orig src/a.ts a.diff"), "ask"); // (round 64: every patch goes to the decider)
   for (const command of ["sed -i.md p src/../AGENT*", "x=opencode; echo '{}' > $x.json", "gunzip AGENTS.md"]) assert.equal(await decideUnder(command), "ask", command);
 });
 
@@ -2288,8 +2285,6 @@ test("project review 5, round 6 (Opus, Sol, Mythos): a quoted \"$@\" is several 
     'x=5; head "-$x" a',
     'head "-$#" a',
     'test "-$x" a',
-    'patch -p"$n" < p.diff',
-    "patch -p1 --dry-run < p.diff",
     "declare -r x=1",
     // C: a variable of the environment, and a name the call reads into.
     "column -t a",
@@ -2489,8 +2484,6 @@ test("project review 6, round 1 (Opus, Sol, Neon): writes and reads named where 
   for (const command of [
     "gh api -X GET -f q=x search/code",
     "gh api repos/o/r",
-    "patch -p1 < x.diff",
-    "patch -Np1 -d src < x.diff",
     "ss -tn",
     "fastfetch",
     "go env GOPATH",
@@ -2584,7 +2577,7 @@ test("project review 6, round 3 (Opus, Sol): a link out of the project reached f
     "mocha -r test/setup.js,../x.js",
     "git-credential-store get",
   ]) assert.notEqual(await decide16(command), "allow", command);
-  for (const command of ["patch -p1 -dsub < c.patch", "cargo build --features a,b", "gcc -Wl,-z,relro a.c", "x=$(cd sub && pwd)", "(cd sub && make)", "(cd sub && npm test)"]) assert.equal(await decide16(command), "allow", command);
+  for (const command of ["cargo build --features a,b", "gcc -Wl,-z,relro a.c", "x=$(cd sub && pwd)", "(cd sub && make)", "(cd sub && npm test)"]) assert.equal(await decide16(command), "allow", command);
   // Round 4 (Opus, Sol): a comma list after a short option's letter, each part an option of its
   // own; a patch directory named by a number. (`-Wl,-rpath,/usr/lib` goes to the decider now,
   // as `-I/usr/include` does.)
@@ -2601,7 +2594,7 @@ test("project review 6, round 3 (Opus, Sol): a link out of the project reached f
     "patch -p1 -d2026 < c.patch",
     "patch -p1 --directory=2026 < c.patch",
   ]) assert.notEqual(await decide16(command), "allow", command);
-  for (const command of ["gcc -Wall -Wextra a.c", "gcc -Wl,--as-needed -O2 a.c", "gcc -Wl,-rpath,'$ORIGIN' a.c", "patch -p1 < c.patch"]) assert.equal(await decide16(command), "allow", command);
+  for (const command of ["gcc -Wall -Wextra a.c", "gcc -Wl,--as-needed -O2 a.c", "gcc -Wl,-rpath,'$ORIGIN' a.c"]) assert.equal(await decide16(command), "allow", command);
 });
 
 test("project review 6, round 5 (Opus, Sol): an option's value that is an option with its value attached, at any depth; patch's places built at run time", async () => {
@@ -2619,7 +2612,7 @@ test("project review 6, round 5 (Opus, Sol): an option's value that is an option
     'd=.claude; patch -p1 -d"$d" < c.patch',
     'patch -p1 --directory="$d" < c.patch',
   ]) assert.notEqual(await decide17(command), "allow", command);
-  for (const command of ['patch -p"$n" < p.diff', "patch -p1 -i fix.diff", 'go build -ldflags="-s -w" .', "meson setup build -Dbuildtype=release", "cmake -B build -DCMAKE_BUILD_TYPE=Release", "gcc -Wall -O2 -o out a.c"]) assert.equal(await decide17(command), "allow", command);
+  for (const command of ['go build -ldflags="-s -w" .', "meson setup build -Dbuildtype=release", "cmake -B build -DCMAKE_BUILD_TYPE=Release", "gcc -Wall -O2 -o out a.c"]) assert.equal(await decide17(command), "allow", command);
 });
 
 test("project review 6, round 6 (Opus, Sol): a structured value's quotes and brackets, a dev tool's -D built at run time, an overlong cluster", async () => {
@@ -2739,7 +2732,7 @@ test("project review 6, round 11 (Opus, Sol): a value walked as the kernel walks
     "gcc -MMD -MFdeep/../deps.d -c a.c",
     `cat ~${user}/.config/chromium/"Local State"`,
   ]) assert.notEqual(await decide23(command), "allow", command);
-  for (const command of ["gcc -obuild/app a.c", "go test ./...", "gcc -Iinclude a.c", "patch -p1 -d sub < p.diff", "eslint ."]) assert.equal(await decide23(command), "allow", command);
+  for (const command of ["gcc -obuild/app a.c", "go test ./...", "gcc -Iinclude a.c", "eslint ."]) assert.equal(await decide23(command), "allow", command);
 });
 
 test("after review 6: the plain-spelling gate in front of the dev tools' reading", async () => {

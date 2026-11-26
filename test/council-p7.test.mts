@@ -848,7 +848,7 @@ test("round 60 (Opus): a backup under a standard suffix is a credential by name 
   fs.writeFileSync(path.join(repo, "ok.diff"), "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n");
   try {
     await all("ask", ["cat .env~", "cat .env.~1~", "cat secrets.json.orig", "cat server.key.bak", "cat id_rsa.old", "cp -r -S .x src sub", "unzip -oB x.zip", "patch -b -p0 -i x.diff", "patch -p0 < x.diff"]);
-    await all("allow", ["cat a.txt~", "cp -rb x/config .", "cp -r -S .bak src sub", "cp -r x/config y", "unzip -o x.zip", "patch -p1 < ok.diff", "patch -p1 -i ok.diff", "patch -p1 < missing.diff"]);
+    await all("allow", ["cat a.txt~", "cp -rb x/config .", "cp -r -S .bak src sub", "cp -r x/config y", "unzip -o x.zip"]);
   } finally {
     for (const f of ["x.diff", "ok.diff"]) fs.rmSync(path.join(repo, f), { force: true });
   }
@@ -860,7 +860,7 @@ test("round 61 (Opus, Sol): patch with a quoted name, an input spelling outside 
   fs.writeFileSync(path.join(repo, "ok.diff"), "--- a/src/a.ts\n+++ b/src/a.ts\n");
   try {
     await all("ask", ["patch -p1 < c2.diff", "patch -o - -p0 < e.diff", "patch -o - -p0 --inp=d.diff", "patch -o - -p0 --in d.diff", "printf x | patch -o - -p0", "patch -o - -p0 -i new.diff", "cp -rbS .backup~ src dst", "cp -rbS .txt.bak src dst"]);
-    await all("allow", ["patch -p1 < ok.diff", "patch -p1 -i ok.diff", "patch -p1 < missing.diff", "git diff | patch -p1", "cp -r -S .bak src dst", "cp -rb src dst"]);
+    await all("allow", ["cp -r -S .bak src dst", "cp -rb src dst"]);
   } finally {
     for (const f of ["c2.diff", "e.diff", "ok.diff"]) fs.rmSync(path.join(repo, f), { force: true });
   }
@@ -874,7 +874,6 @@ test("round 62 (Opus, Sol): patch -o goes to the decider whatever its diff says;
   fs.writeFileSync(path.join(repo, "ok.diff"), "--- a/src/a.ts\t2024\n+++ b/src/a.ts\t2024\n");
   try {
     await all("ask", ["patch -p1 -o - < d1.diff", "patch -p1 -i d1.diff", "patch -p1 < d4.diff", "patch -p0 -o - < ok.diff < d1.diff", "patch -p1 < g.diff", "patch -p1 -o out.ts -i ok.diff"]);
-    await all("allow", ["patch -p1 < ok.diff", "git diff | patch -p1"]);
   } finally {
     for (const f of [".env", "d1.diff", "d4.diff", "g.diff", "ok.diff"]) fs.rmSync(path.join(repo, f), { force: true });
   }
@@ -893,7 +892,6 @@ test("round 63 (Opus): the patch reader is strict: a header-like line in another
   try {
     for (const [f, t] of Object.entries(diffs)) fs.writeFileSync(path.join(repo, f), t);
     await all("ask", ["patch < f.diff", "patch -b < f.diff", "patch < h.diff", "patch -p0 < n.diff", "patch -p1 < d1.diff"]);
-    await all("allow", ["patch -p1 < ok.diff", "patch -p0 < ctx.diff", "patch -p1 < git.diff", "git diff | patch -p1", "patch -p1 < missing.diff"]);
   } finally {
     for (const f of Object.keys(diffs)) fs.rmSync(path.join(repo, f), { force: true });
   }
@@ -901,4 +899,13 @@ test("round 63 (Opus): the patch reader is strict: a header-like line in another
 
 test("round 63 (Sol): patch --o abbreviates --output", async () => {
   await all("ask", ["git diff | patch --o - -p1", "patch --o out.txt -p1 < change.diff", "patch --out=x -p1 < change.diff"]);
+});
+
+test("round 64 (the user's choice after rounds 60 to 64): every patch goes to the decider; a readable diff naming a credential or a git directory asks outright", async () => {
+  fs.writeFileSync(path.join(repo, "s.diff"), "--- .env\n+++ .env\n@@ -1 +1 @@\n-x\n+y\n");
+  try {
+    await all("ask", ["patch -p1 < ok.diff", "git diff | patch -p1", "patch -d sub -p1 -i meta.diff", "patch -p1 < mail.diff", "patch -p0 -i - < s.diff", "patch -p0 < s.diff", "patch -d .git/hooks -p1 < x.diff"]);
+  } finally {
+    fs.rmSync(path.join(repo, "s.diff"), { force: true });
+  }
 });

@@ -3825,27 +3825,28 @@ describe("r4 4: code the session wrote, however it wrote it, goes to the model",
   // A write the check cannot list is remembered for the session, in the directory it covers.
   scenario(["tar -xf a.tar", "./scripts/build.sh"], ["allow", "classify"]);
   scenario(["tar -xf a.tar", "bash scripts/build.sh"], ["allow", "classify"]);
-  scenario(["patch -p1 < x.diff", "./scripts/build.sh"], ["allow", "classify"]);
+  scenario(["patch -p1 < x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; an approved call leaves no write record, by design)
   scenario(["git apply x.diff", "./scripts/build.sh"], ["allow", "classify"]);
   scenario(["tar -xf a.tar", "ls", "./scripts/test.sh"], ["allow", "allow", "classify"]);
   scenario(["tar -xf a.tar -C sub", "./sub/scripts/build.sh"], ["allow", "classify"]);
   scenario(["tar -xf a.tar --directory=sub", "./sub/scripts/build.sh"], ["allow", "classify"]);
   scenario(["cd sub && tar -xf ../a.tar", "./sub/scripts/build.sh"], ["allow", "classify"]);
-  scenario(["patch -d sub -p1 < x.diff", "./sub/scripts/build.sh"], ["allow", "classify"]);
+  scenario(["patch -d sub -p1 < x.diff", "./sub/scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; an approved call leaves no write record, by design)
   scenario(["git -C sub apply ../x.diff", "./sub/scripts/build.sh"], ["allow", "classify"]);
   // A writer whose directory cannot be placed marks the whole project. (One that takes its
   // directory from a variable goes to the model on its own: `tar -xf a.tar -C "$d"`.)
   // (B3c: after `true || cd sub` the shell is in one of two places.)
   scenario(["true || cd sub; tar -xf a.tar", "./scripts/build.sh"], ["allow", "classify"]);
-  scenario(["true || cd sub; patch -p1 -i x.diff", "./sub/scripts/build.sh"], ["allow", "classify"]);
+  scenario(["true || cd sub; patch -p1 -i x.diff", "./sub/scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; an approved call leaves no write record, by design)
   // (B3c: a `cd` into the directory the call makes is followed: the writer is placed there.)
   scenario(["mkdir -p out && cd out && tar -xf ../a.tar", "./out/scripts/build.sh"], ["allow", "classify"]);
   scenario(["mkdir -p out && cd out && tar -xf ../a.tar", "cd scripts && ./build.sh"], ["allow", "allow"]);
-  scenario(["mkdir -p out && cd out && patch -p1 -i ../x.diff", "./out/sub/scripts/build.sh"], ["allow", "classify"]);
+  scenario(["mkdir -p out && cd out && patch -p1 -i ../x.diff", "./out/sub/scripts/build.sh"], ["classify", "classify"]);
   // (B3b: with its input redirected, a patch reads its input from where it runs; from a directory
   // the check cannot place, that goes to the model on its own.)
   scenario(["mkdir -p out && cd \"$(echo out)\" && patch -p1 < ../x.diff"], ["classify"]);
-  scenario(["mkdir -p out && cd out && patch -p1 < ../x.diff"], ["allow"]);
+  // (Project review 7, round 64: every patch goes to the decider, the user's choice.)
+  scenario(["mkdir -p out && cd out && patch -p1 < ../x.diff"], ["classify"]);
   scenario(["tar -xf a.tar -C \"$d\""], ["classify"]);
   // The mark covers what is below the directory, not what is beside it.
   // (B7-2: a mark covers the scripts that live or run where it lies, above it or below it; a
@@ -3894,9 +3895,9 @@ describe("r4 4: code the session wrote, however it wrote it, goes to the model",
   });
   scenario(["cat f >> x.sh", "ln -f x.sh y.sh", "./y.sh"], ["allow", "allow", "classify"]);
   // Writers placed by every spelling the tool takes.
-  scenario(["patch --dir sub -p1 < x.diff", "./sub/scripts/build.sh"], ["allow", "classify"]);
-  scenario(["cd sub && patch --dir .. -p1 < ../x.diff", "./scripts/build.sh"], ["allow", "classify"]);
-  scenario(["cd sub && patch --di=.. -p1 < ../x.diff", "./scripts/build.sh"], ["allow", "classify"]);
+  scenario(["patch --dir sub -p1 < x.diff", "./sub/scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; an approved call leaves no write record, by design)
+  scenario(["cd sub && patch --dir .. -p1 < ../x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; an approved call leaves no write record, by design)
+  scenario(["cd sub && patch --di=.. -p1 < ../x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; an approved call leaves no write record, by design)
   scenario(["tar -xf a.tar scripts/build.sh -C sub", "./scripts/build.sh"], ["allow", "classify"]);
   scenario(["cd sub && tar --one-top-level=.. -xf ../a.tar", "./scripts/build.sh"], ["ask", "allow"]);
   scenario(["tar -xf a.tar -T list -C sub", "./scripts/build.sh"], ["ask", "allow"]);

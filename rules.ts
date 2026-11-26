@@ -4908,6 +4908,11 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
         if (secret) return worst(verdict, criticalAsk(`patch writes and backs up a credential file its diff names: ${n}`));
       }
     }
+    // (Project review 7, round 64, after rounds 60 to 64 found a way past the diff reading each,
+    // `-d` choosing another input, RFC 934 encapsulation, a here-document: the user's choice. patch
+    // goes to the decider in every form; a diff read above that names a credential or a git
+    // directory asks outright.)
+    return worst(verdict, classify("patch writes, and backs up, the files its diff names, which the check does not read for sure"));
   }
   if (name === "tree" && args.some((a) => /^-[^-]*R/.test(a))) return worst(verdict, ask("tree -R writes 00Tree.html into the directories it lists"));
   if (name === "bat" && args.some((a) => /^--gen/.test(a))) return worst(verdict, ask("bat --generate-config-file writes bat's config file"));
