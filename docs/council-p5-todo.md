@@ -348,6 +348,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   words (`for url in telnet://...; do curl "$url" < a; done`): a loop's value given to them goes
   to the decider. Other readers with checks of their own (sed, awk, dd, openssl, tar) already ask
   or go to the decider on a loop's value.
+- Round 72 (Opus 7, Sol 8): a loop's value in a curl option word (`curl -H"$h"` with h=@.env), and a
+  loop's value given to a project tool that runtimeReads does not read (`go fmt -- "$p"`, `cargo
+  fmt -- --config-path "$p"`): any curl or wget word built at run time, and a loop's variable a
+  project tool is given (rules.ts projectToolPlaces), go to the decider. (Other words built at run
+  time stay with the checks that judge them: `make -j$(nproc)`, `go test -run "$T"`.)
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

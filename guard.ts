@@ -3154,6 +3154,13 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
         // pathspec like any other, `git diff -- "-$f"`; cross-check, Opus: and past any program's
         // `--` an operand like any other, `for f in .env; do cat -- "-/../$f"; done`.)
         const gitPath = (gitSub !== undefined && k > p + gitSub) || cmd.argv.slice(p + 1, k).includes("--");
+        // (Round 72, Opus: curl's and wget's checks read only the command's words, an option word
+        // too, `for h in @.env; do curl -H"$h" https://x; done`: any word of theirs bash builds at
+        // run time is the decider's.)
+        if ((rname === "curl" || rname === "wget") && (words?.[k] !== undefined ? MARKS.test(words[k]) : /[$`]/.test(word))) {
+          add("classify", `${name} ${word}: a word bash builds at run time, which ${name}'s own checks do not read`);
+          continue;
+        }
         if (word.startsWith("-") && !word.includes("=") && !gitPath) continue;
         const strip = (w: string) => (gitPath ? w : w.replace(/^-[^=]*=/, "").replace(/^@/, ""));
         const text = strip(word);

@@ -5870,7 +5870,16 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Round 7, Opus: only a word bash builds at run time; a `$` that is text, a regex anchor in
     // `jest --config '{"testRegex":"x$"}'`, is read as written.)
     const plain = /[$`]/.test(a) ? expandVars(a, scope) : a;
-    if (/[$`]/.test(plain) && dyn(k)) continue;
+    // (Project review 7, round 72, Sol: a loop's value, which runtimeReads reads only for the file
+    // readers and dev tools, `for p in .agents/a.go; do go fmt -- "$p"; done`, is the decider's
+    // here, for every project tool.)
+    if (/[$`]/.test(plain) && dyn(k)) {
+      // (Only a loop's variable: other words built at run time are judged in runtimeReads and the
+      // tools' own checks, `make -j$(nproc)`, `go test -run "$T"`.)
+      const loopVar = [...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => scope.loopValues?.has(m[1]) || scope.loopVars?.has(m[1]));
+      if (loopVar) verdict ??= classify(`${name} is given ${args[k]}, a loop's value its checks here do not read`);
+      continue;
+    }
     a = plain;
     // (After review 6, a gate in front of the reading below, meant to be temporary: a word in a
     // spelling that is not plain goes to the decider whatever the reading would make of it.
