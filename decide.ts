@@ -5590,7 +5590,11 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
         const own = cmd.argv.slice(p).join(" ");
         const words = [cmd.argv[p], ...rest].map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(" ");
         const v = at === undefined ? undefined : bashVerdict(words, scopeFor(guard, session, at, plain));
-        if (v?.action === "allow") managerAllow.add(own);
+        // (Project review 7, round 80, Opus, Sol: the words are quoted here, so one bash builds at
+        // run time reads as text, `go -C . fmt -- "$1"`, and the checks of rounds 70 to 79 never
+        // see it: such a call gets no allow from this reading.)
+        const built = (cmd.dyn ?? []).some(Boolean) || cmd.argv.some((w) => /[$`]/.test(w));
+        if (v?.action === "allow" && !built) managerAllow.add(own);
         // The same text elsewhere in the call, where it does not get an allow, allows neither.
         else managerOther.add(own);
         if (v?.action === "ask" || v?.action === "deny") managerAsk.push({ source: `${name} without its global options: ${v.reason}`, test: (t) => t === own || t === cmd.argv.join(" ") });

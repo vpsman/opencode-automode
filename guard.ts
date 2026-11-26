@@ -9654,8 +9654,10 @@ export function expansionProblem(command: string, cwd?: string): GuardVerdict | 
       // (Project review 7, round 79, Opus: past `go tool`, the tool reads its own flags, which go's
       // table does not describe, `go tool pprof -tags "$P"` (pprof's -tags takes no value): any
       // word bash builds at run time there is the decider's.)
-      if (found === undefined && name === "go" && unmark(args[0] ?? "") === "tool") {
-        const built = args.slice(1).find((w) => MARKS.test(w));
+      // (Round 80, Opus, Sol: wherever `tool` stands after go's global options, `go -C . tool`.)
+      const goSub = name === "go" ? args.findIndex((w, i) => !unmark(w).startsWith("-") && !(i > 0 && /^-C$/.test(unmark(args[i - 1])))) : -1;
+      if (found === undefined && name === "go" && goSub >= 0 && unmark(args[goSub]) === "tool") {
+        const built = args.slice(goSub + 1).find((w) => MARKS.test(w));
         if (built !== undefined) {
           found = unmark(built);
           named = true;

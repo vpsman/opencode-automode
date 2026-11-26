@@ -977,3 +977,8 @@ test("round 79 (Opus): past go tool, the tool reads its own flags: a word built 
   await all("ask", ['go tool pprof -tags "$P"', 'go tool pprof -top -tags "$P"', 'go tool pprof -tags "$(cat last-profile)"']);
   await all("allow", ["go tool pprof -top cpu.prof", "go tool cover -html=c.out", 'go test -run "$T" ./...']);
 });
+
+test("round 80 (Opus, Sol): a package manager call with global options and a word built at run time gets no allow from the re-check without them; go tool is found past go's global options", async () => {
+  await all("ask", ['go -C . tool pprof -tags "$P"', 'go -C . tool pprof -tags "${P:-../cpu.prof}"', 'for p in .agents/a.go; do go -C . fmt -- "$p"; done', 'go -C . fmt -- "$1"', 'go -C . run -tags netgo main.go "./$1.go"', 'cargo -q fmt -- -v "$1"', 'cargo -q fmt -- --config-path "$1"']);
+  await all("allow", ["go -C . test ./...", "cargo -q build", "pnpm --filter web test"]);
+});

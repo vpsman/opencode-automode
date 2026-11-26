@@ -384,6 +384,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   URL or a file): past `go tool`, any word built at run time goes to the decider (guard.ts, and
   rules.ts projectToolPlaces relieves no go value there). Left: a function named `nproc` in the
   same call (`nproc(){ ...; }; make -j $(nproc)`), not plausible.
+- Round 80 (Opus 8, Sol 8): known global options (`go -C .`, `cargo -q`) sent the call to decide.ts's
+  re-check without them, which quotes every word, so a word built at run time read as text and
+  rounds 70 to 79 never saw it: a call with such a word gets no allow from that re-check (an
+  over-ask for `go -C . test -run "$T"`); the `go tool` check finds `tool` past go's global options.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
