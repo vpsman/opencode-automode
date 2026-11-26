@@ -3165,6 +3165,14 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
           // words, `eslint -c="../$f"`, `--config="$c"`, and every option of a reader may.)
           if (!reads(rname, k) || (!READERS.has(rname) && !READ_ONLY.has(rname) && /^-D/.test(word) && COMPILER.test(rname)) || (rname === "cmake" && CMAKE_PLAIN_D.test(word.split("=")[0]))) continue;
           const looped = mark !== undefined ? loopUse(mark, loops.get(n), cwd) : undefined;
+          // (Project review 7, round 70, Neon: a dev tool's own checks (rules.ts projectToolPlaces:
+          // its globs, protected files, configs and code from outside the project) read only the
+          // words of the command, and pass over a loop's value, `for p in '.claude/settings.json';
+          // do prettier --write "$p"; done`: such a value is the decider's.)
+          if (looped && (DEV_TOOLS.has(rname) || !!pyModule)) {
+            add("classify", `${name} is given ${word}, a loop's value its own checks do not read`);
+            continue;
+          }
           if (!looped) {
             // A loop over a glob the matcher cannot read asks, as a reader given that glob does
             // (round 4, finding 6, second pass).

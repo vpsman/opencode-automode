@@ -927,3 +927,8 @@ test("round 68 (Neon): a dev tool's glob with `**` joined to text in a part cros
   await all("ask", ['prettier --write "{docs,sub/**}.md"', 'prettier --write "{a,sub/**}.json"', 'eslint --fix "{a,sub/**}.json"', 'markdownlint --fix "{a,sub/**}.md"', 'prettier --write "**.md"']);
   await all("allow", ['prettier --write "src/**/*.ts"', 'prettier --write "src/*.ts"']);
 });
+
+test("round 70 (Neon): a loop's value given to a dev tool goes to the decider (its glob, protected-file and outside-config checks read only the command's words)", async () => {
+  await all("ask", ["for p in 'sub/**.md'; do prettier --write \"$p\"; done", "for p in '.claude/settings.json'; do prettier --write \"$p\"; done", "for p in '../evil.js'; do mocha --require \"$p\"; done", "for p in '../evil.py'; do python3 -m ruff check --config \"$p\" a.py; done", "for f in src/*.ts; do prettier --write \"$f\"; done"]);
+  await all("allow", ["for f in a b; do cat \"$f\"; done", "prettier --write src/a.ts"]);
+});
