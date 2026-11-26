@@ -4278,6 +4278,14 @@ export interface CodeFile {
   implicit?: boolean;
 }
 const expands = (w: string) => /[$`*?[\]]/.test(w) || /^~[^/]/.test(w);
+const CODE_FILE_OPTIONS: Record<string, [string, string][]> = {
+  nox: [["f", "--noxfile"]],
+  eslint: [["c", "--config"]],
+  prettier: [["", "--config"], ["", "--plugin"]],
+  markdownlint: [["c", "--config"], ["r", "--rules"]],
+  "markdownlint-cli2": [["", "--config"]],
+  "cargo-nextest": [["", "--config-file"], ["", "--tool-config-file"]],
+};
 export function codeFiles(name: string, args: string[], cwd: string | undefined): CodeFile[] {
   if (MAKES.has(name)) {
     const { files, dirs } = makeFiles(args);
@@ -4329,6 +4337,11 @@ export function codeFiles(name: string, args: string[], cwd: string | undefined)
     return valued(args, "c", "--conf").map((v) => ({ word: v.startsWith("=") ? v.slice(1) : v, dir: cwd }));
   }
   if (name === "sed" || AWKS.has(name)) return valued(args, "f", "--file").map((word) => ({ word, dir: cwd }));
+  // (Project review 7, round 88, Opus: a config or plugin file these tools import or run, `nox -f`,
+  // `eslint -c e.mjs`, `prettier --plugin=p.mjs`, `markdownlint -r r.js`, nextest's config, is read
+  // for a change time as make's `-f` is.)
+  const options = name === "cargo" && args[0] === "nextest" ? CODE_FILE_OPTIONS["cargo-nextest"] : CODE_FILE_OPTIONS[name];
+  if (options) return options.flatMap(([short, long]) => (short ? valued(args, short, long) : valued(args, "\u0000", long))).map((word) => ({ word, dir: cwd }));
   if (SHELLS.has(name)) {
     const script = shellScript(name, args);
     return script === undefined ? [] : [{ word: script, dir: cwd }];
@@ -4658,6 +4671,10 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     // (Project review 7, round 35, Neon: outside `cmake --build` (its first word) and script
     // mode, cmake ignores a `--` and reads the options after it, `cmake -B b -- -DCMAKE_C_COMPILER=sh`.)
     const own = args[0] === "--build" ? ownWords : args;
+    // (Round 88, Sol: CMake's parser splits an option word at a space, `'--target -fx'`,
+    // `'--install x'`: one with a space asks, but a -D value or a -G generator name.)
+    const spaced = own.find((a) => /^-.*\s/s.test(a) && !/^-[DG]/.test(a));
+    if (spaced) return `cmake ${spaced.split(/\s/)[0]}: an option word with a space, which cmake reads as the option and its value`;
     const word = own.find((a) => /^-[EPC]/.test(a) || /^--toolchain(=|$)/.test(a));
     if (word) return `cmake ${word.slice(0, 2)} runs a command or a script the call names`;
     // (Round 2, Opus: a compiler, launcher or toolchain file named on the command line is run.)
@@ -4707,7 +4724,11 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     // replaces a dashboard command (`BuildCommand=`), and a dashboard run (-T, -D, -M) runs the
     // configured ones and may submit: they ask too. Round 40, Opus: `--launch -- cmd` and
     // `--instrument -- cmd` run the command after `--`.)
-    const word = args.find((a) => /^(-S.*|--script|--script-new-process|--build-and-test|--test-command|--overwrite|--launch|--instrument|-T.*|--test-action|-D.*|--dashboard|-M.*|--test-model|--extra-submit)(=.*)?$/.test(a));
+    // (Project review 7, round 88, Sol: `--script-run` runs a script as -S does, and CMake's
+    // parser splits an option word at a space, `'--script x.cmake'`: an option word with one asks.)
+    const spaced = args.find((a) => /^-.*\s/s.test(a));
+    if (spaced) return `ctest ${spaced.split(/\s/)[0]}: an option word with a space, which ctest reads as the option and its value`;
+    const word = args.find((a) => /^(-S.*|--script|--script-new-process|--script-run|--build-and-test|--test-command|--overwrite|--launch|--instrument|-T.*|--test-action|-D.*|--dashboard|-M.*|--test-model|--extra-submit)(=.*)?$/.test(a));
     if (word) return `ctest ${word} runs a script or a command the call names`;
   }
   if (name === "just") {

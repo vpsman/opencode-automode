@@ -1058,3 +1058,19 @@ test("round 87 (Opus, Sol): cmake splits a quoted --target at its space; meson's
   await all("ask", ["cmake --build sub '--target -fother.mk'", "cmake --build sub '--target all;SHELL=./shell'", "meson --internal exe -- git push --force origin main", "meson --internal commandrunner . build sub meson git push", "meson runpython -c 'exec(open(0).read())'", "meson runpython x.py", "meson rewrite target x add y.c"]);
   await all("allow", ["cmake --build sub --target all", "meson build", "meson setup build", "meson compile -C build", "meson test -C build"]);
 });
+
+test("round 88 (Opus, Sol): a config or plugin file nox, eslint, prettier, markdownlint or nextest imports is read for a change time; ctest --script-run and a cmake or ctest option word with a space ask", async () => {
+  fs.mkdirSync(path.join(repo, "ci"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "ci", "old.mjs"), "x");
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 1100));
+  for (const f of ["noxfile.py", "e.mjs", "p.mjs", "r.js", "n.toml"]) fs.writeFileSync(path.join(repo, "ci", f), "x");
+  try {
+    for (const c of ["nox -f ci/noxfile.py", "nox --noxfile ci/noxfile.py", "eslint -c ci/e.mjs .", "prettier --plugin=ci/p.mjs --check .", "markdownlint -r ci/r.js .", "cargo nextest run --config-file ci/n.toml"]) assert.notEqual((await decideShell(guard, ss, repo, c)).effect, "allow", c);
+    assert.equal((await decideShell(guard, ss, repo, "eslint -c ci/old.mjs .")).effect, "allow");
+  } finally {
+    fs.rmSync(path.join(repo, "ci"), { recursive: true, force: true });
+  }
+  await all("ask", ["ctest --script-run x.cmake", "ctest --script-run=x.cmake", "ctest '--script x.cmake'", "ctest '--script-new-process x.cmake'", "cmake --build sub '--install x'"]);
+  await all("allow", ["ctest --test-dir build", "cmake -B b '-DCMAKE_BUILD_TYPE=Rel With'", "cmake -B b '-GUnix Makefiles'"]);
+});

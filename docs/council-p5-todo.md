@@ -420,6 +420,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 87 (Opus 7, Sol 8): cmake splits a quoted `'--target -fx'` at its space, and meson
   `--internal exe -- <cmd>`, `runpython -c`, `rewrite` and `env2mfile` run a command or code, or
   write files, the call names: the space counts as `=`, and those meson calls go to the decider.
+- Round 88 (Opus 8, Sol 8): `nox -f`, `eslint -c`, `prettier --config`/`--plugin`, `markdownlint
+  -c`/`-r` and nextest's `--config-file`/`--tool-config-file` import or run the file they name,
+  with no change-time read; ctest's `--script-run` runs a script; CMake's parser splits an option
+  word at a space (`'--script x.cmake'`): codeFiles reads those files, `--script-run` asks, and a
+  cmake or ctest option word with a space asks (a `-D` value or a `-G` name aside).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
