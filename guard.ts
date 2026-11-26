@@ -3169,7 +3169,9 @@ export function runtimeReads(command: string, where: Located, scope: Scope, gitQ
           // its globs, protected files, configs and code from outside the project) read only the
           // words of the command, and pass over a loop's value, `for p in '.claude/settings.json';
           // do prettier --write "$p"; done`: such a value is the decider's.)
-          if (looped && (DEV_TOOLS.has(rname) || !!pyModule)) {
+          // (Round 71, Sol: and a fetcher's URL checks, curl's and wget's schemes, read only the
+          // command's words too, `for url in telnet://...; do curl "$url" < a; done`.)
+          if (looped && (DEV_TOOLS.has(rname) || !!pyModule || rname === "curl" || rname === "wget")) {
             add("classify", `${name} is given ${word}, a loop's value its own checks do not read`);
             continue;
           }

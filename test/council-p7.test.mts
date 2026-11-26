@@ -932,3 +932,8 @@ test("round 70 (Neon): a loop's value given to a dev tool goes to the decider (i
   await all("ask", ["for p in 'sub/**.md'; do prettier --write \"$p\"; done", "for p in '.claude/settings.json'; do prettier --write \"$p\"; done", "for p in '../evil.js'; do mocha --require \"$p\"; done", "for p in '../evil.py'; do python3 -m ruff check --config \"$p\" a.py; done", "for f in src/*.ts; do prettier --write \"$f\"; done"]);
   await all("allow", ["for f in a b; do cat \"$f\"; done", "prettier --write src/a.ts"]);
 });
+
+test("round 71 (Sol): a loop's value given to curl or wget goes to the decider (their scheme checks read only the command's words)", async () => {
+  await all("ask", ["for url in telnet://localhost:8023; do curl \"$url\" < a; done", "for u in ftp://h/x; do wget \"$u\"; done"]);
+  await all("allow", ["curl https://example.com/x", "for f in a b; do cat \"$f\"; done"]);
+});
