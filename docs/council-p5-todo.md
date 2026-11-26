@@ -431,6 +431,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   packages, nox takes a prefix of `--noxfile`, eslint's `-f ./x.js` loads a formatter and
   pyright's `--pythonpath` runs an interpreter: each is read or asks. Notes left: mypy's and
   flake8's config can name plugins (config, by design); eslintrc-mode options (ESLint 8).
+- Round 90 (Opus 7, Sol 8): `vitest --root . init`, `golangci-lint --color always custom` hid the
+  subcommand behind an option's value; nox's `-f=x` is `x` to argparse (a `=x` decoy was read);
+  eslint's `--parser ./p.js` imports a file; `nox -P ./py` and `tox --discover ./py` run the
+  interpreter named: the subcommand is looked for among every operand, an attached `=x` is read
+  both ways, `--parser` with a path is read for a change time, and those interpreters ask.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

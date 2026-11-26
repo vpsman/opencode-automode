@@ -1088,3 +1088,19 @@ test("round 89 (Opus, Sol): nextest's config past cargo's global options, eslint
   await all("ask", ["cmake -B b '-D CMAKE_TOOLCHAIN_FILE=ci/x.cmake'", "eslint --init", "eslint --inspect-config", "vitest init browser", "golangci-lint custom", "nox --noxf ci/n.py", "nox --noxfi=ci/n.py", "pyright --pythonpath ci/p a.py"]);
   await all("allow", ["cmake -B b '-DCMAKE_BUILD_TYPE=Rel With'", "eslint -f json .", "eslint --format stylish src", "nox -s tests", "vitest run", "pyright a.py", "cargo -q nextest run", "golangci-lint run"]);
 });
+
+test("round 90 (Opus, Sol): vitest init and golangci-lint custom behind an option's value, nox's -f= read both ways, eslint's --parser path, and nox's -P, tox's --discover with a path", async () => {
+  fs.mkdirSync(path.join(repo, "ci"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "=ci"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "=ci", "n.py"), "x");
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 1100));
+  for (const f of ["ci/n.py", "p.js"]) fs.writeFileSync(path.join(repo, f), "x");
+  try {
+    for (const c of ["nox -f=ci/n.py", "eslint --parser ./p.js a.js", "eslint --parser=./p.js a.js"]) assert.notEqual((await decideShell(guard, ss, repo, c)).effect, "allow", c);
+  } finally {
+    for (const f of ["ci", "=ci", "p.js"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+  await all("ask", ["vitest --root . init browser", "vitest --config vitest.config.ts init browser", "golangci-lint --color always custom", "nox -P ./py", "nox --force-python=./py -s t", "tox --discover ./py -e py"]);
+  await all("allow", ["vitest run", "nox -P 3.12", "nox --force-venv-backend uv", "tox -e py", "eslint --parser espree a.js", "golangci-lint run"]);
+});

@@ -4280,7 +4280,7 @@ export interface CodeFile {
 const expands = (w: string) => /[$`*?[\]]/.test(w) || /^~[^/]/.test(w);
 const CODE_FILE_OPTIONS: Record<string, [string, string][]> = {
   nox: [["f", "--noxfile"]],
-  eslint: [["c", "--config"], ["f", "--format"]],
+  eslint: [["c", "--config"], ["f", "--format"], ["", "--parser"]],
   prettier: [["", "--config"], ["", "--plugin"]],
   markdownlint: [["c", "--config"], ["r", "--rules"]],
   "markdownlint-cli2": [["", "--config"]],
@@ -4343,7 +4343,7 @@ export function codeFiles(name: string, args: string[], cwd: string | undefined)
   // (Round 89, Sol, Opus: past cargo's global options or a `+toolchain` too.)
   const options = name === "cargo" && args.includes("nextest") ? CODE_FILE_OPTIONS["cargo-nextest"] : CODE_FILE_OPTIONS[name];
   // (eslint's `-f json` is a formatter by name; a path, with a `/` or a leading `.`, is a file.)
-  if (options) return options.flatMap(([short, long]) => (short ? valued(args, short, long) : valued(args, "\u0000", long)).filter((w) => !(name === "eslint" && long === "--format" && !/^\.|\//.test(w)))).map((word) => ({ word, dir: cwd }));
+  if (options) return options.flatMap(([short, long]) => (short ? valued(args, short, long) : valued(args, "\u0000", long)).filter((w) => !(name === "eslint" && (long === "--format" || long === "--parser") && !/^\.|\//.test(w)))).flatMap((w) => (w.startsWith("=") ? [w, w.slice(1)] : [w])).map((word) => ({ word, dir: cwd }));
   if (SHELLS.has(name)) {
     const script = shellScript(name, args);
     return script === undefined ? [] : [{ word: script, dir: cwd }];
@@ -4744,6 +4744,9 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     if (sub) return `tox ${sub} runs a command the call names`;
     const word = own.find((a) => (/^-[a-zA-Z]*x/.test(a) && !a.startsWith("--")) || abbreviates(a, ["--override"]));
     if (word) return `tox ${word.split("=")[0]} overrides tox's config, the commands it runs among it`;
+    // (Round 90, Opus: `--discover ./py` runs each interpreter it names to ask for its version.)
+    const at = own.findIndex((a) => abbreviates(a, ["--discover"]) && a.split("=")[0].length >= 4);
+    if (at >= 0 && (own[at].includes("=") ? own.slice(at) : own.slice(at + 1)).some((a) => a.includes("/"))) return "tox --discover runs the interpreters the call names";
   }
   if (name === "meson") {
     if (operands[0] === "devenv") return "meson devenv runs a command the call names";
@@ -4764,12 +4767,16 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     const word = own.find((a) => /^--(init|inspect-config)(=|$)/.test(a));
     if (word) return `eslint ${word} installs or downloads packages and runs them`;
   }
-  if ((name === "vitest" && operands[0] === "init") || (name === "golangci-lint" && operands[0] === "custom")) return `${name} ${operands[0]} installs or builds packages it downloads`;
+  // (Round 90, Sol, Opus: behind an option's value too, `vitest --root . init`.)
+  if ((name === "vitest" && operands.includes("init")) || (name === "golangci-lint" && operands.includes("custom"))) return `${name} ${name === "vitest" ? "init" : "custom"} installs or builds packages it downloads`;
   if (name === "pyright") {
     const word = own.find((a) => /^--pythonpath(=|$)/.test(a));
     if (word) return "pyright --pythonpath runs the interpreter the call names";
   }
   if (name === "nox") {
+    // (Round 90, Opus: `-P ./py`, `--force-python=./py` run the interpreter the call names.)
+    const forced = own.find((a, i) => (/^-P./.test(a) && a.includes("/")) || (a === "-P" && (own[i + 1] ?? "").includes("/")) || (abbreviates(a, ["--force-python"]) && a.split("=")[0].length >= 9 && (a.includes("=") ? a : (own[i + 1] ?? "")).includes("/")));
+    if (forced) return `nox ${forced.split("=")[0].slice(0, 2) === "-P" ? "-P" : "--force-python"} runs the interpreter the call names`;
     const word = own.find((a) => abbreviates(a, ["--noxfile"]) && a.split("=")[0] !== "--noxfile");
     if (word) return `nox ${word.split("=")[0]} is a shortened --noxfile, a file nox runs`;
   }
