@@ -296,7 +296,9 @@ const enterable = (dir: string) => {
 // kind of name the rules know.
 const MAYBE_SECRET = /^(\.|id_)|key|secret|credential|service|\.(pem|p12|pfx|jks|kdbx)$/i;
 const SECRET_PARENT = /^(\..*|gh|gcloud|op|keyrings|Keychains)$/;
-export const maybeSecret = (name: string, parent: string) => MAYBE_SECRET.test(name) || SECRET_PARENT.test(parent);
+// (Project review 7, round 60: a backup under a standard suffix, `server.pem.bak`, as rules.ts
+// isSecretPath reads it.)
+export const maybeSecret = (name: string, parent: string) => MAYBE_SECRET.test(name) || MAYBE_SECRET.test(name.replace(/(?:~\d*|\.~\d+~|\.(?:orig|bak|old))$/i, "")) || SECRET_PARENT.test(parent);
 
 // Walks per root, for tests (round 3, finding 40).
 export const walkCount = new Map<string, number>();

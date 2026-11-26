@@ -300,6 +300,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   exemption. `git bisect view -p -- '.en*'` runs git log: view/visualize with any word, and replay,
   go to the decider. Neon's notes: the `--env-file` exemption keeps only uv, bun and deno (`node
   --eval=... pytest`); `git reflog drop` asks.
+- Round 60 (Opus 8, Sol 10): more backups under names the check did not know (`cp -rb x/config .`
+  renames `config/.env` to `config/.env~`; patch's `.orig`; unzip -B's `~`). Closed at the name: a
+  backup under a standard suffix (`~`, `~N`, `.~N~`, `.orig`, `.bak`, `.old`) of a credential is
+  one (rules.ts `BACKUP_SUFFIX`, sandbox.ts `maybeSecret`), whatever program made it. A recursive cp
+  with a suffix of its own choosing and unzip -B ask; patch reads its diff and asks on a
+  credential it names.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

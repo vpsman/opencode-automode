@@ -842,3 +842,14 @@ test("round 59 (Neon): a backup renames a credential to a name the check does no
     fs.rmSync(path.join(repo, ".env"), { force: true });
   }
 });
+
+test("round 60 (Opus): a backup under a standard suffix is a credential by name (`.env~`, `secrets.json.orig`); a custom suffix on a recursive cp, unzip -B, and patch on a diff that names a credential ask", async () => {
+  fs.writeFileSync(path.join(repo, "x.diff"), "--- secrets.json\n+++ secrets.json\n@@ -1 +1 @@\n-{}\n+{\"a\":1}\n");
+  fs.writeFileSync(path.join(repo, "ok.diff"), "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n");
+  try {
+    await all("ask", ["cat .env~", "cat .env.~1~", "cat secrets.json.orig", "cat server.key.bak", "cat id_rsa.old", "cp -r -S .x src sub", "unzip -oB x.zip", "patch -b -p0 -i x.diff", "patch -p0 < x.diff"]);
+    await all("allow", ["cat a.txt~", "cp -rb x/config .", "cp -r -S .bak src sub", "cp -r x/config y", "unzip -o x.zip", "patch -p1 < ok.diff", "patch -p1 -i ok.diff", "patch -p1 < missing.diff"]);
+  } finally {
+    for (const f of ["x.diff", "ok.diff"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+});

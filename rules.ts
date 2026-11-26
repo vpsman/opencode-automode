@@ -527,8 +527,15 @@ function pemHoldsNoKey(p: string): boolean {
     if (fd !== undefined) fs.closeSync(fd);
   }
 }
+// The suffixes backups take by default (cp/mv/ln/install `~` and `.~N~`, unzip -B `~N`, patch
+// `.orig`, editors' `.bak`/`.old`): a backup of a credential is one (project review 7, round 60).
+const BACKUP_SUFFIX = /(?:~\d*|\.~\d+~|\.(?:orig|bak|old))$/i;
 function isSecretPath(p: string): boolean {
   const name = path.basename(p);
+  if (BACKUP_SUFFIX.test(name)) {
+    const original = name.replace(BACKUP_SUFFIX, "");
+    if (original && original !== name && isSecretPath(path.join(path.dirname(p), original))) return true;
+  }
   const at = path.resolve(p);
   // By prefix, on the resolved text: the sandbox's walk asks this of every dotfile it meets, and
   // `within` (path.relative) against each of these paths made a walk of a large tree miss its
@@ -4582,6 +4589,42 @@ function command(cmd: Simple, scope: Scope, depth: number): Verdict {
   return unread ? worst(verdict, { ...ask(unread), spelling: true }) : verdict;
 }
 
+// The file names a diff given to patch holds (round 60): read from `-i`/`--input`, the input
+// redirect, or the second operand; undefined where the check cannot read it.
+function patchDiffNames(args: string[], cmd: Simple, scope: Scope): string[] | undefined {
+  let src: string | undefined;
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (a === "-i" || a === "--input") src = args[k + 1];
+    else if (/^--input=/.test(a)) src = a.slice(8);
+    else if (/^-[lcenuNREZTbtfsv]*i./.test(a) && !a.startsWith("--")) src = a.slice(a.indexOf("i") + 1);
+  }
+  if (src === undefined) src = (cmd.in ?? [])[0];
+  if (src === undefined) {
+    const ops = operands(args);
+    if (ops.length >= 2) src = ops[1];
+  }
+  if (src === undefined || /[$`*?[]/.test(src) || src === "-") return undefined;
+  const file = resolveWord(src, scope);
+  if (!file) return undefined;
+  let text: string;
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile() || st.size > 4 << 20) return undefined;
+    text = fs.readFileSync(file, "latin1");
+  } catch {
+    return undefined;
+  }
+  const out: string[] = [];
+  for (const line of text.split("\n")) {
+    const m = /^(?:---|\+\+\+|\*\*\*) ([^\t\r]+)/.exec(line) ?? /^Index: ([^\r]+)/.exec(line);
+    if (m && m[1].trim() !== "/dev/null") out.push(m[1].trim().replace(/^"|"$/g, ""));
+    const g = /^diff --git (\S+) (\S+)/.exec(line);
+    if (g) out.push(g[1], g[2]);
+  }
+  return out;
+}
+
 function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   let verdict = ALLOW;
   const argv = unwrap(cmd.argv);
@@ -4794,6 +4837,28 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // --generate-config-file` writes bat's config file. None is read as a write: they ask. Round 32,
   // Sol: every word is read, a `--` may be an option's value, `tree -I -- -R -L 1`.)
   if (name === "file" && args.some((a) => /^-[^-]*C/.test(a) || (a.startsWith("--co") && longIs(a, "compile")))) return worst(verdict, ask("file -C writes a compiled magic file"));
+  // (Project review 7, round 60, Opus: a backup renames the files it would overwrite, `.env` to
+  // `.env~`, and a recursive copy backs up files inside the directories it copies, which no word
+  // names; unzip -B keeps an overwritten file as `<name>~`.)
+  // (A backup under a standard suffix is a credential by name, BACKUP_SUFFIX: only a suffix of the
+  // call's own choosing asks.)
+  const cpSuffix = args.flatMap((a, k) => (/^-[a-zA-Z]*S$/.test(a) && !a.startsWith("--") ? [args[k + 1] ?? ""] : /^-[a-zA-Z]*S./.test(a) && !a.startsWith("--") ? [a.slice(a.indexOf("S") + 1)] : a.length >= 4 && "--suffix".startsWith(a.split("=")[0]) ? [a.includes("=") ? a.slice(a.indexOf("=") + 1) : (args[k + 1] ?? "")] : []));
+  if (name === "cp" && cpSuffix.some((x) => !BACKUP_SUFFIX.test(`x${x}`) || /[$`]/.test(x)) && args.some((a) => (/^-[a-zA-Z]*[rRa]/.test(a) && !a.startsWith("--")) || (a.length >= 4 && a.startsWith("--") && ["--recursive", "--archive"].some((o) => o.startsWith(a.split("=")[0]))))) return worst(verdict, ask("cp backs up the files it overwrites inside the directories it copies, which no word names"));
+  if (name === "unzip" && args.some((a) => /^-[^-]*B/.test(a))) return worst(verdict, ask("unzip -B keeps each file it overwrites under a new name"));
+  // (Round 60, Opus: patch writes, and backs up as `<name>.orig` by default, the files its diff
+  // names: the diff is read, and a credential among its names asks; a diff the check cannot read
+  // (a pipe, a name built at run time, a file not there yet) goes to the decider.)
+  if (name === "patch") {
+    // (A diff the check cannot read writes and backs up what it names as before: a backup under a
+    // standard suffix is a credential by name, BACKUP_SUFFIX.)
+    for (const n of patchDiffNames(args, cmd, scope) ?? []) {
+      const parts = n.split("/").filter(Boolean);
+      for (let k = 0; k < parts.length; k++) {
+        const secret = secretIn(parts.slice(k).join("/"), scope, true);
+        if (secret) return worst(verdict, criticalAsk(`patch writes and backs up a credential file its diff names: ${n}`));
+      }
+    }
+  }
   if (name === "tree" && args.some((a) => /^-[^-]*R/.test(a))) return worst(verdict, ask("tree -R writes 00Tree.html into the directories it lists"));
   if (name === "bat" && args.some((a) => /^--gen/.test(a))) return worst(verdict, ask("bat --generate-config-file writes bat's config file"));
   // (Round 33, Opus: `bat cache --build/--clear --target DIR` writes or removes bat's cache files
