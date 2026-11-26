@@ -888,7 +888,10 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
   const runsTests = (() => {
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
-      if (a.startsWith("-") || args[i - 1] === "--env-file") continue;
+      // (Round 57, Opus, Sol: an option word with no attached value may take the next word, `uv
+      // run --group pytest ... yq`: any but `--env-file` ends the exemption.)
+      if (a === "--env-file" || /^-[^=]*=/.test(a) || args[i - 1] === "--env-file") continue;
+      if (a.startsWith("-")) return false;
       if (runnerBase === "uv" && a === "run" && i === 0) continue;
       return /^(pytest|vitest|jest|mocha)$/.test(path.basename(a)) || ((runnerBase === "bun" || runnerBase === "deno") && a === "test" && i === 0);
     }

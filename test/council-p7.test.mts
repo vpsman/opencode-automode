@@ -827,3 +827,8 @@ test("round 56 (Neon): the --env-file exemption holds only where the runner runs
   await all("ask", ['uv run --group test --env-file .env yq -n "strenv(SECRET)"', 'uv run --extra test --env-file .env yq -n "env(SECRET)"', 'uv run --env-file .env yq -n "strenv(SECRET)" test', "mv --exchange a.txt .env", "mv --exch a.txt .env", 'git toString -- "$x"', 'git valueOf -- "$x"']);
   await all("allow", ["uv run --env-file .env pytest", "uv run --env-file .env pytest tests/ -k foo", "uv run --env-file=.env pytest", "mv a.txt b.txt"]);
 });
+
+test("round 57 (Opus, Sol): an option word that may take the next word ends the --env-file exemption, whose test runner may be its value", async () => {
+  await all("ask", ["uv run --group pytest --env-file .env yq -n 'strenv(S)'", "uv run --extra jest --env-file=.env yq -n 'strenv(S)'", "uv run --python pytest --env-file .env yq -n 'strenv(S)'"]);
+  await all("allow", ["uv run --env-file .env pytest", "uv run --env-file=.env pytest -k x", "uv run --group=dev --env-file .env pytest"]);
+});

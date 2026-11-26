@@ -291,6 +291,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   the probe harness does not reach it, so it is checked by reading). Neon's note: the long-flag
   tables are `bare` (`git toString -- "$x"` threw). Left: `uv run -q --env-file .env pytest`
   asks (an option word before `--env-file`, an over-ask).
+- Round 57 (Opus 8, Sol 8): the runner's first plain word could be an option's value (`uv run
+  --group pytest --env-file .env yq ...`): an option word with no attached value, `--env-file`
+  aside, ends the exemption.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
