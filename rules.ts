@@ -5878,6 +5878,12 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   const dirWords = new Set<number>();
   // (Round 83, Opus: clang's `-working-directory` moves it before it reads its inputs; a rare
   // option, so the decider's.)
+  // (Round 85, Opus: `meson compile --ninja-args=-f..` hands ninja words read from the build
+  // directory, past ninja's own checks; just's `-d` moves it before it reads `--dotenv-path`,
+  // and `--dotenv-filename` is looked for in every parent directory.)
+  if (name === "meson" && args.some((a) => /^--(ninja|vs|xcode)-args(=|$)/.test(a))) return classify("meson hands its build tool arguments the rules do not read");
+  const justDir = (a: string) => /^(-d|--working-directory)(=|$)/.test(a) || /^-d./.test(a);
+  if (name === "just" && (args.some((a) => /^--dotenv-filename(=|$)/.test(a)) || (args.some(justDir) && args.some((a, k) => a.startsWith("-") && !justDir(a) && !(k > 0 && /^(-d|--working-directory)$/.test(args[k - 1])))))) return classify("just in another working directory, or with a dotenv file looked for in parent directories");
   if (COMPILERS.test(name) && args.some((a) => /^--?working-directory(=|$)/.test(a))) return classify(`${name} -working-directory moves it before it reads its other paths`);
   if (["make", "gmake", "go", "cargo", "ninja", "ctest"].includes(name) && scope.cwd !== undefined) {
     let cwd = scope.cwd;
@@ -5887,7 +5893,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // `--tests-from-file`; its `-C` is the build configuration, no directory. Opus: go reads
     // `--C`, `--C=..` as `-C`.)
     const cWord = name === "go" ? /^--?C$/ : name === "ctest" ? /^--test-dir$/ : /^-C$/;
-    const cEq = name === "go" ? /^(--?C=?)(.+)$/ : name === "ctest" ? /^(--test-dir=)(.+)$/ : /^(-C=?)(.+)$/;
+    const cEq = name === "go" ? /^(--?C=?)(.+)$/ : name === "ctest" ? /^(--test-dir=)(.+)$/ : name === "cargo" ? /^(-C=?)(.+)$/ : /^(-C)(.+)$/;
     for (let k = 0; k < args.length; k++) {
       const a = args[k];
       if (a === "--") break;
@@ -5911,7 +5917,8 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       const long = makeLike && a.startsWith("--d") && "--directory".startsWith(a.split("=")[0]) && a.split("=")[0].length >= 4 ? a : undefined;
       const sep = cWord.test(a) || (cluster !== null && cluster[2] === "") || (long !== undefined && !long.includes("="));
       const eq = cEq.exec(a);
-      const value = sep ? args[k + 1] : cluster ? cluster[2].replace(/^=/, "") : long ? long.slice(long.indexOf("=") + 1) : eq?.[2];
+      // (Round 85, Sol: make and ninja read an attached value as it stands, `-C=sub` is `=sub`.)
+      const value = sep ? args[k + 1] : cluster ? cluster[2] : long ? long.slice(long.indexOf("=") + 1) : eq?.[2];
       if (!sep && !cluster && !long && !eq) continue;
       const at = sep ? k + 1 : k;
       if (value === undefined) break;

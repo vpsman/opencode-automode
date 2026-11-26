@@ -405,6 +405,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   and ninja keep only their last directory, read from where the call stands (`ctest --test-dir sub
   --test-dir ..`): make's letters are read one by one, an unknown or optional-value letter before
   a `C` goes to the decider, and a second directory option for any tool but make does too.
+- Round 85 (Opus 7, Sol 8): ninja's and make's attached `-C=sub` lost its `=` (a `=sub` link
+  outside), `meson compile --ninja-args` hands ninja words read from the build directory past
+  ninja's checks, and just's `-d` moves it before `--dotenv-path` (and `--dotenv-filename` is
+  searched in parent directories): the value is read as it stands (go and cargo strip the `=`),
+  and meson's `--ninja-args`/`--vs-args`/`--xcode-args`, just's `-d`/`--working-directory` with any other
+  option, and `--dotenv-filename`, go to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

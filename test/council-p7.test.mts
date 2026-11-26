@@ -1032,3 +1032,17 @@ test("round 84 (Opus, Sol): make's -L and any letter before a C are read; ctest 
     fs.rmSync(path.join(base, "out"), { recursive: true, force: true });
   }
 });
+
+test("round 85 (Opus, Sol): make and ninja read an attached -C value as it stands; meson's build tool arguments and just's other working directory or parent-searched dotenv go to the decider", async () => {
+  fs.mkdirSync(path.join(base, "out"), { recursive: true });
+  fs.writeFileSync(path.join(base, "out", "build.ninja"), "");
+  fs.symlinkSync(path.join(base, "out"), path.join(repo, "=sub"));
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  try {
+    await all("ask", ["ninja -C=sub -f build.ninja", "ninja -vC=sub", "make -C=sub", "meson compile -C build --ninja-args=-f../evil.ninja", "meson compile --ninja-args=-flate.ninja", "just -d .. -f justfile a", "just --working-directory=sub --dotenv-path ../evil.env a", "just --dotenv-filename evil.env a"]);
+    await all("allow", ["ninja -C sub", "make -C sub", "meson compile -C build", "just a", "just --working-directory=sub"]);
+  } finally {
+    fs.rmSync(path.join(repo, "=sub"), { force: true });
+    fs.rmSync(path.join(base, "out"), { recursive: true, force: true });
+  }
+});
