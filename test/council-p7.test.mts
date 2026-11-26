@@ -1264,3 +1264,27 @@ test("round 103 (Opus, Sol): the package manager's selected directories and work
     for (const f of [path.join(base, "node_modules"), path.join(repo, "sub"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 104 (Opus, Sol): a project's own runner counts a write in a writable directory above it (and a dot-directory there); npm's workspace walk asks where it stops short", async () => {
+  const wide: Guard = { ...guard, allowedPaths: [base] };
+  const ss = new SessionState(repo);
+  const write = await decideShell(wide, ss, repo, "mkdir -p ../.cargo && printf x > ../.cargo/config.toml");
+  assert.equal(write.effect, "allow");
+  write.commit?.();
+  fs.mkdirSync(path.join(base, ".cargo"), { recursive: true });
+  fs.writeFileSync(path.join(base, ".cargo", "config.toml"), "x");
+  try {
+    for (const c of ["cargo build", "cargo test"]) assert.notEqual((await decideShell(wide, ss, repo, c)).effect, "allow", c);
+  } finally {
+    fs.rmSync(path.join(base, ".cargo"), { recursive: true, force: true });
+  }
+  const deep = path.join(repo, "packages/platform/services/web/apps/client/node_modules/.bin");
+  fs.mkdirSync(deep, { recursive: true });
+  fs.symlinkSync("/bin/true", path.join(deep, "node"));
+  try {
+    await all("ask", ["npm -w packages/platform/services/web/apps/client test", "npm --workspace=packages/platform/services/web/apps/client test", "npm --workspaces test"]);
+  } finally {
+    fs.rmSync(path.join(repo, "packages"), { recursive: true, force: true });
+  }
+  await all("allow", ["cargo build", "npm --workspaces test"]);
+});

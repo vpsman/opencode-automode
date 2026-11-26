@@ -495,6 +495,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   word of a script but sh and node shadowed from above, and bun was not read: the selected
   directories and every package's are walked, any node_modules/.bin outside the project, or any
   write with a node_modules in its path, sends npm, pnpm, yarn or bun to the decider.
+- Round 104 (Opus 8, Sol 9): a project's own runner (cargo, go, pytest, just, eslint, ...) reads
+  config upward (`../.cargo/config.toml`, `../go.work`) but D3 kept a write above the project from
+  counting, and npm's workspace walk stopped at depth 4 without asking: D3 stays, but a write of
+  a config a runner reads upward (go.work, conftest.py, a justfile, an eslint config, `.cargo/`,
+  ...) in a writable directory above the runner's place counts; a `-w` path is walked, and a walk
+  cut short goes to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

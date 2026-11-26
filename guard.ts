@@ -8235,9 +8235,19 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         const v = m[2] ? m[3] : args[k + 1];
         starts.push(v === undefined || /[$`]/.test(v) || cwd === undefined ? undefined : path.resolve(cwd, v));
       }
+      for (const [k, a] of args.entries()) {
+        const m = /^(-w|--workspace)(=(.*))?$/.exec(a);
+        const v = m ? (m[2] ? m[3] : args[k + 1]) : undefined;
+        if (v !== undefined && cwd !== undefined && !/[$`]/.test(v) && v.includes("/")) starts.push(path.resolve(cwd, v));
+      }
       if (root && args.some((a) => /^(-w|--workspace|--workspaces|-ws|--filter|-F|-r|--recursive|workspace|workspaces)(=|$)/.test(a))) {
+        // (Round 104, Sol: a walk cut short leaves packages unread: the decider's.)
+        let budget = 2000;
         const walk = (d: string, depth: number) => {
-          if (depth > 4) return;
+          if (depth > 8 || --budget < 0) {
+            starts.push(undefined);
+            return;
+          }
           let entries: fs.Dirent[] = [];
           try {
             entries = fs.readdirSync(d, { withFileTypes: true });
@@ -9117,9 +9127,16 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
   // directory above its place counts.)
   const writableDir = (d: string) => !!ctx.inProject?.(d) || !!ctx.canWrite?.(d) || tempDirs().some((t) => within(d, t));
   // (A project's own runner keeps D3: a write above the project does not count for it.)
+  // (Project review 7, round 104, Opus: but the config a runner reads upward does, `../.cargo/
+  // config.toml`, `../go.work`, `../conftest.py`, `../justfile`, `../eslint.config.js`, written in a
+  // writable directory above the runner's place.)
+  const UPWARD = /^(go\.work(\.sum)?|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|[Jj]ustfile|\.justfile|eslint\.config\.[cm]?[jt]s|\.eslintrc.*|prettier\.config\.[cm]?[jt]s|\.prettierrc.*|babel\.config\..*|\.babelrc.*|jest\.config\..*|vitest\.config\..*|vite\.config\..*|\.mocharc.*|package\.json|\.npmrc|\.yarnrc.*|Cargo\.toml|rust-toolchain(\.toml)?|GNUmakefile|[Mm]akefile|sitecustomize\.py|usercustomize\.py)$/;
+  const UPWARD_DIR = /^\.(cargo|config|yarn|pnpm)$/;
   const above = (w: string) => {
     const d = path.dirname(w);
-    return d !== "/" && dirs.some((p) => within(p, d) && (!!ctx.inProject?.(d) || (!ctx.inProject?.(p) && writableDir(d))));
+    if (d !== "/" && dirs.some((p) => within(p, d) && (!!ctx.inProject?.(d) || (!ctx.inProject?.(p) && writableDir(d))))) return true;
+    const holder = UPWARD.test(path.basename(w)) ? d : UPWARD_DIR.test(path.basename(d)) ? path.dirname(d) : UPWARD_DIR.test(path.basename(path.dirname(d))) ? path.dirname(path.dirname(d)) : undefined;
+    return holder !== undefined && holder !== "/" && dirs.some((p) => within(p, holder) && writableDir(holder));
   };
   const near = (w: string) => anywhere || dirs.some((p) => within(w, p)) || above(w);
   const all = [...written];
