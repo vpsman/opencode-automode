@@ -5185,6 +5185,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
       if (gone.action !== "allow") return worst(verdict, gone);
     }
   }
+  // (Project review 7, round 77, Neon: compileall's `-i` reads a list of names from a file, or
+  // from standard input with `-`, and prints each line it lists, `-i.env`: any `-i` asks.)
+  if (/^python3?$/.test(name) && args[0] === "-m" && args[1] === "compileall" && args.slice(2).some((a) => /^-[^-]*i/.test(a))) return worst(verdict, ask("python -m compileall -i reads a list of files from a file or its input, and prints its lines"));
   if (/^python3?$/.test(name) && args[0] === "-m" && args[1] === "compileall") {
     // (Round 40, Astra: -d, -s, -p, -x, -i, -r, -j, -o and -e take a value, which names no
     // output; Mythos: a .git target asks. Project review 3, round 16, Neon: stop filtering
@@ -5853,7 +5856,17 @@ function systemPlace(p: string): boolean {
 // The options of go, cargo (and clippy past its `--`) and the other project tools that take a
 // value naming no file: a word built at run time after one of them is that value (round 74; not
 // cargo's --target, which takes a target JSON's path too, round 75, Sol).
-const PROJECT_VALUE_OPTIONS = new Set(["-run", "-bench", "-benchtime", "-count", "-timeout", "-tags", "-ldflags", "-gcflags", "-asmflags", "-p", "-parallel", "-cpu", "-skip", "-shuffle", "-j", "--jobs", "-W", "-A", "-D", "-F", "--warn", "--allow", "--deny", "--forbid", "--features", "--profile", "--edition", "-k", "-m", "--test", "--bench", "--example", "--bin", "--package", "--color", "--message-format", "-t", "--testNamePattern", "--grep", "-g", "-w", "--workspace"]);
+const PROJECT_VALUE_OPTIONS: Record<string, string[]> = {
+  // (Round 77, Neon: by tool, `-m` is pytest's marker and cargo's manifest path.)
+  go: ["-run", "-bench", "-benchtime", "-count", "-timeout", "-tags", "-ldflags", "-gcflags", "-asmflags", "-p", "-parallel", "-cpu", "-skip", "-shuffle"],
+  cargo: ["-j", "--jobs", "--features", "-F", "--profile", "--package", "-p", "--test", "--bench", "--example", "--bin", "--color", "--message-format"],
+  npm: ["-w", "--workspace"],
+  pytest: ["-k", "-m"],
+  jest: ["-t", "--testNamePattern"],
+  vitest: ["-t", "--testNamePattern"],
+  mocha: ["--grep", "-g"],
+  make: ["-j", "--jobs"],
+};
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
   if (!scope.root) return undefined;
   // (Cross-check, Opus: prettier's `--with-node-modules` or eslint's `--no-ignore` with a
@@ -5888,20 +5901,26 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // "$(cat a)"`: an option's value (`go test -run "$T"`, `-j$(nproc)`) and an npm-family
       // script's own arguments past `--` stay with the checks that judge them.)
       const pastDashes = args.slice(0, k).includes("--");
-      // (A program's own arguments: an npm-family script's past `--`, `cargo run`/`test`/`bench`'s past
-      // `--` (not `cargo fmt`'s, rustfmt's options), and
-      // `go run`'s after the package, `go run . "arg$x"`.)
+      // (A program's own arguments: an npm-family script's past `--` (bun's only for `bun run`; round
+      // 77, Neon: `bun test` loads its operands), `cargo run`/`test`/`bench`'s past `--` (not `cargo
+      // fmt`'s, rustfmt's options), and `go run`'s after a package (not after `.go` files, all of
+      // which it compiles, round 77).)
       const goRunPkg = name === "go" && args[0] === "run" ? args.findIndex((w, j) => j > 0 && !w.startsWith("-")) : -1;
-      const scriptArg = (pastDashes && (["npm", "pnpm", "yarn", "bun"].includes(name) || (name === "cargo" && ["run", "test", "bench"].includes(args[0])))) || (goRunPkg > 0 && k > goRunPkg);
-      // (Round 74, Opus, Sol: an option's value only after an option of this short list that takes
-      // one and names no file, `go test -run "$T"`, `cargo clippy -- -W "clippy::$l"`; after any
-      // other option, a flag that takes none, `cargo fmt -- -v "$1"`, the word is an operand.)
-      // (Round 75, Opus: a word bash may split, `$p`, `$(...)`, `"$@"`, is several words, the first
-      // the value and the rest operands, and past `--` no check reads them: there only clippy's
-      // lint levels, whose words are lints, keep a value.)
+      const goRunFiles = goRunPkg > 0 && /\.go$/.test(args[goRunPkg]);
+      const scriptArg = (pastDashes && (["npm", "pnpm", "yarn"].includes(name) || (name === "bun" && args[0] === "run") || (name === "cargo" && ["run", "test", "bench"].includes(args[0])))) || (goRunPkg > 0 && !goRunFiles && k > goRunPkg);
+      // (Round 74, Opus, Sol: an option's value only after an option of the tool's short list that
+      // takes one and names no file, `go test -run "$T"`; round 75, Opus: past `--` only clippy's
+      // lint levels keep a value. Round 77, Neon: the same for a value attached with `=`, `bun test
+      // --preload="../$x"`, `go build --overlay="../$x"`: any other option word built at run time is
+      // the decider's.)
+      const values = Object.hasOwn(PROJECT_VALUE_OPTIONS, name) ? PROJECT_VALUE_OPTIONS[name] : [];
       const clippyLint = name === "cargo" && args[0] === "clippy" && /^(-[WADF]|--(warn|allow|deny|forbid))$/.test(args[k - 1] ?? "");
-      const optionValue = k > 0 && PROJECT_VALUE_OPTIONS.has(args[k - 1]) && (!pastDashes || clippyLint);
-      const operand = !scriptArg && !optionValue && (pastDashes || !args[k].startsWith("-"));
+      const optionValue = k > 0 && ((values.includes(args[k - 1]) && !pastDashes) || clippyLint);
+      // (A dev tool's option words built at run time are judged in runtimeReads, with its own
+      // exceptions, `gcc -DVERSION="$v"`, cmake's plain -D: this reading is the package managers'.)
+      const attached = args[k].startsWith("-") && !pastDashes && !DEV_TOOLS.has(name);
+      const attachedValue = attached && (values.includes(args[k].split("=")[0]) || /^-[^-=]/.test(args[k]) && values.includes(args[k].slice(0, 2)) && !args[k].includes("="));
+      const operand = !scriptArg && !optionValue && (pastDashes || !args[k].startsWith("-") || (attached && !attachedValue));
       const loopVar = scope.binds || [...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => scope.loopValues?.has(m[1]) || scope.loopVars?.has(m[1]));
       if (operand || (loopVar && !scriptArg)) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time that its checks here do not read`);
       continue;

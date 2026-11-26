@@ -962,3 +962,8 @@ test("round 75 (Opus, Sol): past --, a word bash may split is no option's value 
   await all("ask", ['p="never .agents/a.rs"; cargo fmt -- --color $p', "cargo fmt -- --color $(cat l)", 'set -- 2021 AGENTS.md; cargo fmt -- --edition "$@"', 'set -- target; cargo build --target "../$1.json"', 'cargo build --target "../$(date).json"']);
   await all("allow", ['cargo clippy -- -W "clippy::$l"', 'go test -run "$T" ./...', 'cargo test -- "$filter"', 'npm test -w "packages/$p"']);
 });
+
+test("round 77 (Neon): run-time values by each tool's own list, attached with = too; go run's .go files and bun test's operands are no program arguments; compileall -i asks", async () => {
+  await all("ask", ['cargo test foo -m "../$x"', 'cargo check -m="../$x"', 'bun test --preload="../$x"', 'go build --overlay="../$x"', 'go test -coverprofile=".git/hooks/$x"', 'uv lock --config-file="../$x"', 'npm pack --pack-destination=".git/hooks/$x"', 'cargo build --out-dir="../$x"', 'go run main.go "../$f"', 'bun test -- "../$x"', "python3 -m compileall -i.env", "echo ../e | python3 -m compileall -i -"]);
+  await all("allow", ['go test -run "$T" ./...', 'go test -run="$T" ./...', 'go build -tags="$t" .', "make -j$(nproc)", "cargo build -j$(nproc)", 'cargo clippy -- -W "clippy::$l"', 'cargo test -- "$filter"', 'npm test -- "$x"', 'npm test -w "packages/$p"', 'go run . "arg$x"', "python3 -m compileall src"]);
+});

@@ -368,6 +368,13 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   once, and past `--` nothing reads the operands (`cargo fmt -- --color $p`): past `--` no word
   built at run time is an option's value, clippy's lint levels aside; cargo's `--target` takes a
   target JSON's path too, so it is off the list.
+- Round 76: Opus 10, Sol 10. Round 77 (Neon 7): the value list was one for every tool (`-m` is
+  cargo's manifest path), a value attached with `=` passed unread (`bun test --preload="../$x"`,
+  `go build --overlay=...`, `uv --config-file=...`), and `go run`'s `.go` files and `bun test`'s
+  operands passed as program arguments: the list is by tool (`PROJECT_VALUE_OPTIONS`), read for
+  `opt value` and `opt=value` alike, any other option word built at run time is the decider's,
+  and only `bun run` and a `go run` of a package keep program arguments. `python -m compileall -i`
+  (a list file, printed; `-i.env`) asks.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
