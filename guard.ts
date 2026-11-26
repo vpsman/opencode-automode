@@ -4680,6 +4680,22 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     if (set) return "cmake -D sets a CMake variable outside a short list of harmless ones: many name a program, a script or compiler options the build runs";
     // `cmake --build <dir> -- <words>` hands the words to the build tool, make or ninja.
     // (Round 5: read from an allowlist, as make's file and directory checks need a place.)
+    // (Project review 7, round 86, Sol: `--target` values are handed to the build tool too,
+    // `--target SHELL=./sh`, `--target=-f../x.mk`, `-t 'a;b'`: one that is not a plain target name
+    // asks.)
+    if (own.includes("--build")) {
+      const before = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
+      const bad = (v: string | undefined) => v === undefined || v === "" || /^-|[=;\s$`'"\\]/.test(v);
+      for (let i = 0; i < before.length; i++) {
+        const a = before[i];
+        const attached = /^(--target=|-t)(.+)$/.exec(a);
+        if (attached && a !== "-t" && bad(attached[2])) return `cmake --build ${a.split("=")[0]}: a target the build tool may read as an option or a variable`;
+        if (a === "--target" || a === "-t") {
+          if (bad(before[i + 1])) return `cmake --build ${a}: a target the build tool may read as an option or a variable`;
+          for (let j = i + 1; j < before.length && !before[j].startsWith("-"); j++) if (bad(before[j])) return `cmake --build ${a}: a target the build tool may read as an option or a variable`;
+        }
+      }
+    }
     if (own.includes("--build") && args.includes("--")) {
       const word = args.slice(args.indexOf("--") + 1).find((w) => !/^(-j\d*|-l\d*|\d+|-k|-v|-n|--keep-going|--dry-run|-s|--silent|VERBOSE=\d)$/.test(w));
       if (word !== undefined) return `cmake --build -- ${word}: words for the build tool outside a short list (-j, -k, -v), which may name a makefile or a variable`;
@@ -4708,6 +4724,13 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     if (operands[0] === "devenv") return "meson devenv runs a command the call names";
     const word = own.find((a) => abbreviates(a, ["--wrapper", "--gdb-path"]));
     if (word) return `meson ${word.split("=")[0]} runs a program the call names`;
+    // (Project review 7, round 86, Opus: meson takes a prefix of `--ninja-args`, `--ninja-a=-f,x`;
+    // and `-Dc_args=-fplugin=./x.so`, `-Dc_link_args=`, hands the compiler options as gcc's or
+    // cmake's FLAGS do.)
+    const passed = own.find((a) => abbreviates(a, ["--ninja-args", "--vs-args", "--xcode-args"]));
+    if (passed) return `meson ${passed.split("=")[0]} hands its build tool arguments the rules do not read`;
+    const flags = own.find((a, i) => /^[\w.:-]*_args(=|$)/.test(a === "-D" ? (own[i + 1] ?? "") : a.startsWith("-D") ? a.slice(2) : a.startsWith("--") ? a.slice(2) : ""));
+    if (flags) return `meson ${flags.split("=")[0]} hands the compiler or linker options the call names`;
   }
   if (name === "mypy") {
     const word = own.find((a) => abbreviates(a, ["--python-executable", "--install-types"]));

@@ -5881,7 +5881,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // (Round 85, Opus: `meson compile --ninja-args=-f..` hands ninja words read from the build
   // directory, past ninja's own checks; just's `-d` moves it before it reads `--dotenv-path`,
   // and `--dotenv-filename` is looked for in every parent directory.)
-  if (name === "meson" && args.some((a) => /^--(ninja|vs|xcode)-args(=|$)/.test(a))) return classify("meson hands its build tool arguments the rules do not read");
+  if (name === "meson" && args.some((a) => /^--(ninja|vs|xcode)-args(=|$)/.test(a) || (/^--[a-z]/.test(a) && ["--ninja-args", "--vs-args", "--xcode-args"].some((o) => o.startsWith(a.split("=")[0])) && a.split("=")[0].length >= 3))) return classify("meson hands its build tool arguments the rules do not read");
   const justDir = (a: string) => /^(-d|--working-directory)(=|$)/.test(a) || /^-d./.test(a);
   if (name === "just" && (args.some((a) => /^--dotenv-filename(=|$)/.test(a)) || (args.some(justDir) && args.some((a, k) => a.startsWith("-") && !justDir(a) && !(k > 0 && /^(-d|--working-directory)$/.test(args[k - 1])))))) return classify("just in another working directory, or with a dotenv file looked for in parent directories");
   if (COMPILERS.test(name) && args.some((a) => /^--?working-directory(=|$)/.test(a))) return classify(`${name} -working-directory moves it before it reads its other paths`);

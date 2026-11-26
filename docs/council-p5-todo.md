@@ -411,6 +411,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   searched in parent directories): the value is read as it stands (go and cargo strip the `=`),
   and meson's `--ninja-args`/`--vs-args`/`--xcode-args`, just's `-d`/`--working-directory` with any other
   option, and `--dotenv-filename`, go to the decider.
+- Round 86 (Opus 7, Sol 8): cmake --build hands its `--target` values to make too (`--target
+  SHELL=./sh`, `--target=-f../x.mk`), meson takes a prefix of `--ninja-args` (`--ninja-a=`), and
+  meson's `-Dc_args=`/`-Dc_link_args=` hand the compiler options as gcc's do: a target that is
+  not a plain name, every prefix, and every `*_args` option ask. Notes left: just's `dir/recipe`
+  form and the build directory's own files (build.ninja, Makefile) are not read for a change
+  time; meson's `--native-file`/`--cross-file` are config.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

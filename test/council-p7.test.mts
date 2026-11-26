@@ -1046,3 +1046,9 @@ test("round 85 (Opus, Sol): make and ninja read an attached -C value as it stand
     fs.rmSync(path.join(base, "out"), { recursive: true, force: true });
   }
 });
+
+test("round 86 (Opus, Sol): cmake --build's targets that read as a build tool option or variable, meson's shortened --ninja-args and its -D<lang>_args ask", async () => {
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  await all("ask", ["cmake --build sub --target SHELL=./shell", "cmake --build sub --target=-f../outside/Makefile", "cmake --build sub -t 'a;-fx'", "meson compile -C build --ninja-a=-f,evil.ninja", "meson compile -C build --n=-f,x.ninja", "meson setup build2 -Dc_args=-fplugin=./x.so", "meson setup build2 -D c_link_args=-fuse-ld=./x.sh", "meson configure build -Dcpp_args=-B./"]);
+  await all("allow", ["cmake --build sub", "cmake --build sub --target all", "cmake --build sub -t foo bar", "meson compile -C build", "meson setup build2 -Dbuildtype=release"]);
+});
