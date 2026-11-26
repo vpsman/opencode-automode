@@ -5851,8 +5851,9 @@ function systemPlace(p: string): boolean {
 }
 
 // The options of go, cargo (and clippy past its `--`) and the other project tools that take a
-// value naming no file: a word built at run time after one of them is that value (round 74).
-const PROJECT_VALUE_OPTIONS = new Set(["-run", "-bench", "-benchtime", "-count", "-timeout", "-tags", "-ldflags", "-gcflags", "-asmflags", "-p", "-parallel", "-cpu", "-skip", "-shuffle", "-j", "--jobs", "-W", "-A", "-D", "-F", "--warn", "--allow", "--deny", "--forbid", "--features", "--target", "--profile", "--edition", "-k", "-m", "--test", "--bench", "--example", "--bin", "--package", "--color", "--message-format", "-t", "--testNamePattern", "--grep", "-g", "-w", "--workspace"]);
+// value naming no file: a word built at run time after one of them is that value (round 74; not
+// cargo's --target, which takes a target JSON's path too, round 75, Sol).
+const PROJECT_VALUE_OPTIONS = new Set(["-run", "-bench", "-benchtime", "-count", "-timeout", "-tags", "-ldflags", "-gcflags", "-asmflags", "-p", "-parallel", "-cpu", "-skip", "-shuffle", "-j", "--jobs", "-W", "-A", "-D", "-F", "--warn", "--allow", "--deny", "--forbid", "--features", "--profile", "--edition", "-k", "-m", "--test", "--bench", "--example", "--bin", "--package", "--color", "--message-format", "-t", "--testNamePattern", "--grep", "-g", "-w", "--workspace"]);
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
   if (!scope.root) return undefined;
   // (Cross-check, Opus: prettier's `--with-node-modules` or eslint's `--no-ignore` with a
@@ -5895,7 +5896,11 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 74, Opus, Sol: an option's value only after an option of this short list that takes
       // one and names no file, `go test -run "$T"`, `cargo clippy -- -W "clippy::$l"`; after any
       // other option, a flag that takes none, `cargo fmt -- -v "$1"`, the word is an operand.)
-      const optionValue = k > 0 && PROJECT_VALUE_OPTIONS.has(args[k - 1]);
+      // (Round 75, Opus: a word bash may split, `$p`, `$(...)`, `"$@"`, is several words, the first
+      // the value and the rest operands, and past `--` no check reads them: there only clippy's
+      // lint levels, whose words are lints, keep a value.)
+      const clippyLint = name === "cargo" && args[0] === "clippy" && /^(-[WADF]|--(warn|allow|deny|forbid))$/.test(args[k - 1] ?? "");
+      const optionValue = k > 0 && PROJECT_VALUE_OPTIONS.has(args[k - 1]) && (!pastDashes || clippyLint);
       const operand = !scriptArg && !optionValue && (pastDashes || !args[k].startsWith("-"));
       const loopVar = scope.binds || [...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => scope.loopValues?.has(m[1]) || scope.loopVars?.has(m[1]));
       if (operand || (loopVar && !scriptArg)) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time that its checks here do not read`);

@@ -364,6 +364,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 74 (Opus 8, Sol 8): any option before such a word made it a value, `cargo fmt -- -v "$1"`
   (`-v` takes none): a word built at run time is an option's value only after an option of a short
   list that takes one and names no file (rules.ts `PROJECT_VALUE_OPTIONS`); otherwise an operand.
+- Round 75 (Opus 8, Sol 8): a word bash splits (`$p`, `$(...)`, `"$@"`) is the value and operands at
+  once, and past `--` nothing reads the operands (`cargo fmt -- --color $p`): past `--` no word
+  built at run time is an option's value, clippy's lint levels aside; cargo's `--target` takes a
+  target JSON's path too, so it is off the list.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

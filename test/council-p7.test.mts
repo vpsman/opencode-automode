@@ -957,3 +957,8 @@ test("round 74 (Opus, Sol): a word built at run time is an option's value only a
   await all("ask", ['set -- .agents/a.rs; cargo fmt -- --verbose "$1"', 'set -- .agents/a.rs; cargo fmt -- -v "$1"', "cargo fmt -- -v $(git diff --name-only)", 'cargo fmt -- --edition 2021 -v "$1"']);
   await all("allow", ['go test -run "$T" ./...', 'cargo clippy -- -W "clippy::$l"', 'cargo test -- "$filter"', 'npm test -- "$x"', "make -j$(nproc)"]);
 });
+
+test("round 75 (Opus, Sol): past --, a word bash may split is no option's value (clippy's lint levels aside); cargo --target takes a path too", async () => {
+  await all("ask", ['p="never .agents/a.rs"; cargo fmt -- --color $p', "cargo fmt -- --color $(cat l)", 'set -- 2021 AGENTS.md; cargo fmt -- --edition "$@"', 'set -- target; cargo build --target "../$1.json"', 'cargo build --target "../$(date).json"']);
+  await all("allow", ['cargo clippy -- -W "clippy::$l"', 'go test -run "$T" ./...', 'cargo test -- "$filter"', 'npm test -w "packages/$p"']);
+});
