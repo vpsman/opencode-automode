@@ -994,3 +994,16 @@ test("round 81 (Opus, Sol): make's, go's and cargo's -C move the tool before it 
     fs.rmSync(path.join(base, "out"), { recursive: true, force: true });
   }
 });
+
+test("round 82 (Opus, Sol): make and ninja take C inside a cluster of flags that take no value, make any prefix of --directory, and ninja's -C moves it too", async () => {
+  fs.mkdirSync(path.join(base, "out"), { recursive: true });
+  fs.writeFileSync(path.join(base, "out", "Makefile"), "all:\n");
+  fs.writeFileSync(path.join(base, "out", "build.ninja"), "");
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  try {
+    await all("ask", ["cd sub && make -sC .. -f ../out/Makefile", "cd sub && make -kC.. -f ../out/Makefile", "cd sub && make --dir=.. -f ../out/Makefile", "cd sub && make --direc=.. -f ../out/Makefile", "cd sub && ninja -C .. -f ../out/build.ninja", "cd sub && ninja -vC .. -f ../out/build.ninja"]);
+    await all("allow", ["make -sC sub", "ninja -C build", "cd sub && make -C ..", "make -j4"]);
+  } finally {
+    fs.rmSync(path.join(base, "out"), { recursive: true, force: true });
+  }
+});

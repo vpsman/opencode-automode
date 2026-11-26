@@ -5876,15 +5876,21 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // are read from there, the directory's own word is not read again, and a directory built at
   // run time is the decider's.)
   const dirWords = new Set<number>();
-  if (["make", "gmake", "go", "cargo"].includes(name) && scope.cwd !== undefined) {
+  if (["make", "gmake", "go", "cargo", "ninja"].includes(name) && scope.cwd !== undefined) {
     let cwd = scope.cwd;
+    const makeLike = name.endsWith("make");
     for (let k = 0; k < args.length; k++) {
       const a = args[k];
       if (a === "--") break;
-      const sep = a === "-C" || (name.endsWith("make") && a === "--directory");
-      const eq = /^(-C=?|--directory=)(.+)$/.exec(a);
-      if (!sep && !eq) continue;
-      const value = sep ? args[k + 1] : eq![2];
+      // (Round 82, Opus, Sol: make and ninja take `C` inside a cluster of flags, `-sC ..`, `-vC..`,
+      // and make any prefix of `--directory`, `--dir=..`.)
+      // (Only flags that take no value before the C: `-fCustom.mk` is -f's value.)
+      const cluster = makeLike && !a.startsWith("--") ? /^-([bBdeiknpqrRsStvw]*)C(.*)$/.exec(a) : name === "ninja" && !a.startsWith("--") ? /^-([vn]*)C(.*)$/.exec(a) : null;
+      const long = makeLike && a.startsWith("--d") && "--directory".startsWith(a.split("=")[0]) && a.split("=")[0].length >= 4 ? a : undefined;
+      const sep = a === "-C" || (cluster !== null && cluster[2] === "") || (long !== undefined && !long.includes("="));
+      const eq = /^(-C=?)(.+)$/.exec(a);
+      const value = sep ? args[k + 1] : cluster ? cluster[2].replace(/^=/, "") : long ? long.slice(long.indexOf("=") + 1) : eq?.[2];
+      if (!sep && !cluster && !long && !eq) continue;
       const at = sep ? k + 1 : k;
       if (value === undefined) break;
       dirWords.add(at);

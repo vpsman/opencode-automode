@@ -393,6 +393,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   ../out/Makefile` ran an outside Makefile; `go -C sub fmt a.go` with sub/a.go a link to
   .agents): rules.ts projectToolPlaces and decide.ts's global-options re-check judge them from the
   `-C` directory, and one named at run time goes to the decider.
+- Round 82 (Opus 7, Sol 8): make and ninja take `C` inside a cluster of flags (`make -sC ..`,
+  `ninja -vC ..`), make takes any prefix of `--directory` (`--dir=..`), and ninja's `-C` was not
+  read at all: projectToolPlaces reads each, with only flags that take no value before the `C`
+  (`-fCustom.mk` stays -f's value).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
