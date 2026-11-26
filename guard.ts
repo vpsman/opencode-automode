@@ -8170,14 +8170,21 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
     // (Round 97, Sol, Opus: `--env`, `--runner`, `--preset`, `--snapshotSerializers`, `<rootDir>/x`:
     // every jest option's value that is a relative path or names `<rootDir>`, but those of the
     // options that take no file.)
-    const JEST_NO_FILE = /^(t|testnamepattern|w|maxworkers|coverage|collectcoverage|watch|watchall|ci|bail|b|silent|verbose|i|runinband|testpathpattern|testpathignorepatterns|testpathpatterns|selectprojects|shard|detectopenhandles|forceexit|passwithnotests|updatesnapshot|u|o|onlychanged|lastcommit|listtests|clearcache|cache|colors|debug|showconfig|errorondeprecated|logheapusage|nostacktrace|notify|json|usestderr|expand|e|all|watchman|testlocationinresults|detectleaks|injectglobals|randomize|seed|changedsince|outputfile|coveragedirectory|testtimeout|maxconcurrency|workeridlememorylimit)$/;
+    const JEST_NO_FILE = /^(testregex|testmatch|modulefileextensions|testfailureexitcode|coverageprovider|coveragereporters|collectcoveragefrom|findrelatedtests|t|testnamepattern|w|maxworkers|coverage|collectcoverage|watch|watchall|ci|bail|b|silent|verbose|i|runinband|testpathpattern|testpathignorepatterns|testpathpatterns|selectprojects|shard|detectopenhandles|forceexit|passwithnotests|updatesnapshot|u|o|onlychanged|lastcommit|listtests|clearcache|cache|colors|debug|showconfig|errorondeprecated|logheapusage|nostacktrace|notify|json|usestderr|expand|e|all|watchman|testlocationinresults|detectleaks|injectglobals|randomize|seed|changedsince|outputfile|coveragedirectory|testtimeout|maxconcurrency|workeridlememorylimit)$/;
+    // (Round 98, Opus, Sol, closed bluntly as the class circled: jest takes every word after an
+    // array option, `--setupFiles /abs/ok.js ./h.js`, a directory, `--projects p2`, and a short
+    // package name it prefixes, `--env h` (jest-environment-h): any value of an option outside the
+    // no-file list is the decider's, but jest's own names.)
+    const JEST_BUILTIN = /^(node|jsdom|happy-dom|edge-runtime|default|summary|github-actions|jest-circus|jest-jasmine2|v8|babel|text|lcov|json|html|clover|cobertura|text-summary)$/;
     if (name === "jest" && args.some((a, i) => {
       if (a.includes("<rootDir>")) return true;
       const key = /^--?([A-Za-z][\w-]*)/.exec(a)?.[1]?.replace(/-/g, "").toLowerCase();
       if (key === undefined || key.startsWith("no") && /^--no-/.test(a) || JEST_NO_FILE.test(key)) return false;
       const value = a.includes("=") ? a.slice(a.indexOf("=") + 1) : /^-[A-Za-z]./.test(a) && !a.startsWith("--") ? a.slice(2) : (args[i + 1] ?? "-").startsWith("-") ? undefined : args[i + 1];
-      return value !== undefined && !value.startsWith("/") && !value.startsWith("{") && (/^\./.test(value) || value.includes("/") || /\.([cm]?[jt]sx?|json)$/.test(value));
+      return value !== undefined && !value.startsWith("{") && !JEST_BUILTIN.test(value) && !/^(true|false|\d+%?)$/.test(value);
     })) add({ action: "classify", reason: "jest reads its option files from its rootDir, which a config may move" });
+    // (Round 98, Opus: vitest's `--environment h` is vitest-environment-h.)
+    if (name === "vitest" && args.some((a, i) => /^--environment(=|$)/.test(a) && !/^(node|jsdom|happy-dom|edge-runtime)$/.test(a.includes("=") ? a.slice(a.indexOf("=") + 1) : args[i + 1] ?? ""))) add({ action: "classify", reason: "vitest loads an environment package it names by prefix" });
     if (jsRunner && args.some((a) => /^--(rootDir|root-dir|roots|root|dir)(=|$)/.test(a) || (name === "vitest" && /^-r/.test(a)))) add({ action: "classify", reason: `${name} with another root directory, where the files it names are looked up` });
     if (pyTest || isPytestCall(name, args)) {
       const moved = ctx.allAssigned?.has("PYTHONPATH") || cmd.argv.some((w) => /^PYTHONPATH=/.test(w)) || process.env.PYTHONPATH !== undefined || args.some((a, i) => /pythonpath/i.test(a) && (/^(-o|--override-ini)/.test(a) || ["-o", "--override-ini"].includes(args[i - 1] ?? "")));

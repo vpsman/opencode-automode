@@ -468,6 +468,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `<rootDir>/x` were outside the round 96 list: the list is turned around, so any jest option's
   relative path or `<rootDir>` goes to the decider, but those of the options that take no file
   (`-t`, `-w`, `--coverage`, `--testPathPattern`, `--no-*`, ...).
+- Round 98 (Opus 7, Sol 8), closed bluntly as jest's module lookup circled a third round:
+  `--projects p2` (a directory), every word after an array option (`--setupFiles /abs/ok.js
+  ./h.js`) and a prefixed package name (`--env h` is jest-environment-h; vitest's `--environment
+  h`): any value of a jest option outside the no-file list goes to the decider, but jest's own
+  names (`jsdom`, `node`, ...).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

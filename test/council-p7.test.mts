@@ -1191,3 +1191,8 @@ test("round 97 (Opus, Sol): any jest option's relative path or <rootDir> goes to
   await all("ask", ["jest --env '<rootDir>/sub/h.js'", "cd src && jest --env ./h.js", "cd src && jest --env=./h", "cd src && jest --runner=./h.js", "cd src && jest --preset ./p", "cd src && jest --snapshotSerializers ./s.js", "cd src && jest --snapshot-serializers=./s.js", "jest --reporters=./r.js"]);
   await all("allow", ["jest", "jest --coverage src/a.test.js", "jest -t name", "jest --watch", "jest --testPathPattern src/foo", "jest --ci --bail src/a.test.js", "jest --no-cache src/a.test.js", "jest --env jsdom", "jest --maxWorkers=50%", "jest -i src/a.test.js"]);
 });
+
+test("round 98 (Opus, Sol): any value of a jest option outside the no-file list goes to the decider (a directory, every array word, a prefixed package name), but jest's own names; vitest's --environment package", async () => {
+  await all("ask", ["jest --projects p2", "jest --projects=p2", "cd src && jest --setupFiles /abs/proj/ok.js ./h.js", "jest --env h", "jest --testEnvironment h", "jest --runner r", "jest --preset p", "jest --watchPlugins w", "jest --testSequencer s", "vitest run --environment h"]);
+  await all("allow", ["jest", "jest --env jsdom", "jest --coverage src/a.test.js", "jest -t name", "jest --watch", "jest --testPathPattern src/foo", "jest --maxWorkers=50%", "jest --coverageReporters text", "vitest run --environment jsdom", "jest --silent=false"]);
+});
