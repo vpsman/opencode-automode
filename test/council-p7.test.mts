@@ -952,3 +952,8 @@ test("round 73 (Opus): any operand built at run time a project tool is given goe
   await all("ask", ['set -- .agents/a.go; go fmt -- "$1"', 'p=$(cat a); go fmt -- "$p"', 'go generate -- "$(cat a)"', 'printf -v p %s .agents/a.go; go fmt -- "$p"', 'go generate -- "$OLDPWD"', 'f=$(< a); cargo fmt -- --config-path "$f"']);
   await all("allow", ['go test -run "$T" ./...', "make -j$(nproc)", "cargo build -j$(nproc)", 'npm test -- "$x"', "go test ./..."]);
 });
+
+test("round 74 (Opus, Sol): a word built at run time is an option's value only after an option of the short list that takes one; after a flag it is an operand", async () => {
+  await all("ask", ['set -- .agents/a.rs; cargo fmt -- --verbose "$1"', 'set -- .agents/a.rs; cargo fmt -- -v "$1"', "cargo fmt -- -v $(git diff --name-only)", 'cargo fmt -- --edition 2021 -v "$1"']);
+  await all("allow", ['go test -run "$T" ./...', 'cargo clippy -- -W "clippy::$l"', 'cargo test -- "$filter"', 'npm test -- "$x"', "make -j$(nproc)"]);
+});

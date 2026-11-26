@@ -5850,6 +5850,9 @@ function systemPlace(p: string): boolean {
   }
 }
 
+// The options of go, cargo (and clippy past its `--`) and the other project tools that take a
+// value naming no file: a word built at run time after one of them is that value (round 74).
+const PROJECT_VALUE_OPTIONS = new Set(["-run", "-bench", "-benchtime", "-count", "-timeout", "-tags", "-ldflags", "-gcflags", "-asmflags", "-p", "-parallel", "-cpu", "-skip", "-shuffle", "-j", "--jobs", "-W", "-A", "-D", "-F", "--warn", "--allow", "--deny", "--forbid", "--features", "--target", "--profile", "--edition", "-k", "-m", "--test", "--bench", "--example", "--bin", "--package", "--color", "--message-format", "-t", "--testNamePattern", "--grep", "-g", "-w", "--workspace"]);
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
   if (!scope.root) return undefined;
   // (Cross-check, Opus: prettier's `--with-node-modules` or eslint's `--no-ignore` with a
@@ -5889,9 +5892,10 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // `go run`'s after the package, `go run . "arg$x"`.)
       const goRunPkg = name === "go" && args[0] === "run" ? args.findIndex((w, j) => j > 0 && !w.startsWith("-")) : -1;
       const scriptArg = (pastDashes && (["npm", "pnpm", "yarn", "bun"].includes(name) || (name === "cargo" && ["run", "test", "bench"].includes(args[0])))) || (goRunPkg > 0 && k > goRunPkg);
-      // (An option that names a file or a place takes a path, `cargo fmt -- --config-path "$f"`;
-      // another takes a value, `cargo clippy -- -W "clippy::$l"`, `go test -run "$T"`.)
-      const optionValue = k > 0 && args[k - 1] !== "--" && /^-[^=]*$/.test(args[k - 1]) && !/path|config|file|dir|manifest|root|project/i.test(args[k - 1]);
+      // (Round 74, Opus, Sol: an option's value only after an option of this short list that takes
+      // one and names no file, `go test -run "$T"`, `cargo clippy -- -W "clippy::$l"`; after any
+      // other option, a flag that takes none, `cargo fmt -- -v "$1"`, the word is an operand.)
+      const optionValue = k > 0 && PROJECT_VALUE_OPTIONS.has(args[k - 1]);
       const operand = !scriptArg && !optionValue && (pastDashes || !args[k].startsWith("-"));
       const loopVar = scope.binds || [...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => scope.loopValues?.has(m[1]) || scope.loopVars?.has(m[1]));
       if (operand || (loopVar && !scriptArg)) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time that its checks here do not read`);

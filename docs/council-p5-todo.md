@@ -361,6 +361,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   not one of an option that names a path (`--config-path`, `--manifest-path`), and a program's own
   arguments (an npm-family script's past `--`, `cargo run`/`test`/`bench`'s past `--`, `go run`'s
   after the package) stay with the checks that judge them.
+- Round 74 (Opus 8, Sol 8): any option before such a word made it a value, `cargo fmt -- -v "$1"`
+  (`-v` takes none): a word built at run time is an option's value only after an option of a short
+  list that takes one and names no file (rules.ts `PROJECT_VALUE_OPTIONS`); otherwise an operand.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
