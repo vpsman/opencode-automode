@@ -436,6 +436,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   eslint's `--parser ./p.js` imports a file; `nox -P ./py` and `tox --discover ./py` run the
   interpreter named: the subcommand is looked for among every operand, an attached `=x` is read
   both ways, `--parser` with a path is read for a change time, and those interpreters ask.
+- Round 91 (Opus 7, Sol 8): nox's interpreters in a cluster (`-rP ./py`), after a version (`-P
+  3.12 ./py`), `--force-pythons`, `--extra-python(s)`; tox's `--discover py` (a bare name is `./py`)
+  and `--installpkg`; and a test runner's option file attached with `=` (`vitest --config=v.ts`,
+  `jest --setupFiles=./h.js`): tempPython reads every nox and tox value (a `/`, or a file here,
+  for nox; anything but a system path for tox) and the attached files are read for a change time.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

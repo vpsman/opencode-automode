@@ -1104,3 +1104,16 @@ test("round 90 (Opus, Sol): vitest init and golangci-lint custom behind an optio
   await all("ask", ["vitest --root . init browser", "vitest --config vitest.config.ts init browser", "golangci-lint --color always custom", "nox -P ./py", "nox --force-python=./py -s t", "tox --discover ./py -e py"]);
   await all("allow", ["vitest run", "nox -P 3.12", "nox --force-venv-backend uv", "tox -e py", "eslint --parser espree a.js", "golangci-lint run"]);
 });
+
+test("round 91 (Opus, Sol): nox's interpreters in every spelling and value, tox's --discover bare name, and a test runner's option file attached with = are read", async () => {
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 1100));
+  for (const f of ["py", "v.config.ts", "h.js"]) fs.writeFileSync(path.join(repo, f), "x");
+  try {
+    for (const c of ["vitest --config=v.config.ts", "jest --setupFiles=./h.js", "mocha --require=./h.js", "bun test --preload=./h.js"]) assert.notEqual((await decideShell(guard, ss, repo, c)).effect, "allow", c);
+    await all("ask", ["nox -rP ./py -s t", "nox -xP./py -s t", "nox -P 3.12 ./py -s t", "nox --force-pythons ./py -s t", "nox --extra-pythons=./py -s t", "nox -P py", "tox --discover py -e x", "tox -e x --discover py", "tox --installpkg dist/x.tar.gz"]);
+  } finally {
+    for (const f of ["py", "v.config.ts", "h.js"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+  await all("allow", ["nox -P 3.12 -s t", "nox -s tests", "tox -e py", "tox --discover /usr/bin/python3 -e x", "vitest --reporter=verbose", "jest --coverage=false"]);
+});

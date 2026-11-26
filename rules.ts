@@ -5826,6 +5826,16 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     const p = resolveWord(v, scope);
     if (p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined) return classify(`${name} runs the python or installs the package at ${v}, in a temp directory, which another program may have put there`);
   }
+  // (Project review 7, rounds 90-91, Opus, Sol: tox's `--discover py` runs `./py` (a bare name is
+  // a path to virtualenv), `--installpkg` builds the package it names, and nox's interpreters in
+  // every spelling, `-rP ./py`, `-P 3.12 ./py`, `--extra-pythons=./py`, run the file named: a value
+  // other than a system path, for tox, or one with a `/` or naming a file here, for nox, is the
+  // decider's.)
+  for (const v of named) {
+    const p = resolveWord(v, scope);
+    if (name === "tox" && !(v.startsWith("/") && p && systemPlace(p))) return classify(`tox runs the interpreter or builds the package at ${v || "a value it reads"}`);
+    if (name === "nox" && (v === "" || v.includes("/") || (p !== undefined && fs.existsSync(p)))) return classify(`nox runs the interpreter at ${v || "a value it reads"}`);
+  }
   return undefined;
 }
 

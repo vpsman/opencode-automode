@@ -4744,9 +4744,7 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     if (sub) return `tox ${sub} runs a command the call names`;
     const word = own.find((a) => (/^-[a-zA-Z]*x/.test(a) && !a.startsWith("--")) || abbreviates(a, ["--override"]));
     if (word) return `tox ${word.split("=")[0]} overrides tox's config, the commands it runs among it`;
-    // (Round 90, Opus: `--discover ./py` runs each interpreter it names to ask for its version.)
-    const at = own.findIndex((a) => abbreviates(a, ["--discover"]) && a.split("=")[0].length >= 4);
-    if (at >= 0 && (own[at].includes("=") ? own.slice(at) : own.slice(at + 1)).some((a) => a.includes("/"))) return "tox --discover runs the interpreters the call names";
+    // (Round 90-91, Opus: `--discover ./py`, `--discover py`: rules.ts tempPython reads every value.)
   }
   if (name === "meson") {
     if (operands[0] === "devenv") return "meson devenv runs a command the call names";
@@ -4774,9 +4772,7 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     if (word) return "pyright --pythonpath runs the interpreter the call names";
   }
   if (name === "nox") {
-    // (Round 90, Opus: `-P ./py`, `--force-python=./py` run the interpreter the call names.)
-    const forced = own.find((a, i) => (/^-P./.test(a) && a.includes("/")) || (a === "-P" && (own[i + 1] ?? "").includes("/")) || (abbreviates(a, ["--force-python"]) && a.split("=")[0].length >= 9 && (a.includes("=") ? a : (own[i + 1] ?? "")).includes("/")));
-    if (forced) return `nox ${forced.split("=")[0].slice(0, 2) === "-P" ? "-P" : "--force-python"} runs the interpreter the call names`;
+    // (Round 90-91: nox's interpreters, every spelling and value, are read in rules.ts tempPython.)
     const word = own.find((a) => abbreviates(a, ["--noxfile"]) && a.split("=")[0] !== "--noxfile");
     if (word) return `nox ${word.split("=")[0]} is a shortened --noxfile, a file nox runs`;
   }
@@ -8127,6 +8123,15 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
     // `go run x.go`: judged by its change time too, where it names a file.)
     // (Round 6: `pytest tests/test_a.py::test_one` names the file before the `::`.)
     if (SHELLS.has(name) || INTERPRETERS.has(name) || FILE_RUNNERS.has(name) || /^python3?(\.\d+)?$/.test(name)) for (const f of files) runs(f.includes("::") ? f.replace(/::.*$/, "") : f, FILE_RUNNERS.has(name) || f.includes("::") ? "file" : false);
+    // (Project review 7, round 91, Opus: an option's file attached with `=`, `vitest --config=v.ts`,
+    // `jest --setupFiles=./h.js`, `mocha --require=./h.js`, `bun test --preload=./h.js`, is read for
+    // a change time as the spaced spelling is.)
+    if (FILE_RUNNERS.has(name) || (name === "bun" && args[0] === "test")) {
+      for (const a of dashes < 0 ? args : args.slice(0, dashes)) {
+        const m = /^--?[\w-]+=(.+)$/s.exec(a);
+        if (m) for (const v of m[1].split(",")) if (v) runs(v, "file");
+      }
+    }
     if (INTERPRETERS.has(name) || /^python3?(\.\d+)?$/.test(name)) {
       // -m/-c/-e execute a module or inline code, not their next operand as a script path.
       if (!args.some((a) => /^(-m|-c|-e|--eval|--print)$/.test(a))) {
