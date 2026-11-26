@@ -9138,10 +9138,20 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
   // (Round 106, Opus: pipenv reads a Pipfile upward, go a go.mod; pytest imports a package's
   // modules by their dotted name from the first directory above with no __init__.py, so a written
   // `../__init__.py` runs, and in a package root any `../x.py` may shadow an import.)
-  const pyRunner = /^(pytest|py\.test|python\d*(\.\d+)?|tox|nox|uv|poetry|pdm|hatch|pipenv)$/.test(name);
-  const packageRoot = pyRunner && dirs.some((p) => fs.existsSync(path.join(p, "__init__.py")));
-  const upward = (b: string) => UPWARD.test(b) || new RegExp(UPWARD.source, "i").test(b) || /^(pipfile(\.lock)?|go\.(mod|sum))$/i.test(b) || b.startsWith(".") || /\.(toml|ini|cfg|jsonc?|ya?ml|[cm]?js|[cm]?ts)$/i.test(b) || (pyRunner && (b === "__init__.py" || (packageRoot && b.endsWith(".py"))));
+  // (Round 107, Opus: for every runner, `make test` or `npm test` may run pytest; and above a
+  // package root a whole package, `../requests/__init__.py`, or a `.pyc`, shadows an import: any
+  // write in or below a writable directory above such a place counts.)
+  const packageRoot = dirs.some((p) => fs.existsSync(path.join(p, "__init__.py")));
+  const upward = (b: string) => UPWARD.test(b) || new RegExp(UPWARD.source, "i").test(b) || /^(pipfile(\.lock)?|go\.(mod|sum))$/i.test(b) || b.startsWith(".") || /\.(toml|ini|cfg|jsonc?|ya?ml|[cm]?js|[cm]?ts)$/i.test(b) || b === "__init__.py";
+  const underAncestor = (w: string) => dirs.some((p) => {
+    for (let h = path.dirname(p); h !== "/" && h !== path.dirname(h); h = path.dirname(h)) {
+      if (ctx.inProject?.(h)) continue;
+      if (writableDir(h) && within(w, h)) return true;
+    }
+    return false;
+  });
   const above = (w: string) => {
+    if (packageRoot && underAncestor(w)) return true;
     const d = path.dirname(w);
     if (d !== "/" && dirs.some((p) => within(p, d) && (!!ctx.inProject?.(d) || (!ctx.inProject?.(p) && writableDir(d))))) return true;
     const holders = [upward(path.basename(w)) ? d : undefined, UPWARD_DIR.test(path.basename(d)) ? path.dirname(d) : undefined, UPWARD_DIR.test(path.basename(path.dirname(d))) ? path.dirname(path.dirname(d)) : undefined];

@@ -510,6 +510,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   above with no `__init__.py` (a written `../__init__.py` runs; any `../x.py` may shadow an import),
   and pipenv reads a `../Pipfile` upward: for Python runners a written `__init__.py` above counts,
   and so does any `.py` where the runner's place is a package; Pipfile and go.mod count too.
+- Round 107 (Opus 8, Sol 10): a whole package above a package root (`../requests/__init__.py`,
+  a `.pyc`) and runners that run pytest (`make test`, `npm test`) slipped past round 106's names:
+  above a package root any write in or below a writable directory counts, for every runner, and
+  `__init__.py` counts for every runner.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

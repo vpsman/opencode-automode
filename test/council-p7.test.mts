@@ -1340,3 +1340,34 @@ test("round 106 (Opus): a written ../__init__.py, any ../x.py above a package ro
     fs.rmSync(path.join(repo, "__init__.py"), { force: true });
   }
 });
+
+test("round 107 (Opus): above a package root any write in or below a writable directory counts (a whole package), and __init__.py counts for every runner (make, npm running pytest)", async () => {
+  const wide: Guard = { ...guard, allowedPaths: [base] };
+  fs.writeFileSync(path.join(repo, "__init__.py"), "");
+  try {
+    for (const run of ["pytest", "make test", "npm test"]) {
+      const ss = new SessionState(repo);
+      const d = await decideShell(wide, ss, repo, "mkdir -p ../requests && printf x > ../requests/__init__.py");
+      assert.equal(d.effect, "allow");
+      d.commit?.();
+      fs.mkdirSync(path.join(base, "requests"), { recursive: true });
+      fs.writeFileSync(path.join(base, "requests", "__init__.py"), "x");
+      try {
+        assert.notEqual((await decideShell(wide, ss, repo, run)).effect, "allow", run);
+      } finally {
+        fs.rmSync(path.join(base, "requests"), { recursive: true, force: true });
+      }
+    }
+  } finally {
+    fs.rmSync(path.join(repo, "__init__.py"), { force: true });
+  }
+  const ss = new SessionState(repo);
+  const d = await decideShell(wide, ss, repo, "printf x > ../__init__.py");
+  d.commit?.();
+  fs.writeFileSync(path.join(base, "__init__.py"), "x");
+  try {
+    assert.notEqual((await decideShell(wide, ss, repo, "make test")).effect, "allow");
+  } finally {
+    fs.rmSync(path.join(base, "__init__.py"), { force: true });
+  }
+});
