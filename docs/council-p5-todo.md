@@ -514,6 +514,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   a `.pyc`) and runners that run pytest (`make test`, `npm test`) slipped past round 106's names:
   above a package root any write in or below a writable directory counts, for every runner, and
   `__init__.py` counts for every runner.
+- Round 108 (Opus 8, Sol 8): an unlisted write (`tar -xf x.tar -C ../.cargo`, `-C ../requests`
+  above a package root) and a `../node_modules/.bin/node` before `make test` (which runs npm)
+  slipped past the upward reading: an unlisted mark is judged as any file in its directory, and a
+  write with a node_modules in its path above the place counts for every runner. Notes left:
+  `../Directory.Build.props`, `../settings.gradle.kts`, `../.mvn/` (their tools go to the model).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

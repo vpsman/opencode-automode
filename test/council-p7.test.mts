@@ -1371,3 +1371,29 @@ test("round 107 (Opus): above a package root any write in or below a writable di
     fs.rmSync(path.join(base, "__init__.py"), { force: true });
   }
 });
+
+test("round 108 (Opus, Sol): an unlisted write into an upward config or import place, and a node_modules write above the project, count for every runner", async () => {
+  const wide: Guard = { ...guard, allowedPaths: [base] };
+  const seq = async (setup: string, runs: string[], expected: "allow" | "not") => {
+    const ss = new SessionState(repo);
+    const d = await decideShell(wide, ss, repo, setup);
+    assert.equal(d.effect, "allow", setup);
+    d.commit?.();
+    for (const run of runs) {
+      const got = (await decideShell(wide, ss, repo, run)).effect;
+      if (expected === "allow") assert.equal(got, "allow", `${setup} then ${run}`);
+      else assert.notEqual(got, "allow", `${setup} then ${run}`);
+    }
+  };
+  fs.writeFileSync(path.join(repo, "x.tar"), "");
+  try {
+    await seq("tar -xf x.tar -C ../.cargo", ["cargo build"], "not");
+    await seq("mkdir -p ../node_modules/.bin && printf x > ../node_modules/.bin/node", ["make test", "just test"], "not");
+    await seq("tar -xf x.tar -C ../requests", ["pytest", "cargo build"], "allow");
+    fs.writeFileSync(path.join(repo, "__init__.py"), "");
+    await seq("tar -xf x.tar -C ../requests", ["pytest", "make test"], "not");
+  } finally {
+    for (const f of ["x.tar", "__init__.py"]) fs.rmSync(path.join(repo, f), { force: true });
+    fs.rmSync(path.join(base, "node_modules"), { recursive: true, force: true });
+  }
+});

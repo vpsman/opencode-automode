@@ -9150,8 +9150,12 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
     }
     return false;
   });
+  // (Round 108, Opus: `make test` and `just test` run npm or npx, whose PATH and module search
+  // take every node_modules above: a write with a node_modules in its path above the place counts
+  // for every runner.)
   const above = (w: string) => {
     if (packageRoot && underAncestor(w)) return true;
+    if (/(^|\/)node_modules(\/|$)/.test(w) && underAncestor(w)) return true;
     const d = path.dirname(w);
     if (d !== "/" && dirs.some((p) => within(p, d) && (!!ctx.inProject?.(d) || (!ctx.inProject?.(p) && writableDir(d))))) return true;
     const holders = [upward(path.basename(w)) ? d : undefined, UPWARD_DIR.test(path.basename(d)) ? path.dirname(d) : undefined, UPWARD_DIR.test(path.basename(path.dirname(d))) ? path.dirname(path.dirname(d)) : undefined];
@@ -9165,7 +9169,9 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
     const shown = hits.slice(0, 3).map((w) => path.relative(at, w) || path.basename(w));
     return { action: "classify", reason: `runs ${what} after this session wrote ${shown.join(", ")}${hits.length > 3 ? ` and ${hits.length - 3} more` : ""}`, files: hits.slice(0, 3).filter(isFile) };
   }
-  const mark = unlisted.find((m) => anywhere || dirs.some((p) => within(m, p) || within(p, m)));
+  // (Round 108, Sol: an unlisted write, `tar -xf x.tar -C ../.cargo`, may hold any file there: it is
+  // judged as a write of a dotfile in it, and above a package root or in a node_modules as any.)
+  const mark = unlisted.find((m) => anywhere || dirs.some((p) => within(m, p) || within(p, m)) || above(path.join(m, ".unlisted")) || above(path.join(m, "unlisted", ".unlisted")));
   if (mark) return { action: "classify", reason: `runs ${what} where this session wrote files the check cannot list (${mark})` };
   return undefined;
 }
