@@ -5596,7 +5596,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
         let where = at;
         let placeUnknown = false;
         for (let i = 0; i < removed.length; i++) {
-          const m = /^(-C|--dir|--cwd|--prefix|--directory|--project|--manifest-path)(=(.*))?$/.exec(removed[i]);
+          const m = /^(-C|--C|--dir|--cwd|--prefix|--directory|--project|--manifest-path)(=(.*))?$/.exec(removed[i]);
           const attached = /^-C(.+)$/.exec(removed[i]);
           const value = m ? (m[3] ?? removed[i + 1]) : attached?.[1];
           if (value === undefined) continue;

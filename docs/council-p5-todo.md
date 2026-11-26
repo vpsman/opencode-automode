@@ -397,6 +397,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `ninja -vC ..`), make takes any prefix of `--directory` (`--dir=..`), and ninja's `-C` was not
   read at all: projectToolPlaces reads each, with only flags that take no value before the `C`
   (`-fCustom.mk` stays -f's value).
+- Round 83 (Opus 8, Sol 8): go reads `--C`/`--C=..` as `-C`, ctest's `--test-dir` moves it before
+  it reads `--resource-spec-file`/`--tests-from-file`, and a compiler's `-working-directory` moves
+  it too: projectToolPlaces reads the first two (ctest's `-C` stays the configuration), the
+  third goes to the decider, and decide.ts's global-options re-check reads `--C`.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

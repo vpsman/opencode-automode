@@ -1007,3 +1007,16 @@ test("round 82 (Opus, Sol): make and ninja take C inside a cluster of flags that
     fs.rmSync(path.join(base, "out"), { recursive: true, force: true });
   }
 });
+
+test("round 83 (Opus, Sol): go's --C, ctest's --test-dir and a compiler's -working-directory move the tool before it reads its other paths", async () => {
+  fs.mkdirSync(path.join(base, "out"), { recursive: true });
+  fs.writeFileSync(path.join(base, "out", "spec.json"), "{}");
+  fs.writeFileSync(path.join(base, "out", "main.go"), "package main\n");
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  try {
+    await all("ask", ["cd sub && ctest --test-dir .. --resource-spec-file ../out/spec.json", "cd sub && ctest --test-dir=.. --tests-from-file ../out/spec.json", "cd sub && go run --C .. ../out/main.go", "cd sub && go test --C=.. -c -o ../t.test ./...", "cd sub && clang -working-directory .. -c ../x.c -o ../x.o"]);
+    await all("allow", ["ctest -C Release", "ctest --test-dir build", "go build --C sub ./...", "go -C sub test ./...", "clang -c x.c"]);
+  } finally {
+    fs.rmSync(path.join(base, "out"), { recursive: true, force: true });
+  }
+});

@@ -5876,9 +5876,17 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // are read from there, the directory's own word is not read again, and a directory built at
   // run time is the decider's.)
   const dirWords = new Set<number>();
-  if (["make", "gmake", "go", "cargo", "ninja"].includes(name) && scope.cwd !== undefined) {
+  // (Round 83, Opus: clang's `-working-directory` moves it before it reads its inputs; a rare
+  // option, so the decider's.)
+  if (COMPILERS.test(name) && args.some((a) => /^--?working-directory(=|$)/.test(a))) return classify(`${name} -working-directory moves it before it reads its other paths`);
+  if (["make", "gmake", "go", "cargo", "ninja", "ctest"].includes(name) && scope.cwd !== undefined) {
     let cwd = scope.cwd;
     const makeLike = name.endsWith("make");
+    // (Round 83, Sol: ctest's `--test-dir` moves it before it reads `--resource-spec-file`,
+    // `--tests-from-file`; its `-C` is the build configuration, no directory. Opus: go reads
+    // `--C`, `--C=..` as `-C`.)
+    const cWord = name === "go" ? /^--?C$/ : name === "ctest" ? /^--test-dir$/ : /^-C$/;
+    const cEq = name === "go" ? /^(--?C=?)(.+)$/ : name === "ctest" ? /^(--test-dir=)(.+)$/ : /^(-C=?)(.+)$/;
     for (let k = 0; k < args.length; k++) {
       const a = args[k];
       if (a === "--") break;
@@ -5887,8 +5895,8 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Only flags that take no value before the C: `-fCustom.mk` is -f's value.)
       const cluster = makeLike && !a.startsWith("--") ? /^-([bBdeiknpqrRsStvw]*)C(.*)$/.exec(a) : name === "ninja" && !a.startsWith("--") ? /^-([vn]*)C(.*)$/.exec(a) : null;
       const long = makeLike && a.startsWith("--d") && "--directory".startsWith(a.split("=")[0]) && a.split("=")[0].length >= 4 ? a : undefined;
-      const sep = a === "-C" || (cluster !== null && cluster[2] === "") || (long !== undefined && !long.includes("="));
-      const eq = /^(-C=?)(.+)$/.exec(a);
+      const sep = cWord.test(a) || (cluster !== null && cluster[2] === "") || (long !== undefined && !long.includes("="));
+      const eq = cEq.exec(a);
       const value = sep ? args[k + 1] : cluster ? cluster[2].replace(/^=/, "") : long ? long.slice(long.indexOf("=") + 1) : eq?.[2];
       if (!sep && !cluster && !long && !eq) continue;
       const at = sep ? k + 1 : k;
