@@ -922,3 +922,8 @@ test("round 66 (Neon): a PEM backup is judged by its name, never by the original
     for (const f of Object.keys(files)) fs.rmSync(path.join(repo, f), { force: true });
   }
 });
+
+test("round 68 (Neon): a dev tool's glob with `**` joined to text in a part crosses directories: the decider's", async () => {
+  await all("ask", ['prettier --write "{docs,sub/**}.md"', 'prettier --write "{a,sub/**}.json"', 'eslint --fix "{a,sub/**}.json"', 'markdownlint --fix "{a,sub/**}.md"', 'prettier --write "**.md"']);
+  await all("allow", ['prettier --write "src/**/*.ts"', 'prettier --write "src/*.ts"']);
+});

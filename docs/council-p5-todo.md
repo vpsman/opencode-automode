@@ -333,6 +333,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   (`server.pem.bak~`); `git apply` and `git am` that apply go to the decider, as patch does (a
   `copy from .env` diff, the index too with `--cached`); apply's checking and summing up, and
   am's abort, quit and showing, pass. The dev-tool glob walk holds no PEM proof.
+- Round 67: Opus 10, Sol 10. Round 68 (Neon 8): a dev tool's glob with `**` joined to text in a
+  part (`{docs,sub/**}.md` expands to `sub/**.md`; `**.md`) crosses directories in picomatch and
+  tinyglobby, which the walk read as `*`: the decider's. Neon's note: sandbox.ts ignores a relative
+  XDG value, as rules.ts does.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

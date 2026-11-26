@@ -5655,6 +5655,10 @@ function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, 
     if (!/[*?[\\]/.test(w)) continue;
     if (scope.cwd === undefined && !w.startsWith("/")) return null;
     const parts = w.split("/").filter((p, k) => p !== "" || k === 0);
+    // (Project review 7, round 68, Neon: a `**` joined to text in a part, `sub/**.md` from
+    // `{docs,sub/**}.md`, `**.md`, crosses directories in picomatch and tinyglobby, which this walk,
+    // reading it as `*`, does not follow: the decider's.)
+    if (parts.some((p) => p.includes("**") && p !== "**")) return null;
     let at = w.startsWith("/") ? "/" : scope.cwd!;
     let i = w.startsWith("/") ? 1 : 0;
     for (; i < parts.length && !/[*?[\\]/.test(parts[i]); i++) at = path.join(at, parts[i]);
