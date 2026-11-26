@@ -1249,3 +1249,18 @@ test("round 102 (Opus): npm, pnpm and yarn scripts run with every node_modules/.
     fs.rmSync(path.join(repo, "package.json"), { force: true });
   }
 });
+
+test("round 103 (Opus, Sol): the package manager's selected directories and workspaces are read, any node_modules/.bin above the project and any write with a node_modules in its path send the call to the decider; bun too", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"scripts":{"build":"rm -rf dist"}}');
+  fs.mkdirSync(path.join(repo, "sub", "node_modules", ".bin"), { recursive: true });
+  fs.symlinkSync("/bin/true", path.join(repo, "sub", "node_modules", ".bin", "node"));
+  try {
+    await all("ask", ["npm --prefix sub test", "npm test --prefix sub", "pnpm --dir sub test", "yarn --cwd sub test", "pnpm --filter web test"]);
+    fs.rmSync(path.join(repo, "sub"), { recursive: true, force: true });
+    await all("allow", ["npm run build", "bun run build", "pnpm --filter web test"]);
+    fs.mkdirSync(path.join(base, "node_modules", ".bin"), { recursive: true });
+    await all("ask", ["npm run build", "pnpm run build", "yarn build", "bun run build"]);
+  } finally {
+    for (const f of [path.join(base, "node_modules"), path.join(repo, "sub"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});

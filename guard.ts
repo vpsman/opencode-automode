@@ -8222,24 +8222,60 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
     // (Project review 7, round 102, Opus: npm, pnpm and yarn put every node_modules/.bin from the
     // project up to / in front of the PATH their scripts run with: a `sh` or `node` there runs in
     // place of the real one, and a write there may shadow any word of a script.)
-    if (/^(npm|pnpm|yarn)$/.test(name)) {
-      let dir = ctx.cwdOf?.(cmd);
-      let shadow: string | undefined = dir === undefined ? "a directory the check cannot place" : undefined;
-      for (let k = 0; dir !== undefined && k < 64 && !shadow; k++) {
-        for (const b of ["sh", "node"]) {
-          const f = path.join(dir, "node_modules", ".bin", b);
-          try {
-            fs.accessSync(fs.realpathSync(f), fs.constants.X_OK);
-            shadow = f;
-          } catch {
-            // Not there, or not a program the PATH search would run.
-          }
-        }
-        const up = path.dirname(dir);
-        if (up === dir) break;
-        dir = up;
+    // (Round 103, Sol: and from the directory `--prefix`, `-C`, `--dir`, `--cwd` select, or every
+    // package's with a workspace option; Opus: any node_modules/.bin outside the project, whatever
+    // it holds, and any write with a node_modules in its path (a rename into place); bun too.)
+    if (/^(npm|pnpm|yarn|bun)$/.test(name)) {
+      const cwd = ctx.cwdOf?.(cmd);
+      const root = ctx.scope?.root;
+      const starts: (string | undefined)[] = [cwd];
+      for (const [k, a] of args.entries()) {
+        const m = /^(--prefix|-C|--dir|--cwd)(=(.*))?$/.exec(a) ?? (/^-C./.test(a) ? [a, "-C", "=", a.slice(2)] : null);
+        if (!m) continue;
+        const v = m[2] ? m[3] : args[k + 1];
+        starts.push(v === undefined || /[$`]/.test(v) || cwd === undefined ? undefined : path.resolve(cwd, v));
       }
-      const wroteBin = [...written].find((p) => /\/node_modules\/\.bin\//.test(p));
+      if (root && args.some((a) => /^(-w|--workspace|--workspaces|-ws|--filter|-F|-r|--recursive|workspace|workspaces)(=|$)/.test(a))) {
+        const walk = (d: string, depth: number) => {
+          if (depth > 4) return;
+          let entries: fs.Dirent[] = [];
+          try {
+            entries = fs.readdirSync(d, { withFileTypes: true });
+          } catch {
+            return;
+          }
+          for (const e of entries) if (e.isDirectory() && e.name !== "node_modules" && e.name !== ".git") {
+            starts.push(path.join(d, e.name));
+            walk(path.join(d, e.name), depth + 1);
+          }
+        };
+        walk(root, 0);
+      }
+      const inProject = (p: string) => root !== undefined && (p === root || p.startsWith(root + "/"));
+      let shadow: string | undefined;
+      for (const start of starts) {
+        if (start === undefined) {
+          shadow ??= "a directory the check cannot place";
+          continue;
+        }
+        let dir = start;
+        for (let k = 0; k < 64 && !shadow; k++) {
+          const bin = path.join(dir, "node_modules", ".bin");
+          if (!inProject(dir) && fs.existsSync(bin)) shadow = bin;
+          else for (const b of ["sh", "node"]) {
+            try {
+              fs.accessSync(fs.realpathSync(path.join(bin, b)), fs.constants.X_OK);
+              shadow = path.join(bin, b);
+            } catch {
+              // Not there, or not a program the PATH search would run.
+            }
+          }
+          const up = path.dirname(dir);
+          if (up === dir) break;
+          dir = up;
+        }
+      }
+      const wroteBin = [...written].find((p) => /(^|\/)node_modules(\/|$)/.test(p));
       if (shadow || wroteBin) add({ action: "classify", reason: `${name} runs its scripts with ${shadow ?? wroteBin} in front of the PATH` });
     }
     // (Round 98, Opus: vitest's `--environment h` is vitest-environment-h.)

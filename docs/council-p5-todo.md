@@ -490,6 +490,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 102 (Opus 8, Sol 10): npm's scripts run with every node_modules/.bin from the project up
   to / in front of the PATH (as npx's, which npmShadow read): a `sh` or `node` there, or a write
   under a node_modules/.bin, sends an npm, pnpm or yarn call to the decider.
+- Round 103 (Opus 8, Sol 9): `npm --prefix sub test` (and `-C`, `--dir`, `--cwd`, workspaces)
+  was walked from the shell's directory, a rename into place (`mv ../x ../node_modules`) and any
+  word of a script but sh and node shadowed from above, and bun was not read: the selected
+  directories and every package's are walked, any node_modules/.bin outside the project, or any
+  write with a node_modules in its path, sends npm, pnpm, yarn or bun to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
