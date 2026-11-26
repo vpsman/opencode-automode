@@ -353,6 +353,14 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   fmt -- --config-path "$p"`): any curl or wget word built at run time, and a loop's variable a
   project tool is given (rules.ts projectToolPlaces), go to the decider. (Other words built at run
   time stay with the checks that judge them: `make -j$(nproc)`, `go test -run "$T"`.)
+- Round 73 (Opus 8, Sol 8): the loop tracking skips a loop whose values hold a blank and a subshell,
+  and a binding list misses the rest (`set --`, `p=$(...)`, `printf -v`, the environment): any
+  operand built at run time a project tool is given goes to the decider, whatever bound it, and in
+  a command that binds a variable (for, select, read, mapfile, readarray) any word built at run
+  time does; an option's value (`go test -run "$T"`, `-j$(nproc)`, `clippy -- -W "clippy::$l"`),
+  not one of an option that names a path (`--config-path`, `--manifest-path`), and a program's own
+  arguments (an npm-family script's past `--`, `cargo run`/`test`/`bench`'s past `--`, `go run`'s
+  after the package) stay with the checks that judge them.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

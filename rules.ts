@@ -171,6 +171,9 @@ export interface Scope {
   loopVars?: Set<string>;
   // The words, globs included, that the variable of a `for` loop takes in turn.
   loopValues?: Map<string, string[]>;
+  // The command binds a variable to values it reads or loops over (for, select, read, mapfile,
+  // readarray), anywhere, in a subshell too (project review 7, round 73).
+  binds?: boolean;
   // Symbolic links the command being checked creates, to the path each leads to.
   links?: Map<string, string>;
   // True for a path the caller protects by name (decide.ts: `.git`, opencode's project files, a
@@ -5428,6 +5431,8 @@ function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
   let verdict: Verdict = parsed.opaque ? classify("shell syntax the rules do not model") : ALLOW;
   // Relative paths are only trusted while the working directory is known.
   const local: Scope = { ...scope, vars: new Map(), loopVars: new Set(), loopValues: new Map(), links: new Map(scope.links ?? []) };
+  const BINDERS = ["for", "select", "read", "mapfile", "readarray"];
+  if (parsed.cmds.some((c) => BINDERS.includes(c.argv[0]) || (["while", "until", "if", "!"].includes(c.argv[0]) && BINDERS.includes(c.argv[1])))) local.binds = true;
   const hasCd = parsed.cmds.some((c) => ["cd", "pushd", "popd"].includes(c.argv[0]));
   if (hasCd && parsed.grouped) local.cwd = undefined;
   // A variable is followed only when the command names it once, in the assignment, and at the
@@ -5874,10 +5879,22 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // readers and dev tools, `for p in .agents/a.go; do go fmt -- "$p"; done`, is the decider's
     // here, for every project tool.)
     if (/[$`]/.test(plain) && dyn(k)) {
-      // (Only a loop's variable: other words built at run time are judged in runtimeReads and the
-      // tools' own checks, `make -j$(nproc)`, `go test -run "$T"`.)
-      const loopVar = [...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => scope.loopValues?.has(m[1]) || scope.loopVars?.has(m[1]));
-      if (loopVar) verdict ??= classify(`${name} is given ${args[k]}, a loop's value its checks here do not read`);
+      // (Round 73, Opus, Sol: and any operand built at run time, whatever bound it, a positional
+      // parameter, `$(...)`, `printf -v`, the environment, `go fmt -- "$1"`, `go generate --
+      // "$(cat a)"`: an option's value (`go test -run "$T"`, `-j$(nproc)`) and an npm-family
+      // script's own arguments past `--` stay with the checks that judge them.)
+      const pastDashes = args.slice(0, k).includes("--");
+      // (A program's own arguments: an npm-family script's past `--`, `cargo run`/`test`/`bench`'s past
+      // `--` (not `cargo fmt`'s, rustfmt's options), and
+      // `go run`'s after the package, `go run . "arg$x"`.)
+      const goRunPkg = name === "go" && args[0] === "run" ? args.findIndex((w, j) => j > 0 && !w.startsWith("-")) : -1;
+      const scriptArg = (pastDashes && (["npm", "pnpm", "yarn", "bun"].includes(name) || (name === "cargo" && ["run", "test", "bench"].includes(args[0])))) || (goRunPkg > 0 && k > goRunPkg);
+      // (An option that names a file or a place takes a path, `cargo fmt -- --config-path "$f"`;
+      // another takes a value, `cargo clippy -- -W "clippy::$l"`, `go test -run "$T"`.)
+      const optionValue = k > 0 && args[k - 1] !== "--" && /^-[^=]*$/.test(args[k - 1]) && !/path|config|file|dir|manifest|root|project/i.test(args[k - 1]);
+      const operand = !scriptArg && !optionValue && (pastDashes || !args[k].startsWith("-"));
+      const loopVar = scope.binds || [...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => scope.loopValues?.has(m[1]) || scope.loopVars?.has(m[1]));
+      if (operand || (loopVar && !scriptArg)) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time that its checks here do not read`);
       continue;
     }
     a = plain;
