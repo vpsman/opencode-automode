@@ -1020,3 +1020,15 @@ test("round 83 (Opus, Sol): go's --C, ctest's --test-dir and a compiler's -worki
     fs.rmSync(path.join(base, "out"), { recursive: true, force: true });
   }
 });
+
+test("round 84 (Opus, Sol): make's -L and any letter before a C are read; ctest and ninja naming their directory twice go to the decider", async () => {
+  fs.mkdirSync(path.join(base, "out"), { recursive: true });
+  fs.writeFileSync(path.join(base, "out", "Makefile"), "all:\n");
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  try {
+    await all("ask", ["cd sub && make -LC .. -f ../out/Makefile", "cd sub && make -kLC.. -f ../out/Makefile", "cd sub && make -j4C .. -f ../out/Makefile", "ctest --test-dir sub --test-dir ..", "ctest --test-dir . --test-dir ..", "ninja -C sub -C .."]);
+    await all("allow", ["make -LC sub", "make -sj4", "make -kj8", "ctest --test-dir sub", "ninja -C sub"]);
+  } finally {
+    fs.rmSync(path.join(base, "out"), { recursive: true, force: true });
+  }
+});

@@ -401,6 +401,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   it reads `--resource-spec-file`/`--tests-from-file`, and a compiler's `-working-directory` moves
   it too: projectToolPlaces reads the first two (ctest's `-C` stays the configuration), the
   third goes to the decider, and decide.ts's global-options re-check reads `--C`.
+- Round 84 (Opus 8, Sol 8): make's `-L` was missing from the cluster letters (`-LC ..`), and ctest
+  and ninja keep only their last directory, read from where the call stands (`ctest --test-dir sub
+  --test-dir ..`): make's letters are read one by one, an unknown or optional-value letter before
+  a `C` goes to the decider, and a second directory option for any tool but make does too.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -5882,6 +5882,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   if (["make", "gmake", "go", "cargo", "ninja", "ctest"].includes(name) && scope.cwd !== undefined) {
     let cwd = scope.cwd;
     const makeLike = name.endsWith("make");
+    let moves = 0;
     // (Round 83, Sol: ctest's `--test-dir` moves it before it reads `--resource-spec-file`,
     // `--tests-from-file`; its `-C` is the build configuration, no directory. Opus: go reads
     // `--C`, `--C=..` as `-C`.)
@@ -5893,7 +5894,20 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 82, Opus, Sol: make and ninja take `C` inside a cluster of flags, `-sC ..`, `-vC..`,
       // and make any prefix of `--directory`, `--dir=..`.)
       // (Only flags that take no value before the C: `-fCustom.mk` is -f's value.)
-      const cluster = makeLike && !a.startsWith("--") ? /^-([bBdeiknpqrRsStvw]*)C(.*)$/.exec(a) : name === "ninja" && !a.startsWith("--") ? /^-([vn]*)C(.*)$/.exec(a) : null;
+      // (Round 84, Opus: `-LC ..`: make's letters are read one by one; one the table does not
+      // know, or whose value may be left out (`-j`, `-l`, `-O`), before a C goes to the decider.)
+      if (makeLike && /^-[^-]/.test(a)) {
+        for (const ch of a.slice(1)) {
+          if ("bBdehikLnpqrRsStvw".includes(ch) || ch === "C") {
+            if (ch === "C") break;
+            continue;
+          }
+          if ("fIoWE".includes(ch)) break;
+          if (a.slice(a.indexOf(ch) + 1).includes("C")) return classify(`make ${a}: a flag cluster the rules do not read, with a C that may move it`);
+          break;
+        }
+      }
+      const cluster = makeLike && !a.startsWith("--") ? /^-([bBdehikLnpqrRsStvw]*)C(.*)$/.exec(a) : name === "ninja" && !a.startsWith("--") ? /^-([vn]*)C(.*)$/.exec(a) : null;
       const long = makeLike && a.startsWith("--d") && "--directory".startsWith(a.split("=")[0]) && a.split("=")[0].length >= 4 ? a : undefined;
       const sep = cWord.test(a) || (cluster !== null && cluster[2] === "") || (long !== undefined && !long.includes("="));
       const eq = cEq.exec(a);
@@ -5901,6 +5915,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       if (!sep && !cluster && !long && !eq) continue;
       const at = sep ? k + 1 : k;
       if (value === undefined) break;
+      // (Round 84, Sol: ctest and ninja keep the last directory, read from where the call stands;
+      // only make moves once per option. A second one elsewhere is the decider's.)
+      if (!makeLike && moves++ > 0) return classify(`${name} names its directory twice`);
       dirWords.add(at);
       if (sep) dirWords.add(k);
       if (/[$`]/.test(value) || dyn(at)) return classify(`${name} moves to ${value}, a directory named at run time, before it reads its other paths`);
