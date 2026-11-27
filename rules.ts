@@ -5009,9 +5009,14 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if (name === "nm" && args.some((a) => longIs(a, "plugin") && a.split("=")[0].length >= 4)) return worst(verdict, classify("nm --plugin loads a shared object"));
   if (name === "xargs") {
     const k = leadingOptions(args, { flags: "0oprtx", valued: "adEILnPs", long: ["null", "interactive", "no-run-if-empty", "verbose", "exit", "open-tty", "show-limits"], longValued: ["arg-file", "delimiter", "eof", "replace", "max-lines", "max-args", "max-procs", "max-chars", "process-slot-var"] });
+    // (Round 121, Opus: ssh anywhere in xargs's words keeps its ask, whatever the options read as:
+    // `--replace` takes its value only attached, and xargs fills words in next to the target.)
+    if (args.some((a) => path.basename(a) === "ssh")) return worst(verdict, ask("ssh runs on a remote host, behind xargs, which fills its words in"));
     if (k < 0 || args.slice(0, k).some((a) => /^-[eil]/.test(a))) return worst(verdict, classify("xargs with options the rules do not model"));
     const inner = args.slice(k);
-    return worst(verdict, classify("xargs"), inner.length ? simple(tail(inner, [true]), scope, depth + 1) : ALLOW);
+    // (Round 121, Opus: xargs fills words in, `-I{}` next to ssh's target too: the command it runs
+    // is read as code another program builds, where ssh keeps its ask.)
+    return worst(verdict, classify("xargs"), inner.length ? simple(tail(inner, [true]), { ...scope, inCode: true }, depth + 1) : ALLOW);
   }
   // (Project review 6, Neon, Opus: `meson wrap install`, `meson subprojects download` fetch a
   // dependency's sources; `meson subprojects foreach` runs a command.)

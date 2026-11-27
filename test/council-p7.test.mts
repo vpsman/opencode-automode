@@ -1599,3 +1599,11 @@ test("round 120 (Opus, Sol): ssh inside code another shell runs (bash -c, eval) 
   const mine = `ssh -o BatchMode=yes -o ConnectTimeout=10 sean@10.4.42.102 "sudo tail -c 400000 ~/rx_console.log | strings | grep -a -c 'Booting'" 2>&1\necho "EXIT:$?"`;
   assert.equal((await decideShell(guard, new SessionState(repo), repo, mine)).by, "no-model");
 });
+
+test("round 121 (Opus): ssh run by xargs keeps its ask, whatever xargs's options (-I{}, -IHOST, --replace, -i)", async () => {
+  for (const c of ["xargs -I{} ssh host {} uptime < hosts.txt", "xargs -IHOST ssh HOST uptime < hosts.txt", "xargs --replace ssh host {} uptime < h", "xargs -i ssh host {} uptime < h", "timeout 5 xargs -I{} ssh host {} uptime < h"]) {
+    const d = await decideShell(guard, new SessionState(repo), repo, c);
+    assert.equal(d.effect, "ask", c);
+    assert.equal(d.by, "rules", c);
+  }
+});

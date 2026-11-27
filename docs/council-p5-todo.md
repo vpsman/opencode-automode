@@ -573,6 +573,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   another shell runs (`bash -c`, `sh -c`, `eval`, a compound assignment) keeps its ask, and the
   summary says which ssh asks and which goes to the model. Note left: `ssh ... > a.sh; sh < a.sh`
   goes to the model (curl's too, on main).
+- Round 121 (Opus 8, Sol 10): xargs fills a word in next to ssh's target (`xargs -I{} ssh host {}
+  cmd`, `-IHOST ssh HOST`, `--replace`, `-i`): ssh anywhere in xargs's words keeps its ask. Note
+  left: a shell reading its program from a here-document or here-string (main, curl too).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
