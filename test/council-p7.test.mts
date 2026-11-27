@@ -1706,3 +1706,8 @@ test("round 131 (Opus, Sol): a removal's exemption holds only where every option
   await all("ask", ["npm prune --dry-run --no-dry", "npm prune --dry-run --dry=false", "npm uninstall left-pad --ignore-scripts --no-ignore", "npm uninstall left-pad --ignore-scripts -ignore-scripts=false", "npm uninstall --ignore-scripts --NO-ignore-scripts lodash", "pnpm remove --ignore-scripts --no-ignore-script lodash", "bun remove --dry-run --no-dry-ru lodash"]);
   await all("allow", ["npm uninstall other --ignore-scripts", "npm prune --dry-run", "uv remove x --no-sync"]);
 });
+
+test("round 132 (Opus): --dry-run exempts only npm's and bun's removals, which read it; yarn's and pnpm's keep the ask", async () => {
+  await all("ask", ["yarn remove --dry-run foo", "pnpm remove --dry-run foo"]);
+  await all("allow", ["yarn remove foo --ignore-scripts", "npm prune --dry-run", "bun remove x --dry-run"]);
+});
