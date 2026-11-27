@@ -5666,8 +5666,26 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     const dir = cmd ? where.cwd.get(cmd) : cwdKnown ? here : undefined;
     // `~user`, `~+` and `~-` are other directories: such a word cannot be placed either.
     // Walked as the kernel walks it (round 4, finding 19, second pass).
-    if (!/^~[^/]/.test(p) && (path.isAbsolute(p) || dir !== undefined)) return physical(path.isAbsolute(p) ? p : `${dir ?? here}/${p}`);
+    if (!/^~[^/]/.test(p) && (path.isAbsolute(p) || dir !== undefined)) {
+      const raw = path.isAbsolute(p) ? p : `${dir ?? here}/${p}`;
+      // (Walked as written: a `..` after a link is the link's parent, so the spelling is kept apart.)
+      const real = physical(raw);
+      const spelled = path.normalize(raw);
+      // (Not a spelling through /proc or /dev, which names the shell's own places.)
+      if (real !== spelled && !/^\/(proc|dev)(\/|$)/.test(spelled)) spelledAs.set(real, spelled);
+      return real;
+    }
     return [...known()].find((f) => path.basename(f) === path.basename(p));
+  };
+  // (Project review 7, round 111, Opus, Sol: a write through a link, `../.cargo/config.toml ->
+  // ../dots/cargo.toml`, `.venv -> /tmp/x`, is recorded where it lands and where it was spelled, so
+  // the runner checks read the place the runner looks it up by.)
+  const spelledAs = new Map<string, string>();
+  const spelledOf = (real: string): string | undefined => {
+    const own = spelledAs.get(real);
+    if (own) return own;
+    for (const [r, l] of spelledAs) if (within(real, r)) return path.join(l, path.relative(r, real));
+    return undefined;
   };
   const roots = projectRoots(session);
   const inProject = (p: string) => roots.some((r) => within(realish(p), r));
@@ -5999,7 +6017,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   const globBase = (word: string) => word.split("/").findIndex((part) => /[*?[]/.test(part));
   // (A glob that starts at `/` starts from `/`: round 4, finding 4, second pass.)
   const writes = writtenBy(cmds, resolve, expand, (word, cmd) => mark(word.split("/").slice(0, Math.max(globBase(word), 0)).join("/") || (word.startsWith("/") ? "/" : "."), cmd));
-  const written = () => new Set([...known(), ...writes]);
+  const written = () => new Set([...known(), ...writes, ...[...writes].map(spelledOf).filter((l): l is string => l !== undefined)]);
   // A write the check cannot place (after `mkdir x && cd x`, through a variable) is a file it
   // cannot name either: what runs by its path afterwards may be that file.
   const unplacedAll = found.writes.filter((w) => /[$`]/.test(pwdPlaced(w.word, w.cmd)) || (!path.isAbsolute(tilde(w.word)) && cwdOf(w.cmd) === undefined));
@@ -6070,7 +6088,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
       };
       const rest = cmds.filter((c) => c !== cmd && !fed(c));
       const theirs = writtenBy(rest, resolve, expand, () => {});
-      known = { written: new Set([...session.files.keys(), ...session.touched, ...theirs]), unlisted: [...new Set([...session.unlisted, ...session.worktree.map((w) => w.top), ...rest.flatMap((c) => marksBy.get(c) ?? [])])] };
+      known = { written: new Set([...session.files.keys(), ...session.touched, ...theirs, ...[...theirs].map(spelledOf).filter((l): l is string => l !== undefined)]), unlisted: [...new Set([...session.unlisted, ...session.worktree.map((w) => w.top), ...rest.flatMap((c) => marksBy.get(c) ?? [])])] };
       othersOf.set(cmd, known);
     }
     return known;
@@ -6141,7 +6159,11 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     committed = true;
     commitWrites(scope);
     session.record.writes++;
-    for (const p of writes) session.touched.add(p);
+    for (const p of writes) {
+      session.touched.add(p);
+      const l = spelledOf(p);
+      if (l) session.touched.add(l);
+    }
     for (const d of marks) if (!session.unlisted.includes(d)) session.unlisted.push(d);
     session.worktree.push(...worktree);
   };

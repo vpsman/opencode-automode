@@ -1439,3 +1439,28 @@ test("round 110 (Opus, Sol): an upward write counts whether or not its ancestor 
     for (const f of [".cargo", "env", ".venv"]) fs.rmSync(path.join(base, f), { recursive: true, force: true });
   }
 });
+
+test("round 111 (Opus, Sol): a write through a link is recorded where it was spelled too, so runners read the place they look it up by (nested links above, links inside the project)", async () => {
+  const wide: Guard = { ...guard, allowedPaths: [base] };
+  const seq = async (setup: string, run: string) => {
+    const ss = new SessionState(repo);
+    const d = await decideShell(wide, ss, repo, setup);
+    assert.equal(d.effect, "allow", setup);
+    d.commit?.();
+    assert.notEqual((await decideShell(wide, ss, repo, run)).effect, "allow", `${setup} then ${run}`);
+  };
+  for (const d of [".cargo", "dots", "shared/bin", ".venv2"]) fs.mkdirSync(path.join(base, d), { recursive: true });
+  fs.symlinkSync("../dots/cargo.toml", path.join(base, ".cargo", "config.toml"));
+  fs.symlinkSync("../shared/bin", path.join(base, ".venv2", "bin"));
+  fs.symlinkSync("../shared", path.join(repo, "scripts"));
+  fs.writeFileSync(path.join(repo, "package.json"), '{"scripts":{"test":"sh scripts/t.sh"}}');
+  try {
+    await seq("printf x > ../.cargo/config.toml", "cargo build");
+    await seq("printf x > ../.venv2/bin/pytest", "uv run pytest");
+    await seq("printf x > scripts/t.sh", "npm test");
+    assert.notEqual((await decideShell(wide, new SessionState(repo), repo, "printf x > ../.venv2/bin/pytest; uv run pytest")).effect, "allow");
+  } finally {
+    for (const f of [".cargo", "dots", "shared", ".venv2"]) fs.rmSync(path.join(base, f), { recursive: true, force: true });
+    for (const f of ["scripts", "package.json"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});

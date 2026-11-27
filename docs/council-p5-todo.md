@@ -528,6 +528,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   dot-directory link (`../.venv -> env`) recorded the write at its real place, and Bundler reads a
   `../Gemfile`: an allowed write counts whatever the ancestor, a dot or node_modules link there is
   followed, and Gemfile, gems.rb and `.rb` count (a dot-directory the place itself lies in aside).
+- Round 111 (Opus 8, Sol 8): a write through a link was recorded only where it lands (a nested
+  `../.cargo/config.toml -> ../dots/x`, `../.venv/bin -> ../shared/bin`, `../Gemfile -> spec`, and
+  in the project `scripts -> ../shared`, `.venv -> /tmp/x`): decide.ts records it where it was
+  spelled as well, in the call and in the session's record, so every runner check reads both.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
