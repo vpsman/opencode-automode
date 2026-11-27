@@ -4565,6 +4565,8 @@ export function npmrcKeys(file: string): string[] | string | undefined {
   }
   let text: string;
   try {
+    // (Round 153, Opus: a FIFO would hold the read: only a regular file is read.)
+    if (!fs.statSync(file).isFile()) return `${file} is not a regular file`;
     text = fs.readFileSync(file, "utf8");
   } catch {
     return `${file} cannot be read`;
@@ -8351,8 +8353,18 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       // `npm_config_workspaces`: a workspace key in any npmrc from a start directory up to `/` or
       // the user's, or in the environment, starts the walk; one the check cannot read does too.)
       const configWorkspaces = (): boolean => {
-        const named = (k: string) => /workspace|\$/i.test(k);
+        // (Round 153, Sol, Opus: an npmrc or the environment may name another npmrc, `userconfig=`,
+        // `globalconfig=`: such a key starts the walk too. `prefix=` moves the global one to
+        // `<prefix>/etc/npmrc`, which is read in turn; a prefix the check cannot place starts it.)
+        const named = (k: string) => /workspace|userconfig|globalconfig|\$/i.test(k.replace(/_/g, "-"));
+        const prefixes: string[] = [];
+        const prefixAt = (value: string, base: string) => {
+          if (/[$"'`\\]/.test(value)) return false;
+          prefixes.push(path.resolve(base, value.replace(/^~(?=\/|$)/, os.homedir())));
+          return true;
+        };
         for (const [n, v] of Object.entries(process.env)) if (/^npm_config_/i.test(n) && v && named(n.slice(11))) return true;
+        for (const [n, v] of Object.entries(process.env)) if (/^npm_config_prefix$/i.test(n) && v && !prefixAt(v, cwd ?? os.homedir())) return true;
         if (ctx.allAssigned && [...ctx.allAssigned.keys()].some((n) => /^npm_config_/i.test(n) && named(n.slice(11)))) return true;
         if (cmd.argv.some((w) => /^npm_config_[^=]*workspace/i.test(w))) return true;
         const files = new Set<string>();
@@ -8363,14 +8375,27 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
           d = up;
         }
         files.add(path.join(os.homedir(), ".npmrc"));
+        files.add(path.resolve(path.dirname(process.execPath), "..", "etc", "npmrc"));
         for (const [n, v] of Object.entries(process.env)) if (/^npm_config_userconfig$/i.test(n) && v) files.add(path.resolve(cwd ?? os.homedir(), v));
         // (Round 152, Sol, Opus: a key with no `=` is set to true, `workspaces`, and a quoted key
         // decodes its escapes, `"work\u0073paces"=true`: read by npmrcKeys, which npx's check
         // uses; a line it cannot read as npm does sends the walk on too.)
-        for (const f of files) {
+        const readOne = (f: string): boolean => {
           const keys = npmrcKeys(f);
           if (typeof keys === "string" || keys?.some(named)) return true;
-        }
+          if (keys?.some((k) => /^prefix$/i.test(k.replace(/_/g, "-")))) {
+            let text = "";
+            try {
+              text = fs.readFileSync(f, "utf8");
+            } catch {
+              return true;
+            }
+            for (const m of text.matchAll(/^\s*prefix\s*=\s*(.*?)\s*$/gim)) if (!prefixAt(m[1], path.dirname(f))) return true;
+          }
+          return false;
+        };
+        for (const f of files) if (readOne(f)) return true;
+        for (const p of prefixes) if (readOne(path.join(p, "etc", "npmrc"))) return true;
         return false;
       };
       if (root && (fa.some((a) => /^(-w|--workspace|--workspaces|--workspace-root|-ws|--filter|--filter-prod|-F|-r|--recursive|--parallel|--sequential|workspace|workspaces)(=|$)/.test(a)) || (name === "npm" && configWorkspaces()))) {

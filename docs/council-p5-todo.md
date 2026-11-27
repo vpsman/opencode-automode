@@ -703,6 +703,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   quoted key's escapes (`"work\u0073paces"=true`), both reproduced with npm 11.19.1: the walk reads the
   npmrc with npx's strict reader (npmrcKeys, now in guard.ts), so a section or a line it cannot read
   as npm does starts the walk too.
+- Round 153 (Opus 8, Sol 8): an npmrc may name another npmrc (`userconfig=.cfg/rc`, `globalconfig=`) whose
+  `workspaces=true` the walk never read (reproduced with npm 11.19.1): `userconfig` and `globalconfig`
+  keys or variables start the walk too; the default global npmrc is read, and so is `<prefix>/etc/npmrc`
+  for a `prefix` (one the check cannot place starts the walk); an npmrc that is not a regular file (a
+  FIFO) is not read but sends the walk on.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

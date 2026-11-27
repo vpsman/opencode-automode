@@ -1995,3 +1995,26 @@ test("round 152 (Sol, Opus): an npmrc key with no = and a quoted, escaped key st
     for (const f of [path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 153 (Sol, Opus): an npmrc naming another npmrc (userconfig, globalconfig) or moving the global one (prefix) starts the walk; a FIFO npmrc is not read", async () => {
+  try {
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","workspaces":["../sib"],"scripts":{"test":"echo root"}}');
+    fs.mkdirSync(path.join(repo, ".cfg"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".cfg", "rc"), "workspaces=true\n");
+    fs.mkdirSync(path.join(repo, ".cfg", "etc"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".cfg", "etc", "npmrc"), "workspaces=true\n");
+    for (const rc of ["userconfig=.cfg/rc\n", "globalconfig=.cfg/rc\n", "prefix=.cfg\n", "prefix=$X\n"]) {
+      fs.writeFileSync(path.join(repo, ".npmrc"), rc);
+      assert.notEqual(await decide("npm test"), "allow", rc);
+    }
+    fs.rmSync(path.join(repo, ".npmrc"));
+    execFileSync("mkfifo", [path.join(repo, ".npmrc")]);
+    assert.notEqual(await decide("npm test"), "allow");
+    fs.rmSync(path.join(repo, ".npmrc"));
+    assert.equal(await decide("npm test"), "allow");
+    fs.writeFileSync(path.join(repo, ".npmrc"), "prefix=" + path.join(base, "elsewhere") + "\n");
+    assert.equal(await decide("npm test"), "allow");
+  } finally {
+    for (const f of [path.join(repo, ".npmrc"), path.join(repo, ".cfg"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});
