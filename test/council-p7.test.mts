@@ -1589,3 +1589,13 @@ test("round 119 (Opus): a pipe after a group and a pipe around nested code keep 
   }
   assert.equal((await decideShell(guard, new SessionState(repo), repo, "ssh -o BatchMode=yes host 'sudo tail -c 400000 log | strings | grep -a -c Booting'")).by, "no-model");
 });
+
+test("round 120 (Opus, Sol): ssh inside code another shell runs (bash -c, eval) keeps its ask; ssh in the call itself, with its own remote pipes, goes to the model", async () => {
+  for (const c of ["{ bash -c 'ssh host cat x'; } | sh", "(bash -c 'ssh host cat x'; :) | sh", "{ eval 'ssh host cat x'; } | sh", "if true; then bash -c 'ssh host cat x'; fi | sh", "bash -c 'ssh host cat x' > a.sh && bash a.sh", "bash -c 'ssh -o BatchMode=yes host uptime'"]) {
+    const d = await decideShell(guard, new SessionState(repo), repo, c);
+    assert.equal(d.effect, "ask", c);
+    assert.equal(d.by, "rules", c);
+  }
+  const mine = `ssh -o BatchMode=yes -o ConnectTimeout=10 sean@10.4.42.102 "sudo tail -c 400000 ~/rx_console.log | strings | grep -a -c 'Booting'" 2>&1\necho "EXIT:$?"`;
+  assert.equal((await decideShell(guard, new SessionState(repo), repo, mine)).by, "no-model");
+});

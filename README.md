@@ -63,7 +63,9 @@ For each shell tool call:
    `rules.ts` (derived from v0.4.1, MIT, and maintained here) parses the whole printed command, including
    `$(...)`, `bash -c`, wrappers like `sudo`/`timeout`, redirects and pipelines:
    - **deny**: wipes of `/`, `$HOME` or system dirs, `mkfs`, `dd` to disks, fork bombs
-   - **ask**: `sudo`, pushes, `ssh`/`scp`, outbound data, `curl | sh`, credential reads, writes
+   - **ask**: `sudo`, pushes, `scp`, an `ssh` login or one with options that run a command here
+     or forward, piped, run-time-built or inside `bash -c`/`eval` (any other `ssh` with a remote
+     command goes to the model), outbound data, `curl | sh`, credential reads, writes
      outside the project, changes to opencode's config, `AGENTS.md`/`CLAUDE.md`, `.claude/`,
      `.agents/` or this plugin, and a write to any path with a `.git` component. The plugin
      reads a write target as bash would make it: a glob is matched as bash 5.2 matches it,

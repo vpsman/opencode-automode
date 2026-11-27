@@ -568,6 +568,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   that holds ssh: a `piped` command counts, and a piped command hands `inPipe` down to the code it
   runs. Notes left (main shares them with curl): a compound's redirect (`{ ssh ...; } > f`) and
   `source`/`make -f` of a downloaded file are not traced to the download.
+- Round 120 (Opus 9, Sol 9): a piped group around nested code (`{ bash -c 'ssh ...'; } | sh`) lost
+  the pipe before the code, and README's summary still listed ssh as an ask: ssh inside code
+  another shell runs (`bash -c`, `sh -c`, `eval`, a compound assignment) keeps its ask, and the
+  summary says which ssh asks and which goes to the model. Note left: `ssh ... > a.sh; sh < a.sh`
+  goes to the model (curl's too, on main).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

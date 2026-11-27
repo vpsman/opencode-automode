@@ -157,6 +157,8 @@ export interface Scope {
   files: SessionFiles;
   // (Round 119.) The code is part of a pipe, or runs inside a command that is.
   inPipe?: boolean;
+  // (Round 120.) The code is run by another shell (`bash -c`, `eval`): ssh there keeps its ask.
+  inCode?: boolean;
   // Files the call being checked would write. commitWrites() adds them to `files` once the
   // call is allowed to run.
   pending: SessionFiles;
@@ -2761,7 +2763,8 @@ function shell(name: string, args: string[], dyn: (k: number) => boolean, cmd: S
   // dash reads these as bash does not: `&>` is a background job, `$'` a dollar sign.
   if ((name === "sh" || name === "dash") && /\$['"]|&>|<<<|\|&|\[\[|\(\(|[<>]\(/.test(text)) return classify(`${name} -c with syntax that sh reads differently from bash`);
   if (depth > 3) return classify(`${name} -c nested too deeply`);
-  return evaluateParsed(parse(text), scope, depth + 1);
+  // (Round 120, Sol: code run by another shell keeps ssh's ask, `{ bash -c 'ssh ...'; } | sh`.)
+  return evaluateParsed(parse(text), { ...scope, inCode: true }, depth + 1);
 }
 
 // rsync's command line read by position, as its option parser reads it (round 41, all four):
@@ -4777,7 +4780,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // asks as before. An interactive login, a config file or another option still asks.)
   // (Round 116, Opus: not where its output feeds another command or is read as a file, `ssh host
   // 'cd d; cat x' | sh`, `bash <(ssh host cat x)`: the lexical pipe-to-shell check cannot read those.)
-  if (name === "ssh" && cmd.next !== "|" && !cmd.nested && sshForModel(args, (k) => !!cmd.dyn?.[offset + 1 + k] || !!cmd.glob?.[offset + 1 + k])) return worst(verdict, classify("ssh runs a command on a remote host"));
+  if (name === "ssh" && cmd.next !== "|" && !cmd.nested && !scope.inCode && sshForModel(args, (k) => !!cmd.dyn?.[offset + 1 + k] || !!cmd.glob?.[offset + 1 + k])) return worst(verdict, classify("ssh runs a command on a remote host"));
   if (ALWAYS_ASK[name]) return worst(verdict, (name === "su" || name === "pkexec" ? criticalAsk : ask)(`${name} ${ALWAYS_ASK[name]}`));
   // (Round 3, Opus: git's credential helpers run as programs print stored passwords too.)
   if (/^git-credential/.test(name)) return worst(verdict, criticalAsk(`${name} prints or changes stored passwords`));
@@ -4798,13 +4801,13 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
         verdict = worst(verdict, classify(`${name} of a value the shell expands, which ${name} reads again`));
         continue;
       }
-      if (m[2].startsWith("(")) verdict = worst(verdict, classify(`${name} of a compound assignment`), evaluateParsed(parse(m[2].replace(/^\(|\)$/g, "")), scope, depth + 1));
+      if (m[2].startsWith("(")) verdict = worst(verdict, classify(`${name} of a compound assignment`), evaluateParsed(parse(m[2].replace(/^\(|\)$/g, "")), { ...scope, inCode: true }, depth + 1));
     }
   }
   if (SHELLS.has(name)) return worst(verdict, shell(name, args, dyn, cmd, scope, depth));
   // eval runs its words joined, after the shell has expanded them: a variable in them is code
   // the rules cannot see.
-  if (name === "eval") return worst(verdict, args.some((_, k) => dyn(k)) ? classify("eval of expanded text") : evaluateParsed(parse(args.join(" ")), scope, depth + 1));
+  if (name === "eval") return worst(verdict, args.some((_, k) => dyn(k)) ? classify("eval of expanded text") : evaluateParsed(parse(args.join(" ")), { ...scope, inCode: true }, depth + 1));
   if (name === "set") {
     const problem = setProblem(args);
     if (problem) return worst(verdict, classify(problem));
