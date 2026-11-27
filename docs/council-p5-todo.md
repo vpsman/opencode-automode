@@ -639,6 +639,14 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   (`--no-script-shell=./x`), and npm hands a CLI key on to its scripts lowercased with `_` for `-`, which
   a nested npm reads (`--Script-Shell=./x`): npm-family words are matched with dashes, case, `_` and
   `no-` folded (long words only; short options such as `-s` stay short).
+- Round 138 (Neon 6, after Opus 10 and Sol 10 in round 137): a repeated exempting flag hid the value
+  word after the second (`npm prune --dry-run --dry-run false`), nopt reads `-config.script-shell=` and
+  shorthand clusters (`-sC sub`, `-sw sub`), the PATH walk read `--prefix`/`--workspace` unfolded
+  (`--no-workspace=sub`, `--Prefix=sub`, `--no-no-workspaces`), and `pnpm audit --fix` installed: the exemption needs each flag once and no value word anywhere, npm's
+  and pnpm's single-dash words of two characters or more ask (but `-ws`, `-iwr`, `-dd`, `-ddd`), the
+  walk folds long words, `audit --f...` asks, and a glob after the ssh target counts as local data
+  sent (Neon's note). By design (B8-3, the maintainer's decision): an unlisted write in a sibling
+  package (`tar -xf a.tar -C packages/b`, then `cd packages/a && npm test`) keeps its reach as built.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -1732,3 +1732,20 @@ test("round 136 (Sol, Opus): npm-family program options are read with no- prefix
   await all("ask", ["npm test --no-script-shell=./runner.sh", "npm test --no-no-script-shell=./runner.sh", "npm test --no-node-options=--import=./helper.js", "npm test --Script-Shell=/tmp/x.sh", "npm run lint --SCRIPT-SHELL=/tmp/x.sh", "npm test --Node-Options=--require=/tmp/x.js", "npm test --Userconfig=/tmp/rc", "npm test --Init-Module=/tmp/x", "npm test --Script_Shell=/tmp/x.sh", "pnpm test --Script-Shell=./x.sh", "yarn test --no-script-shell=./x.sh", "npm test --no-config.script-shell=./x"]);
   await all("allow", ["npm test", "npm test --no-save", "npm run build --if-present", "npm test -- --Script-Shell=x", "npm run build --silent", "pnpm exec tsc --noEmit", "npm -s --prefix . run build", "npm test --Silent"]);
 });
+
+test("round 138 (Neon): a repeated exempting flag, single-dash dotted words and shorthand clusters, folded npm directory options, pnpm audit --fix and an ssh glob", async () => {
+  await all("ask", ["npm prune --dry-run --dry-run false", "npm prune --ignore-scripts --ignore-scripts false", "npm uninstall lodash --ignore-scripts --ignore-scripts false", "pnpm remove lodash --ignore-scripts --ignore-scripts false", "yarn remove lodash --ignore-scripts --ignore-scripts false", "bun remove lodash --dry-run --dry-run false", "npm prune --ignore-scripts --ignore-scripts"]);
+  await all("ask", ["pnpm test -config.script-shell=./x.sh", "pnpm test -config.node-options=--require=./x.js", "pnpm test -config.userconfig=./rc", "npm test -config.script-shell=./x.sh", "npm test -sC sub", "npm test -sw sub", "pnpm audit --fix", "pnpm audit --fi"]);
+  await all("allow", ["npm prune --ignore-scripts", "npm uninstall lodash --dry-run", "npm test", "npm test -s", "npm run build -ws", "pnpm audit", "npm audit --json"]);
+  assert.notEqual(await decide("ssh host echo *"), "allow");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"scripts":{"test":"node -e 1"}}');
+  fs.mkdirSync(path.join(repo, "sub", "node_modules", ".bin"), { recursive: true });
+  fs.symlinkSync("/bin/true", path.join(repo, "sub", "node_modules", ".bin", "node"));
+  try {
+    for (const c of ["npm test --no-workspace=sub", "npm test --Prefix=sub", "npm test --PREFIX sub", "npm test --no-no-workspaces", "npm test --Workspace=sub"]) assert.notEqual(await decide(c), "allow", c);
+    // (An unlisted write in a sibling package, `tar -xf a.tar -C packages/b` then `cd packages/a &&
+    // npm test`, keeps its reach as built: B8-3, the maintainer's decision.)
+  } finally {
+    for (const f of [path.join(repo, "sub"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});

@@ -4060,9 +4060,13 @@ function installProblem(manager: string, managerArgs: string[], placeOk?: (dir: 
   // (Round 131, Opus, Sol, closed bluntly: nopt takes a prefix, `no-` in any case and any number of
   // times, `-x` for `--x`: the exemption holds only where every option word of the call is the
   // exempting flag itself.)
+  // (Project review 7, round 138, Neon: a repeated flag hides the value word after the second,
+  // `--dry-run --dry-run false`: no value word anywhere in the call, and each flag once.)
   const exempted = (flags: string[]) => {
     if (managerArgs.some((a) => a.startsWith("-") && !flags.includes(a))) return false;
-    return managerArgs.some((a, i) => flags.includes(a) && !/^(true|false|0|1|yes|no)$/i.test(managerArgs[i + 1] ?? ""));
+    if (managerArgs.some((a) => /^(true|false|0|1|yes|no)$/i.test(a))) return false;
+    const used = managerArgs.filter((a) => flags.includes(a));
+    return used.length > 0 && new Set(used).size === used.length;
   };
   if (["npm", "pnpm", "yarn", "bun"].includes(manager) && sub && ["remove", "rm", "uninstall", "un", "r", "unlink", "prune"].includes(sub) && !exempted(manager === "npm" || manager === "bun" ? ["--ignore-scripts", "--dry-run"] : ["--ignore-scripts"])) return `${manager} ${sub} installs the rest of the tree, which runs install scripts`;
   // (Round 133, Opus: `npm version` in workspace mode reifies the tree, `--workspaces`, `-ws`, `-w a`:
@@ -4082,14 +4086,16 @@ function installProblem(manager: string, managerArgs: string[], placeOk?: (dir: 
     const end = managerArgs.indexOf("--");
     const own = end < 0 ? managerArgs : managerArgs.slice(0, end);
     if (own.some((a) => /^-{3,}/.test(a))) return `${manager} with an option of three dashes or more, which it reads as the long one`;
-    if ((manager === "npm" || manager === "pnpm") && own.some((a) => /^-[A-Za-z][\w-]{2,}(=|$)/.test(a) && !/^-(ws|iwr|dd|ddd)$/.test(a))) return `${manager} with a single-dash long option, which it reads as the long one`;
+    // (Round 138, Neon: `-config.script-shell=./x` holds a dot, and a shorthand cluster moves npm,
+    // `-sC sub`, `-sw sub`: any single-dash word of two characters or more after the dash asks.)
+    if ((manager === "npm" || manager === "pnpm") && own.some((a) => /^-[^-].+/.test(a) && !/^-(ws|iwr|dd|ddd)$/.test(a))) return `${manager} with a single-dash long option or a cluster of shorthands, which it reads as long options`;
   }
   // (Round 132, Opus: yarn classic ignores an option it does not know: `--dry-run` exempts only
   // npm's and bun's removals, which read it.)
   if (manager === "uv" && (sub === "remove" || sub === "version") && !exempted(["--no-sync", "--frozen", "--dry-run"]) && !(sub === "version" && managerArgs.length === 1)) return `uv ${sub} locks and syncs the environment, which installs packages`;
   if (manager === "uv" && sub === "pip" && managerArgs.some((a) => /^(install|sync)$/.test(a))) return "uv pip install installs packages, which runs their install scripts";
   if (manager === "uv" && sub === "run" && managerArgs.some((a) => /^--with(-requirements|-editable)?(=|$)/.test(a))) return "uv run --with installs packages, which runs their install scripts";
-  if (manager !== "pip" && manager !== "pip3" && manager !== "uv" && manager !== "cargo" && manager !== "go" && manager !== "gem" && sub === "audit" && managerArgs.includes("fix")) return `${manager} audit fix installs packages, which runs their install scripts`;
+  if (manager !== "pip" && manager !== "pip3" && manager !== "uv" && manager !== "cargo" && manager !== "go" && manager !== "gem" && sub === "audit" && managerArgs.some((a) => a === "fix" || /^--?f/i.test(a))) return `${manager} audit fix installs packages, which runs their install scripts`;
   if (manager === "yarn" && !sub) return "yarn without a subcommand installs packages";
   if (manager === "go" && sub === "run" && managerArgs.some((a) => a.includes("@"))) return "go run of a remote package downloads and runs it";
   // (Project review 6, Opus, Sol, Neon: `go env -w` / `-u` writes Go's own settings file, outside
@@ -4548,6 +4554,15 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
 // does: npm's `--script-shell`, `--node-options`, `--userconfig`, `--globalconfig`, pnpm's
 // `--config.<key>`; cargo's `--config` (`build.rustc-wrapper=...`); go's `-toolexec`, `-exec`
 // and `-vettool`. Words after `--` (and go's `-args`) go to the program, not the manager.
+// How npm's option reader (nopt) reads a long word: any number of dashes, any case, `_` for `-`, and
+// any number of `no-` stripped (the value kept). Other words are returned as they are.
+const npmFolded = (a: string) => {
+  if (!a.startsWith("--")) return a;
+  const eq = a.indexOf("=");
+  let n = (eq < 0 ? a : a.slice(0, eq)).replace(/^-+/, "").toLowerCase().replace(/_/g, "-");
+  while (n.startsWith("no-")) n = n.slice(3);
+  return "--" + n + (eq < 0 ? "" : a.slice(eq));
+};
 const PM_PROGRAM_OPTIONS = ["--script-shell", "--node-options", "--userconfig", "--globalconfig", "--init-module"];
 // The words of the npm family after which managerProblem reads a script or a package by name.
 const NPM_FAMILY = ["npm", "pnpm", "yarn", "bun"];
@@ -4564,12 +4579,7 @@ function managerProblem(name: string, args: string[]): string | undefined {
     // as `npm_config_<key lowercased, _ for ->`, which a nested npm reads, `--Script-Shell=./x`.
     // Each long word is read with its dashes, case, `_` and `no-` prefixes folded. Short options
     // (`-s`) stay as they are; single-dash long words ask above.)
-    const folded = (a: string) => {
-      if (!a.startsWith("--")) return a;
-      let n = a.split("=")[0].replace(/^-+/, "").toLowerCase().replace(/_/g, "-");
-      while (n.startsWith("no-")) n = n.slice(3);
-      return "--" + n;
-    };
+    const folded = npmFolded;
     const option = own.find((a) => abbreviates(a, PM_PROGRAM_OPTIONS) || abbreviates(folded(a), PM_PROGRAM_OPTIONS) || /^--(script|node|init)_/i.test(a) || /^--config\./.test(folded(a)));
     if (option) return `${name} ${option.split("=")[0]} picks the program scripts run with, or a config that does`;
     // (Council project review 2, round 2, Mythos: npm supplies an `env` script of its own where
@@ -8278,18 +8288,21 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       const cwd = ctx.cwdOf?.(cmd);
       const root = ctx.scope?.root;
       const starts: (string | undefined)[] = [cwd];
-      for (const [k, a] of args.entries()) {
+      // (Round 138, Neon: long words as npm reads them, `--no-workspace=sub`, `--Prefix=sub`,
+      // `--no-no-workspaces`.)
+      const fa = args.map(npmFolded);
+      for (const [k, a] of fa.entries()) {
         const m = /^(--prefix|-C|--dir|--cwd)(=(.*))?$/.exec(a) ?? (/^-C./.test(a) ? [a, "-C", "=", a.slice(2)] : null);
         if (!m) continue;
-        const v = m[2] ? m[3] : args[k + 1];
+        const v = m[2] ? m[3] : fa[k + 1];
         starts.push(v === undefined || /[$`]/.test(v) || cwd === undefined ? undefined : path.resolve(cwd, v));
       }
-      for (const [k, a] of args.entries()) {
+      for (const [k, a] of fa.entries()) {
         const m = /^(-w|--workspace)(=(.*))?$/.exec(a);
-        const v = m ? (m[2] ? m[3] : args[k + 1]) : undefined;
+        const v = m ? (m[2] ? m[3] : fa[k + 1]) : undefined;
         if (v !== undefined && cwd !== undefined && !/[$`]/.test(v) && v.includes("/")) starts.push(path.resolve(cwd, v));
       }
-      if (root && args.some((a) => /^(-w|--workspace|--workspaces|-ws|--filter|-F|-r|--recursive|workspace|workspaces)(=|$)/.test(a))) {
+      if (root && fa.some((a) => /^(-w|--workspace|--workspaces|-ws|--filter|-F|-r|--recursive|workspace|workspaces)(=|$)/.test(a))) {
         // (Round 104, Sol: a walk cut short leaves packages unread: the decider's.)
         let budget = 2000;
         const walk = (d: string, depth: number) => {
