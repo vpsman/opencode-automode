@@ -1925,3 +1925,20 @@ test("round 148 (Opus, Sol): a workspace list above the project, and a pnpm-work
     for (const f of [mono, path.join(repo, "pnpm-workspace.yaml")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 149 (Opus): a YAML anchor or alias in pnpm-workspace.yaml, and two workspaces keys in package.json, send the walk to the decider", async () => {
+  try {
+    for (const y of ["onlyBuiltDependencies: &x ../sib\npackages:\n  - pkgs/*\n  - *x\n", "packages:\n  - *x\n", "packages:\n  - &x pkgs/*\n"]) {
+      fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), y);
+      for (const c of ["pnpm -r test", "pnpm --filter sib test"]) assert.notEqual(await decide(c), "allow", `${y} ${c}`);
+    }
+    fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), "packages:\n  - 'pkgs/*'\n  - '*'\n");
+    assert.equal(await decide("pnpm -r test"), "allow");
+    fs.rmSync(path.join(repo, "pnpm-workspace.yaml"));
+    fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["../sib"],"workspaces":["pkgs/*"]}');
+    assert.notEqual(await decide("bun run --filter sib test"), "allow");
+    assert.notEqual(await decide("npm test --workspaces"), "allow");
+  } finally {
+    for (const f of [path.join(repo, "pnpm-workspace.yaml"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});

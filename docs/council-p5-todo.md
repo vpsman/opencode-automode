@@ -688,6 +688,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   npm 11.19.1), and an indented or escaped `packages:` key was read as no list: any workspace list
   outside the project sends the walk to the decider, pnpm's `--workspace-root` starts it, and
   pnpm-workspace.yaml is read only when every top-level line is a plain key from column 0.
+- Round 149 (Opus 8, Sol 10): a YAML alias passed as a plain item (`x: &a ../sib` with `- *a`): an
+  anchor anywhere, or an unquoted item starting with `*` or `&`, sends the walk to the decider, and so
+  do two `"workspaces"` keys in package.json (a parser keeping the first reads another list).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

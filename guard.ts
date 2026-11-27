@@ -8380,7 +8380,10 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
           try {
             const pj = path.join(dir, "package.json");
             if (fs.existsSync(pj)) {
-              const ws = (JSON.parse(fs.readFileSync(pj, "utf8")) as { workspaces?: unknown }).workspaces;
+              const text = fs.readFileSync(pj, "utf8");
+              // (Round 149, Opus: a parser that keeps the first of two keys reads another list.)
+              if ((text.match(/"workspaces"\s*:/g) ?? []).length > 1) return false;
+              const ws = (JSON.parse(text) as { workspaces?: unknown }).workspaces;
               if (ws !== undefined && outsideRoot(dir)) return false;
               const list = Array.isArray(ws) ? ws : ws && typeof ws === "object" ? (ws as { packages?: unknown }).packages ?? [] : ws === undefined ? [] : null;
               if (!Array.isArray(list) || !list.every(plain)) return false;
@@ -8395,6 +8398,9 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
               const content = lines.filter((l) => !/^\s*(#.*)?$/.test(l));
               if (content.length && /^\s/.test(content[0])) return false;
               if (content.some((l) => /^\S/.test(l) && !/^[A-Za-z_][\w-]*\s*:(\s|$)/.test(l))) return false;
+              // (Round 149, Opus: an anchor and an alias, `x: &a ../sib` and `- *a`: an unquoted item
+              // starting with `*` or `&`, or an anchor anywhere, is the decider's.)
+              if (content.some((l) => /(^|[\s:\-[{,])&[^\s]/.test(l) || /^\s+-\s+[*&]/.test(l))) return false;
               if (lines.filter((l) => /^["']?packages["']?\s*:/.test(l)).length > 1) return false;
               let inPackages = false;
               for (const l of lines) {
