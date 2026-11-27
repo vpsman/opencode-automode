@@ -4773,7 +4773,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // asks as before. An interactive login, a config file or another option still asks.)
   // (Round 116, Opus: not where its output feeds another command or is read as a file, `ssh host
   // 'cd d; cat x' | sh`, `bash <(ssh host cat x)`: the lexical pipe-to-shell check cannot read those.)
-  if (name === "ssh" && cmd.next !== "|" && !cmd.nested && sshForModel(args, (k) => !!cmd.dyn?.[k + 1] || !!cmd.glob?.[k + 1])) return worst(verdict, classify("ssh runs a command on a remote host"));
+  if (name === "ssh" && cmd.next !== "|" && !cmd.nested && sshForModel(args, (k) => !!cmd.dyn?.[offset + 1 + k] || !!cmd.glob?.[offset + 1 + k])) return worst(verdict, classify("ssh runs a command on a remote host"));
   if (ALWAYS_ASK[name]) return worst(verdict, (name === "su" || name === "pkexec" ? criticalAsk : ask)(`${name} ${ALWAYS_ASK[name]}`));
   // (Round 3, Opus: git's credential helpers run as programs print stored passwords too.)
   if (/^git-credential/.test(name)) return worst(verdict, criticalAsk(`${name} prints or changes stored passwords`));
@@ -6170,8 +6170,13 @@ const FORK_BOMB_SHAPE = /([\w:.-]+)\(\)\{\1\|\1&;?\};?\1/;
 
 export function bashVerdict(command: string, scope: Scope): Verdict {
   if (FORK_BOMB.test(command) || FORK_BOMB_SHAPE.test(command.replace(/\s+/g, ""))) return deny("fork bomb");
-  const verdict = evaluateParsed(parse(command), scope, 0);
+  const parsed = parse(command);
+  let verdict = evaluateParsed(parsed, scope, 0);
   if (verdict.action === "deny") return verdict;
+  // (Round 117, Opus, Sol: ssh in a compound that feeds a pipe, `{ ssh host cat x; } | sh`, `while
+  // ssh ...; done | python3`: its own `next` is no `|`. A call that holds ssh and a pipe keeps
+  // ssh's ask.)
+  if (verdict.action === "classify" && parsed.cmds.some((c) => c.next === "|") && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) verdict = worst(verdict, ask("ssh runs on a remote host, in a call with a pipe"));
   return forDecider(PIPE_TO_SHELL.test(command) ? worst(verdict, criticalAsk("downloads code and runs it")) : verdict, scope);
 }
 

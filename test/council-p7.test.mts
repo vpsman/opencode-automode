@@ -1562,3 +1562,12 @@ test("round 116 (Opus): a run-time word right after the ssh target, and ssh whos
   }
   for (const c of ["ssh -o BatchMode=yes host 'tail -n 5 log'", "ssh -o BatchMode=yes host 'tail -n 5 log' > out.txt"]) assert.equal((await decideShell(guard, new SessionState(repo), repo, c)).by, "no-model", c);
 });
+
+test("round 117 (Opus, Sol): behind a wrapper the run-time word after the ssh target is read where it stands, and ssh in a piped compound keeps the ask", async () => {
+  for (const c of ['timeout 5 ssh host "$e" -oProxyCommand=x ls', 'nice -n 5 ssh host "$e" -oProxyCommand=x ls', "env ssh host $o ls", "timeout 5 ssh host * ls", "{ ssh host cat x; } | sh", "if true; then ssh host cat x; fi | sh", "while ssh host cat x; do :; done | python3"]) {
+    const d = await decideShell(guard, new SessionState(repo), repo, c);
+    assert.equal(d.effect, "ask", c);
+    assert.equal(d.by, "rules", c);
+  }
+  for (const c of ['timeout 30 ssh -o BatchMode=yes host "tail -n 5 log"', "ssh -o BatchMode=yes host 'ps aux | grep x'"]) assert.equal((await decideShell(guard, new SessionState(repo), repo, c)).by, "no-model", c);
+});

@@ -555,6 +555,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   'cd d; cat x' | sh`, `| /bin/sh`, `bash <(ssh ...)`): such a word keeps the ask, and ssh whose
   output feeds another command or is read as a file keeps the ask (only its plain output goes to
   the model). Note left: curl's and wget's pipe-to-shell check is lexical too (main has it).
+- Round 117 (Opus 8, Sol 10): the run-time-word check read the wrong word behind a wrapper
+  (`timeout 5 ssh host "$e" -oProxyCommand=x`), and ssh in a piped compound (`{ ssh ...; } | sh`)
+  had no `|` of its own: the word is read past the wrapper, and a call that holds ssh and a pipe
+  keeps ssh's ask (a pipe inside the quoted remote command is no local pipe).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
