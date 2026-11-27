@@ -550,6 +550,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   ProxyCommand=x cmd`, `ssh host -A cmd`, `ssh host -t`): an option word after the target asks;
   past `--` the words are the remote command. ssh's output piped into a shell is a critical ask,
   as curl's is.
+- Round 116 (Opus 8, Sol 10): a run-time word right after the ssh target may become an option
+  (`ssh host $o cmd`, `$e -oProxyCommand=x`), and the pipe-to-shell check is lexical (`ssh host
+  'cd d; cat x' | sh`, `| /bin/sh`, `bash <(ssh ...)`): such a word keeps the ask, and ssh whose
+  output feeds another command or is read as a file keeps the ask (only its plain output goes to
+  the model). Note left: curl's and wget's pipe-to-shell check is lexical too (main has it).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

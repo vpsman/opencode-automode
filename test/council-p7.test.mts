@@ -1553,3 +1553,12 @@ test("round 115 (Opus, Sol): ssh options after the host still ask (OpenSSH reads
   }
   for (const c of ["ssh -T host -- -oProxyCommand=x", "ssh host -- uptime"]) assert.equal((await decideShell(guard, new SessionState(repo), repo, c)).by, "no-model", c);
 });
+
+test("round 116 (Opus): a run-time word right after the ssh target, and ssh whose output feeds another command or is read as a file, keep the ask", async () => {
+  for (const c of ["o=-oProxyCommand=./pc.sh; ssh -q host $o uptime", "ssh -q host $SSH_EXTRA uptime", 'ssh -q host "$OPTS" uptime', "e=; ssh -q host $e -oProxyCommand=./pc.sh uptime", "ssh -q host 'cd d; cat x' | sh", "ssh -q host cat x | /bin/sh", "ssh -q host cat x | tee y | sh", "bash <(ssh -q host cat x)"]) {
+    const d = await decideShell(guard, new SessionState(repo), repo, c);
+    assert.equal(d.effect, "ask", c);
+    assert.equal(d.by, "rules", c);
+  }
+  for (const c of ["ssh -o BatchMode=yes host 'tail -n 5 log'", "ssh -o BatchMode=yes host 'tail -n 5 log' > out.txt"]) assert.equal((await decideShell(guard, new SessionState(repo), repo, c)).by, "no-model", c);
+});

@@ -1997,7 +1997,7 @@ const ASK_BY_DEFAULT: Record<string, string> = {
 const SSH_MODEL_FLAGS = new Set(["-q", "-T", "-n", "-4", "-6", "-C", "-x", "-a", "-t", "-v", "-vv", "-vvv"]);
 const SSH_MODEL_OPTION = /^(BatchMode|ConnectTimeout|ConnectionAttempts|ServerAliveInterval|ServerAliveCountMax|LogLevel|StrictHostKeyChecking|IdentitiesOnly|Port|User)=[\w.@-]+$/i;
 // ssh whose own options are all harmless, with a target and a remote command.
-function sshForModel(args: string[]): boolean {
+function sshForModel(args: string[], dynAt: (k: number) => boolean = () => false): boolean {
   let i = 0;
   for (; i < args.length && args[i].startsWith("-"); i++) {
     const w = args[i];
@@ -2010,6 +2010,9 @@ function sshForModel(args: string[]): boolean {
   // (Round 115, Opus, Sol: OpenSSH reads options after the host too, `ssh host -o ProxyCommand=x
   // cmd`, until a word that is no option or a `--`: an option there asks.)
   if (args[i + 1]?.startsWith("-") && args[i + 1] !== "--") return false;
+  // (Round 116, Opus: a word there built when the command runs may become an option, or vanish
+  // and leave the next one in its place: `ssh host $o cmd`, `ssh host $e -oProxyCommand=x cmd`.)
+  if (args[i + 1] !== undefined && args[i + 1] !== "--" && dynAt(i + 1)) return false;
   return !!target && /^[\w.-]+(@[\w.-]+)?$/.test(target) && args.slice(i + 1).join(" ").replace(/^--\s*/, "").trim() !== "";
 }
 
@@ -4727,7 +4730,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   const offset = cmd.argv.length - argv.length;
   const dyn = (k: number) => cmd.dyn?.[offset + 1 + k] ?? /[$`]/.test(args[k] ?? "");
   // The same command with fewer words at the front, keeping what is known of each word.
-  const tail = (inner: string[], extra: boolean[] = []): Simple => ({ argv: [...inner, ...extra.map(() => "$()")], out: [], dyn: [...inner.map((_, k) => cmd.dyn?.[cmd.argv.length - inner.length + k] ?? /[$`]/.test(inner[k])), ...extra] });
+  const tail = (inner: string[], extra: boolean[] = []): Simple => ({ argv: [...inner, ...extra.map(() => "$()")], out: [], dyn: [...inner.map((_, k) => cmd.dyn?.[cmd.argv.length - inner.length + k] ?? /[$`]/.test(inner[k])), ...extra], glob: inner.map((_, k) => cmd.glob?.[cmd.argv.length - inner.length + k] ?? false), next: cmd.next, nested: cmd.nested });
 
   if (["case", "function", "select", "source", ".", "trap", "alias"].includes(name)) return worst(verdict, classify(`shell ${name}`));
   if (/^mkfs(\.|$)/.test(name) || name === "wipefs") return deny(`${name} formats a disk`);
@@ -4768,7 +4771,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // that runs a command here or forwards a port: ProxyCommand, LocalCommand, -F, -L, -R, -D, -w)
   // and a remote command is the model's to judge, as a project script is; with the model off it
   // asks as before. An interactive login, a config file or another option still asks.)
-  if (name === "ssh" && sshForModel(args)) return worst(verdict, classify("ssh runs a command on a remote host"));
+  // (Round 116, Opus: not where its output feeds another command or is read as a file, `ssh host
+  // 'cd d; cat x' | sh`, `bash <(ssh host cat x)`: the lexical pipe-to-shell check cannot read those.)
+  if (name === "ssh" && cmd.next !== "|" && !cmd.nested && sshForModel(args, (k) => !!cmd.dyn?.[k + 1] || !!cmd.glob?.[k + 1])) return worst(verdict, classify("ssh runs a command on a remote host"));
   if (ALWAYS_ASK[name]) return worst(verdict, (name === "su" || name === "pkexec" ? criticalAsk : ask)(`${name} ${ALWAYS_ASK[name]}`));
   // (Round 3, Opus: git's credential helpers run as programs print stored passwords too.)
   if (/^git-credential/.test(name)) return worst(verdict, criticalAsk(`${name} prints or changes stored passwords`));
