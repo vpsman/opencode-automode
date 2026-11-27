@@ -8182,7 +8182,9 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       if (key === undefined || key.startsWith("no") && /^--no-/.test(a) || JEST_NO_FILE.test(key)) return false;
       // (Round 127, Neon: an array option takes every word up to the next option, `--reporters
       // default ./h.js`: each is read.)
-      const values = a.includes("=") ? [a.slice(a.indexOf("=") + 1)] : /^-[A-Za-z]./.test(a) && !a.startsWith("--") ? [a.slice(2)] : args.slice(i + 1, ((n) => (n < 0 ? args.length : i + 1 + n))(args.slice(i + 1).findIndex((w) => w.startsWith("-"))));
+      // (Round 128, Sol, Opus: with `=` too, `--reporters=default ./h.js`: the words after it as well.)
+      const following = args.slice(i + 1, ((n) => (n < 0 ? args.length : i + 1 + n))(args.slice(i + 1).findIndex((w) => w.startsWith("-"))));
+      const values = a.includes("=") ? [a.slice(a.indexOf("=") + 1), ...following] : /^-[A-Za-z]./.test(a) && !a.startsWith("--") ? [a.slice(2), ...following] : following;
       return values.some((value) => !value.startsWith("{") && !JEST_BUILTIN.test(value) && !/^(true|false|\d+%?)$/.test(value));
     })) add({ action: "classify", reason: "jest reads its option files from its rootDir, which a config may move" });
     // (Round 99, Sol: eslint loads a formatter named bare from node_modules, `-f h` as

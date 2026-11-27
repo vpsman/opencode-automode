@@ -5519,7 +5519,9 @@ function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
     if (first === "printf") return !rest.some((a) => /^-[a-zA-Z]*v/.test(a)) && !(c.dyn ?? []).some(Boolean);
     return ["echo", "true", "false", ":", "sleep", "date", "cd"].includes(first);
   };
-  if (verdict.action === "classify" && parsed.cmds.some(sshCmd) && parsed.cmds.some((c) => !sshCmd(c) && !inert(c))) return worst(verdict, ask("ssh runs on a remote host, beside other commands"));
+  // (Round 128, Opus: ssh behind a runner, `uv run ssh`, counts as present; only a command whose
+  // program is ssh is no companion.)
+  if (verdict.action === "classify" && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh")) && parsed.cmds.some((c) => !sshCmd(c) && !inert(c))) return worst(verdict, ask("ssh runs on a remote host, beside other commands"));
   return verdict;
 }
 function evaluateParsedOnce(parsed: Parsed, scope: Scope, depth: number): Verdict {
@@ -6112,7 +6114,11 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       const clippyLint = name === "cargo" && args[0] === "clippy" && /^(-[WADF]|--(warn|allow|deny|forbid))$/.test(args[k - 1] ?? "");
       // (Round 127, Neon: npm's workspace selector names a place: a run-time one is exempt only under a
       // literal directory of the project, `-w "packages/$p"`, not `--workspace="$w"` or `../$p`.)
-      const npmPlace = (v: string) => name !== "npm" || /^[A-Za-z0-9_][\w.-]*\//.test(v.replace(/["']/g, "").replace(/^--?[\w-]+=/, ""));
+      // (Round 128, Sol: and with no `..` or `.git` part anywhere, `packages/../../$p`.)
+      const npmPlace = (v: string) => {
+        const t = v.replace(/["']/g, "").replace(/^--?[\w-]+=/, "");
+        return name !== "npm" || (/^[A-Za-z0-9_][\w.-]*\//.test(t) && !t.includes("..") && !/(^|\/)\.git(\/|$)/.test(t));
+      };
       const optionValue = k > 0 && ((values.includes(args[k - 1]) && !pastDashes && npmPlace(args[k])) || clippyLint);
       // (A dev tool's option words built at run time are judged in runtimeReads, with its own
       // exceptions, `gcc -DVERSION="$v"`, cmake's plain -D: this reading is the package managers'.)

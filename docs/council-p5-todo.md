@@ -601,6 +601,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   inert; ssh behind find asks; a runner anywhere counts outside writes; a workspace value that is a
   path, built at run time or .git gets no relief, npm's only under a literal project directory; a
   directory option after `--` goes to the decider; every array value; `-p` in a cluster).
+- Round 128 (Opus 7, Sol 8): round 127's ssh-by-program test hid ssh behind a runner (`uv run ssh`)
+  from the companion check, a jest array option with `=` was read for its attached value only, and
+  npm's workspace relief took `packages/../../$p`: ssh counts as present by any word, the words after
+  `=` are read, and a `..` or `.git` part refuses the relief.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
