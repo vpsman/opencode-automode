@@ -5502,6 +5502,18 @@ function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
     return ["export", "declare", "typeset", "readonly", "local"].includes(c.argv[0] ?? "") || (c.argv.length > 0 && c.argv.every(assigns));
   });
   if (verdict.action === "classify" && envSet && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call that sets a variable it may forward"));
+  // (Round 125, Opus, closed bluntly as ssh's siblings circled: `printf -v TERM`, `for TERM in`,
+  // `builtin export`, `eval`, `getopts`, `mapfile` set a variable it forwards. ssh reaches the
+  // model only beside commands that set and run nothing: echo, printf with no -v, true, false, :,
+  // sleep, date, cd.)
+  const sshCmd = (c: Simple) => c.argv.some((w) => path.basename(w) === "ssh");
+  const inert = (c: Simple) => {
+    const [first = "", ...rest] = c.argv;
+    if (c.argv.some(assigns)) return false;
+    if (first === "printf") return !rest.some((a) => /^-[a-zA-Z]*v/.test(a));
+    return ["echo", "true", "false", ":", "sleep", "date", "cd"].includes(first);
+  };
+  if (verdict.action === "classify" && parsed.cmds.some(sshCmd) && parsed.cmds.some((c) => !sshCmd(c) && !inert(c))) return worst(verdict, ask("ssh runs on a remote host, beside other commands"));
   return verdict;
 }
 function evaluateParsedOnce(parsed: Parsed, scope: Scope, depth: number): Verdict {

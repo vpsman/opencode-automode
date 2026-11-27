@@ -587,6 +587,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 124 (Opus 8, Sol 10): ssh forwards variables its config names (`SendEnv NO_COLOR
   COLORTERM`, Debian's default; `TERM` with `-t`): a call that sets a variable before ssh, behind
   `env`, or by an assignment or `export` before it keeps ssh's ask.
+- Round 125 (Opus 8, Sol 10), closed bluntly as ssh's siblings circled a sixth round: other ways
+  to set a variable ssh forwards (`printf -v TERM`, `for TERM in`, `builtin export`, `eval`,
+  `getopts`, `mapfile`): ssh reaches the model only beside commands that set and run nothing
+  (echo, printf with no -v, true, false, :, sleep, date, cd); anything else beside it keeps the ask.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
