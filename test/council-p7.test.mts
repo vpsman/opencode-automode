@@ -1796,3 +1796,23 @@ test("round 142 (Opus): pnpm's --parallel (and --sequential) run every workspace
     for (const f of [path.join(repo, "packages"), path.join(repo, "package.json"), path.join(repo, "pnpm-workspace.yaml")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 143 (Opus): a prefix of pnpm's --filter-prod, and a workspace package linked to a directory elsewhere, reach the decider", async () => {
+  fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["packages/*"],"scripts":{"test":"node -e 1"}}');
+  fs.mkdirSync(path.join(repo, "packages", "a", "node_modules", ".bin"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "packages", "a", "package.json"), '{"scripts":{"test":"node -e 1"}}');
+  fs.symlinkSync("/bin/true", path.join(repo, "packages", "a", "node_modules", ".bin", "sh"));
+  try {
+    for (const c of ["pnpm run --filter-pro=a test", "pnpm run --filter-pr a test", "pnpm run --filter-prod=a test"]) assert.notEqual(await decide(c), "allow", c);
+    fs.rmSync(path.join(repo, "packages", "a"), { recursive: true, force: true });
+    const other = path.join(base, "other");
+    fs.mkdirSync(path.join(other, "node_modules", ".bin"), { recursive: true });
+    fs.writeFileSync(path.join(other, "package.json"), '{"scripts":{"test":"node -e 1"}}');
+    fs.symlinkSync("/bin/true", path.join(other, "node_modules", ".bin", "sh"));
+    fs.symlinkSync(other, path.join(repo, "packages", "b"));
+    for (const c of ["pnpm -r test", "npm test --workspaces"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    for (const f of [path.join(repo, "packages"), path.join(repo, "package.json"), path.join(repo, "pnpm-workspace.yaml"), path.join(base, "other")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});

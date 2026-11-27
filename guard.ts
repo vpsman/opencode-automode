@@ -8294,7 +8294,8 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       // (Round 139, Opus: nopt takes a unique prefix, `--prefi=sub`: a long word that only begins one
       // of the options this walk reads is a directory the check cannot place.)
       // (Round 142, Opus: pnpm's `--parallel` is `--recursive` with more; `--sequential` read alike.)
-      const WALKED = ["--prefix", "--dir", "--cwd", "--workspace", "--workspaces", "--filter", "--recursive", "--parallel", "--sequential"];
+      // (Round 143, Opus: and `--filter-prod`, `--filter-pro=a`.)
+      const WALKED = ["--prefix", "--dir", "--cwd", "--workspace", "--workspaces", "--filter", "--filter-prod", "--recursive", "--parallel", "--sequential"];
       if (fa.some((a) => abbreviates(a, WALKED) && !WALKED.includes(a.split("=")[0]))) starts.push(undefined);
       // (Round 140, Opus: nopt reads a long spelling of a shorthand as the shorthand, `--ws` for
       // `--workspaces`: a long word of three letters or fewer is one the check cannot place.)
@@ -8333,6 +8334,16 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
             entries = fs.readdirSync(d, { withFileTypes: true });
           } catch {
             return;
+          }
+          // (Round 143, Opus: a workspace package may be a link to a directory elsewhere, which the
+          // workspace globs follow: the walk starts at the directory it leads to as well.)
+          for (const e of entries) if (e.isSymbolicLink() && e.name !== "node_modules" && e.name !== ".git") {
+            try {
+              const real = fs.realpathSync(path.join(d, e.name));
+              if (fs.statSync(real).isDirectory()) starts.push(real);
+            } catch {
+              // A dangling link names no package.
+            }
           }
           for (const e of entries) if (e.isDirectory() && e.name !== "node_modules" && e.name !== ".git") {
             starts.push(path.join(d, e.name));
