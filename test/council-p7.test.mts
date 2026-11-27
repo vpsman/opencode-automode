@@ -1749,3 +1749,9 @@ test("round 138 (Neon): a repeated exempting flag, single-dash dotted words and 
     for (const f of [path.join(repo, "sub"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 139 (Sol, Opus): pnpm audit's fix in any no- spelling asks; an abbreviated --prefix or workspace option goes to the decider", async () => {
+  await all("ask", ["pnpm audit --no-fix=false", "pnpm audit --no-no-fix", "pnpm audit --no-fix false", "pnpm audit --Fix"]);
+  await all("allow", ["pnpm audit", "pnpm audit --json", "npm test --prefix=src", "npm test --silent"]);
+  for (const c of ["npm test --prefi=sub", "npm test --prefi sub", "npm run-script test --prefi sub", "npm test --PREFI=sub", "npm test --no-prefi=sub", "npm test --_prefi=sub", "npm test --prefi=sub -- x", "npm test --workspac=sub", "pnpm test --di=sub"]) assert.notEqual(await decide(c), "allow", c);
+});

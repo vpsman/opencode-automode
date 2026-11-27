@@ -4095,7 +4095,7 @@ function installProblem(manager: string, managerArgs: string[], placeOk?: (dir: 
   if (manager === "uv" && (sub === "remove" || sub === "version") && !exempted(["--no-sync", "--frozen", "--dry-run"]) && !(sub === "version" && managerArgs.length === 1)) return `uv ${sub} locks and syncs the environment, which installs packages`;
   if (manager === "uv" && sub === "pip" && managerArgs.some((a) => /^(install|sync)$/.test(a))) return "uv pip install installs packages, which runs their install scripts";
   if (manager === "uv" && sub === "run" && managerArgs.some((a) => /^--with(-requirements|-editable)?(=|$)/.test(a))) return "uv run --with installs packages, which runs their install scripts";
-  if (manager !== "pip" && manager !== "pip3" && manager !== "uv" && manager !== "cargo" && manager !== "go" && manager !== "gem" && sub === "audit" && managerArgs.some((a) => a === "fix" || /^--?f/i.test(a))) return `${manager} audit fix installs packages, which runs their install scripts`;
+  if (manager !== "pip" && manager !== "pip3" && manager !== "uv" && manager !== "cargo" && manager !== "go" && manager !== "gem" && sub === "audit" && managerArgs.some((a) => a === "fix" || /^--?f/i.test(a) || /^--f/.test(npmFolded(a)))) return `${manager} audit fix installs packages, which runs their install scripts`;
   if (manager === "yarn" && !sub) return "yarn without a subcommand installs packages";
   if (manager === "go" && sub === "run" && managerArgs.some((a) => a.includes("@"))) return "go run of a remote package downloads and runs it";
   // (Project review 6, Opus, Sol, Neon: `go env -w` / `-u` writes Go's own settings file, outside
@@ -4559,7 +4559,7 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
 const npmFolded = (a: string) => {
   if (!a.startsWith("--")) return a;
   const eq = a.indexOf("=");
-  let n = (eq < 0 ? a : a.slice(0, eq)).replace(/^-+/, "").toLowerCase().replace(/_/g, "-");
+  let n = (eq < 0 ? a : a.slice(0, eq)).toLowerCase().replace(/_/g, "-").replace(/^-+/, "");
   while (n.startsWith("no-")) n = n.slice(3);
   return "--" + n + (eq < 0 ? "" : a.slice(eq));
 };
@@ -8291,6 +8291,10 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       // (Round 138, Neon: long words as npm reads them, `--no-workspace=sub`, `--Prefix=sub`,
       // `--no-no-workspaces`.)
       const fa = args.map(npmFolded);
+      // (Round 139, Opus: nopt takes a unique prefix, `--prefi=sub`: a long word that only begins one
+      // of the options this walk reads is a directory the check cannot place.)
+      const WALKED = ["--prefix", "--dir", "--cwd", "--workspace", "--workspaces", "--filter", "--recursive"];
+      if (fa.some((a) => abbreviates(a, WALKED) && !WALKED.includes(a.split("=")[0]))) starts.push(undefined);
       for (const [k, a] of fa.entries()) {
         const m = /^(--prefix|-C|--dir|--cwd)(=(.*))?$/.exec(a) ?? (/^-C./.test(a) ? [a, "-C", "=", a.slice(2)] : null);
         if (!m) continue;
