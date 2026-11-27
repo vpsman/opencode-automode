@@ -4088,7 +4088,7 @@ function installProblem(manager: string, managerArgs: string[], placeOk?: (dir: 
     if (own.some((a) => /^-{3,}/.test(a))) return `${manager} with an option of three dashes or more, which it reads as the long one`;
     // (Round 138, Neon: `-config.script-shell=./x` holds a dot, and a shorthand cluster moves npm,
     // `-sC sub`, `-sw sub`: any single-dash word of two characters or more after the dash asks.)
-    if ((manager === "npm" || manager === "pnpm") && own.some((a) => /^-[^-].+/.test(a) && !/^-(ws|iwr|dd|ddd)$/.test(a))) return `${manager} with a single-dash long option or a cluster of shorthands, which it reads as long options`;
+    if ((manager === "npm" || manager === "pnpm") && own.some((a) => /^-[^-].+/.test(a) && !(manager === "npm" ? /^-(ws|iwr|dd|ddd)$/ : /^-(ws|dd|ddd)$/).test(a))) return `${manager} with a single-dash long option or a cluster of shorthands, which it reads as long options`;
   }
   // (Round 132, Opus: yarn classic ignores an option it does not know: `--dry-run` exempts only
   // npm's and bun's removals, which read it.)
@@ -8293,7 +8293,8 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       const fa = args.map(npmFolded);
       // (Round 139, Opus: nopt takes a unique prefix, `--prefi=sub`: a long word that only begins one
       // of the options this walk reads is a directory the check cannot place.)
-      const WALKED = ["--prefix", "--dir", "--cwd", "--workspace", "--workspaces", "--filter", "--recursive"];
+      // (Round 142, Opus: pnpm's `--parallel` is `--recursive` with more; `--sequential` read alike.)
+      const WALKED = ["--prefix", "--dir", "--cwd", "--workspace", "--workspaces", "--filter", "--recursive", "--parallel", "--sequential"];
       if (fa.some((a) => abbreviates(a, WALKED) && !WALKED.includes(a.split("=")[0]))) starts.push(undefined);
       // (Round 140, Opus: nopt reads a long spelling of a shorthand as the shorthand, `--ws` for
       // `--workspaces`: a long word of three letters or fewer is one the check cannot place.)
@@ -8319,7 +8320,7 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         const v = m ? (m[2] ? m[3] : fa[k + 1]) : undefined;
         if (v !== undefined && cwd !== undefined && !/[$`]/.test(v) && v.includes("/")) starts.push(path.resolve(cwd, v));
       }
-      if (root && fa.some((a) => /^(-w|--workspace|--workspaces|-ws|--filter|--filter-prod|-F|-r|--recursive|workspace|workspaces)(=|$)/.test(a))) {
+      if (root && fa.some((a) => /^(-w|--workspace|--workspaces|-ws|--filter|--filter-prod|-F|-r|--recursive|--parallel|--sequential|workspace|workspaces)(=|$)/.test(a))) {
         // (Round 104, Sol: a walk cut short leaves packages unread: the decider's.)
         let budget = 2000;
         const walk = (d: string, depth: number) => {

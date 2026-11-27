@@ -1782,3 +1782,17 @@ test("round 141 (Opus): a long word of shorthand letters of any length (--sssC s
     for (const f of [path.join(repo, "sub"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 142 (Opus): pnpm's --parallel (and --sequential) run every workspace package's script and reach the walk; pnpm's -iwr asks", async () => {
+  fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"scripts":{"test":"node -e 1"}}');
+  fs.mkdirSync(path.join(repo, "packages", "a", "node_modules", ".bin"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "packages", "a", "package.json"), '{"scripts":{"test":"node -e 1"}}');
+  fs.symlinkSync("/bin/true", path.join(repo, "packages", "a", "node_modules", ".bin", "node"));
+  try {
+    for (const c of ["pnpm run --parallel test", "pnpm run --parallel=true test", "pnpm run --sequential test", "pnpm run --parall test", "pnpm -r test", "pnpm test -iwr"]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["npm test -iwr", "pnpm test"]);
+  } finally {
+    for (const f of [path.join(repo, "packages"), path.join(repo, "package.json"), path.join(repo, "pnpm-workspace.yaml")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});

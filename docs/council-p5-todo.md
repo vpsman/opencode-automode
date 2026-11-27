@@ -659,6 +659,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   (`? B C D E H L O P S a c d f g h l m n p q s v w y`, pnpm's `F`, `r` too), as written, holding one
   that moves the manager (npm's `C`, `w`; pnpm's `C`, `F`, `r`, `w`), other than the
   options the walk reads by name, sends the call to the decider.
+- Round 142 (Opus 8, Sol 10): pnpm's `--parallel` is `--recursive` with more (`pnpm run --parallel test`
+  ran every package's script unwalked): `--parallel` and `--sequential`, and their prefixes, start the
+  workspace walk, and `-iwr` stays exempt for npm only (pnpm's shorthands are not npm's).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
