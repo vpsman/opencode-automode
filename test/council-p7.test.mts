@@ -1696,3 +1696,8 @@ test("round 129 (Opus, Sol): pytest's pythonpath in any spelling moves the searc
   await all("ask", ["npm uninstall left-pad", "npm rm x", "npm prune --production", "yarn remove x", "pnpm prune", "bun remove x", "uv remove x", "uv version --bump patch"]);
   await all("allow", ["npm uninstall x --ignore-scripts", "uv remove x --no-sync", "uv version", "npm test"]);
 });
+
+test("round 130 (Opus, Sol): a removal's --ignore-scripts or --dry-run exempts only as the tool reads it (before --, no false after it, no --no- spelling)", async () => {
+  await all("ask", ["npm uninstall other -- --ignore-scripts", "npm uninstall lodash --ignore-scripts false", "npm uninstall lodash --ignore-scripts --no-ignore-scripts", "npm prune --dry-run --dry-run=false", "npm prune --dry-run false", "npm rm other --dry-run --no-dry-run", "uv remove x -- --no-sync"]);
+  await all("allow", ["npm uninstall other --ignore-scripts", "npm prune --dry-run", "uv remove x --no-sync"]);
+});

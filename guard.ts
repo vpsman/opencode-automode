@@ -4055,8 +4055,16 @@ function installProblem(manager: string, managerArgs: string[], placeOk?: (dir: 
   if (sub && INSTALLERS[manager].has(sub)) return `${manager} ${sub} installs packages, which runs their install scripts`;
   // (Project review 7, round 129, Opus: removing or pruning re-installs the lockfile's tree where
   // node_modules lags it, and runs its install scripts; uv's remove and version lock and sync.)
-  if (["npm", "pnpm", "yarn", "bun"].includes(manager) && sub && ["remove", "rm", "uninstall", "un", "r", "unlink", "prune"].includes(sub) && !managerArgs.some((a) => /^--(ignore-scripts|dry-run)$/.test(a))) return `${manager} ${sub} installs the rest of the tree, which runs install scripts`;
-  if (manager === "uv" && (sub === "remove" || sub === "version") && !managerArgs.some((a) => /^--(no-sync|frozen|dry-run)$/.test(a)) && !(sub === "version" && managerArgs.length === 1)) return `uv ${sub} locks and syncs the environment, which installs packages`;
+  // (Round 130, Sol, Opus: the exemption as the tool reads it: before any `--`, with no value word
+  // after it (`--ignore-scripts false`) and no `--no-` spelling or `=` value anywhere.)
+  const exempted = (flags: string[]) => {
+    const end = managerArgs.indexOf("--");
+    const own = end < 0 ? managerArgs : managerArgs.slice(0, end);
+    if (managerArgs.some((a) => flags.some((f) => a.startsWith(`${f}=`) || a === `--no-${f.slice(2)}`))) return false;
+    return own.some((a, i) => flags.includes(a) && !/^(true|false|0|1|yes|no)$/i.test(own[i + 1] ?? ""));
+  };
+  if (["npm", "pnpm", "yarn", "bun"].includes(manager) && sub && ["remove", "rm", "uninstall", "un", "r", "unlink", "prune"].includes(sub) && !exempted(["--ignore-scripts", "--dry-run"])) return `${manager} ${sub} installs the rest of the tree, which runs install scripts`;
+  if (manager === "uv" && (sub === "remove" || sub === "version") && !exempted(["--no-sync", "--frozen", "--dry-run"]) && !(sub === "version" && managerArgs.length === 1)) return `uv ${sub} locks and syncs the environment, which installs packages`;
   if (manager === "uv" && sub === "pip" && managerArgs.some((a) => /^(install|sync)$/.test(a))) return "uv pip install installs packages, which runs their install scripts";
   if (manager === "uv" && sub === "run" && managerArgs.some((a) => /^--with(-requirements|-editable)?(=|$)/.test(a))) return "uv run --with installs packages, which runs their install scripts";
   if (manager !== "pip" && manager !== "pip3" && manager !== "uv" && manager !== "cargo" && manager !== "go" && manager !== "gem" && sub === "audit" && managerArgs.includes("fix")) return `${manager} audit fix installs packages, which runs their install scripts`;
