@@ -1942,3 +1942,21 @@ test("round 149 (Opus): a YAML anchor or alias in pnpm-workspace.yaml, and two w
     for (const f of [path.join(repo, "pnpm-workspace.yaml"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 150 (Sol, Opus): an escaped duplicate workspaces key, a lone CR or other control character in pnpm-workspace.yaml, and a # inside an item send the walk to the decider", async () => {
+  try {
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","scripts":{"test":""},"workspaces":["../sib"],"workspac\\u0065s":["pkgs/*"]}');
+    assert.notEqual(await decide("bun run --filter=sib test"), "allow");
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","workspaces":["pkgs/*"]}');
+    assert.equal(await decide("npm test --workspaces"), "allow");
+    fs.rmSync(path.join(repo, "package.json"));
+    for (const y of ["name: x\rpackages:\r  - ../sib\r", "name: x # c\rpackages:\r  - ../sib\r", "packages:\n  - packages/*#/../../sib\n", "packages:\n  - pkgs/\u00e9\n"]) {
+      fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), y);
+      for (const c of ["pnpm -r test", "pnpm test --recursive"]) assert.notEqual(await decide(c), "allow", JSON.stringify(y) + " " + c);
+    }
+    fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), "packages:\r\n  - 'pkgs/*' # the packages\r\n");
+    assert.equal(await decide("pnpm -r test"), "allow");
+  } finally {
+    for (const f of [path.join(repo, "pnpm-workspace.yaml"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});

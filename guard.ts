@@ -8382,7 +8382,16 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
             if (fs.existsSync(pj)) {
               const text = fs.readFileSync(pj, "utf8");
               // (Round 149, Opus: a parser that keeps the first of two keys reads another list.)
-              if ((text.match(/"workspaces"\s*:/g) ?? []).length > 1) return false;
+              // (Round 150, Sol: in any spelling, `"workspac\u0065s"`: every key is decoded.)
+              let named = 0;
+              for (const m of text.matchAll(/"((?:[^"\\]|\\.)*)"\s*:/g)) {
+                try {
+                  if (JSON.parse(`"${m[1]}"`) === "workspaces") named++;
+                } catch {
+                  return false;
+                }
+              }
+              if (named > 1) return false;
               const ws = (JSON.parse(text) as { workspaces?: unknown }).workspaces;
               if (ws !== undefined && outsideRoot(dir)) return false;
               const list = Array.isArray(ws) ? ws : ws && typeof ws === "object" ? (ws as { packages?: unknown }).packages ?? [] : ws === undefined ? [] : null;
@@ -8391,7 +8400,11 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
             const py = path.join(dir, "pnpm-workspace.yaml");
             if (fs.existsSync(py)) {
               if (outsideRoot(dir)) return false;
-              const lines = fs.readFileSync(py, "utf8").split(/\r?\n/);
+              // (Round 150, Opus: YAML breaks a line at a lone CR, `name: x\rpackages:\r  - ../sib`:
+              // past CRLF, any character but a tab, LF or printable ASCII is the decider's.)
+              const raw = fs.readFileSync(py, "utf8").replace(/\r\n/g, "\n");
+              if (/[^\t\n\x20-\x7e]/.test(raw)) return false;
+              const lines = raw.split("\n");
               // (Round 148, Sol, Opus: only a file of the plain structure is read: every top-level
               // line a plain key, the first content at column 0, no document markers or directives.
               // An indented root mapping or a quoted, escaped, tagged or merged key is the decider's.)
@@ -8410,7 +8423,8 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
                   continue;
                 }
                 if (!inPackages || /^\s*(#.*)?$/.test(l)) continue;
-                const m = /^\s+-\s+(['"]?)([^'"#\s]+)\1\s*(#.*)?$/.exec(l);
+                // (Round 150, Opus: a `#` starts a comment only after a blank, `- packages/*#/../x`.)
+                const m = /^\s+-\s+(['"]?)([^'"\s]+)\1(\s+#.*)?\s*$/.exec(l);
                 if (!m || !plain(m[2])) return false;
               }
             }
