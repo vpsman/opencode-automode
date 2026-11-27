@@ -580,6 +580,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   "$TOKEN"`, `< notes.txt`, `<<< "$KEY"`, a here-document): a run-time word anywhere in ssh's words,
   or any input but `/dev/null`, keeps its ask. Note left: `find -exec ssh host {} \;` goes to the
   model (find's `{}` starts with the start point, so it is no option).
+- Round 123 (Opus 8, Sol 10): ssh sends the input it inherits, so a redirect on its group, loop,
+  `if` or an earlier `exec` (`while read l; do ssh ...; done < list`) sent local data to the model's
+  call: ssh keeps its ask in a call where any command redirects input (but `/dev/null`) or holds a
+  subshell (whose own redirect the parse does not keep).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

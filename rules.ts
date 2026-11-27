@@ -5487,6 +5487,11 @@ function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
   // `piped`; one around nested code comes down as `inPipe`.)
   const piped = !!scope.inPipe || parsed.cmds.some((c) => c.next === "|" || c.piped);
   if (verdict.action === "classify" && piped && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call with a pipe"));
+  // (Round 123, Opus, Sol: ssh sends the input it inherits: a redirect on its group, loop or
+  // `exec`, `{ ssh ...; } < notes.txt`, `while read l; do ssh ...; done < list`, `exec < f`.)
+  // (A subshell's own redirect, `( ssh ... ) < f`, is not kept by the parse: a call with one counts.)
+  const fed = !!parsed.grouped || parsed.cmds.some((c) => !!c.heredoc || (c.in ?? []).some((f) => f !== "/dev/null"));
+  if (verdict.action === "classify" && fed && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call that redirects input"));
   return verdict;
 }
 function evaluateParsedOnce(parsed: Parsed, scope: Scope, depth: number): Verdict {

@@ -1616,3 +1616,12 @@ test("round 122 (Opus): ssh that sends local data (a run-time word in its words,
   }
   for (const c of ["ssh -n host uptime < /dev/null", "ssh -o BatchMode=yes host 'echo $HOME; tail -n 5 log'"]) assert.equal((await decideShell(guard, new SessionState(repo), repo, c)).by, "no-model", c);
 });
+
+test("round 123 (Opus, Sol): ssh in a call that redirects input to its group, loop, subshell or an earlier exec keeps its ask", async () => {
+  for (const c of ['{ ssh host "cat > x"; } < notes.txt', '( ssh host "cat > x" ) < notes.txt', 'while read l; do ssh host "cat >> x"; done < notes.txt', 'exec < notes.txt; ssh host "cat > x"', '{ ssh host "cat > x"; } <<< "$HOME"', '{ ssh host "cat > x"; } < <(cat notes.txt)', "if true; then ssh host x; fi < notes.txt"]) {
+    const d = await decideShell(guard, new SessionState(repo), repo, c);
+    assert.equal(d.effect, "ask", c);
+    assert.equal(d.by, "rules", c);
+  }
+  assert.equal((await decideShell(guard, new SessionState(repo), repo, "ssh -n host uptime < /dev/null")).by, "no-model");
+});
