@@ -4559,7 +4559,18 @@ function managerProblem(name: string, args: string[]): string | undefined {
   // as its value, `go test -run -args -exec sh`: after an option word, every word is read.)
   const own = end < 0 || (name === "go" && end > 0 && /^-[^=]*$/.test(args[end - 1])) ? args : args.slice(0, end);
   if (NPM_FAMILY.includes(name)) {
-    const option = own.find((a) => abbreviates(a, PM_PROGRAM_OPTIONS) || /^--(script|node|init)_/.test(a) || /^--config\./.test(a));
+    // (Project review 7, round 136, Sol: npm's option reader strips any number of `no-` and still
+    // takes the value, `--no-script-shell=./x`; Opus: npm hands a CLI key on to the scripts it runs
+    // as `npm_config_<key lowercased, _ for ->`, which a nested npm reads, `--Script-Shell=./x`.
+    // Each long word is read with its dashes, case, `_` and `no-` prefixes folded. Short options
+    // (`-s`) stay as they are; single-dash long words ask above.)
+    const folded = (a: string) => {
+      if (!a.startsWith("--")) return a;
+      let n = a.split("=")[0].replace(/^-+/, "").toLowerCase().replace(/_/g, "-");
+      while (n.startsWith("no-")) n = n.slice(3);
+      return "--" + n;
+    };
+    const option = own.find((a) => abbreviates(a, PM_PROGRAM_OPTIONS) || abbreviates(folded(a), PM_PROGRAM_OPTIONS) || /^--(script|node|init)_/i.test(a) || /^--config\./.test(folded(a)));
     if (option) return `${name} ${option.split("=")[0]} picks the program scripts run with, or a config that does`;
     // (Council project review 2, round 2, Mythos: npm supplies an `env` script of its own where
     // package.json has none, which prints the environment or runs the words after it.)

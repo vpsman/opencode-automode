@@ -1727,3 +1727,8 @@ test("round 135 (Opus, Sol): --no-workspaces is off only as the one word naming 
   await all("ask", ["npm version patch --no-workspaces false", "npm version patch --no-workspaces --no-workspaces=false", "npm version --no-workspaces --no-no-workspaces patch", "npm version --no-workspaces patch ---workspaces", "npm test ---script-shell=./runner", "npm test ----script-shell ./x.sh", "pnpm test ---script-shell=./x.sh", "pnpm test -script-shell=./x.sh"]);
   await all("allow", ["npm version patch --no-workspaces", "npm test", "npm test -- ---x"]);
 });
+
+test("round 136 (Sol, Opus): npm-family program options are read with no- prefixes, case and _ folded; a short option stays short", async () => {
+  await all("ask", ["npm test --no-script-shell=./runner.sh", "npm test --no-no-script-shell=./runner.sh", "npm test --no-node-options=--import=./helper.js", "npm test --Script-Shell=/tmp/x.sh", "npm run lint --SCRIPT-SHELL=/tmp/x.sh", "npm test --Node-Options=--require=/tmp/x.js", "npm test --Userconfig=/tmp/rc", "npm test --Init-Module=/tmp/x", "npm test --Script_Shell=/tmp/x.sh", "pnpm test --Script-Shell=./x.sh", "yarn test --no-script-shell=./x.sh", "npm test --no-config.script-shell=./x"]);
+  await all("allow", ["npm test", "npm test --no-save", "npm run build --if-present", "npm test -- --Script-Shell=x", "npm run build --silent", "pnpm exec tsc --noEmit", "npm -s --prefix . run build", "npm test --Silent"]);
+});
