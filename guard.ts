@@ -8365,6 +8365,30 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
             walk(path.join(d, e.name), depth + 1);
           }
         };
+        // (Round 146, Sol, Opus: a workspace list may name directories outside the project,
+        // `"workspaces": ["../sib"]`, which no walk of the project reaches: an entry that leaves the
+        // project, or a list the check cannot read, is a directory it cannot place.)
+        const leaves = (e: unknown) => typeof e !== "string" || /^[/~]/.test(e) || /(^|[/\\])\.\.([/\\]|$)/.test(e);
+        try {
+          const pj = path.join(root, "package.json");
+          if (fs.existsSync(pj)) {
+            const ws = (JSON.parse(fs.readFileSync(pj, "utf8")) as { workspaces?: unknown }).workspaces;
+            const list = Array.isArray(ws) ? ws : ws && typeof ws === "object" ? (ws as { packages?: unknown }).packages ?? [] : ws === undefined ? [] : null;
+            if (!Array.isArray(list) || list.some(leaves)) starts.push(undefined);
+          }
+        } catch {
+          starts.push(undefined);
+        }
+        try {
+          const py = path.join(root, "pnpm-workspace.yaml");
+          if (fs.existsSync(py)) {
+            const text = fs.readFileSync(py, "utf8");
+            // Not parsed: any `..` part, or a value starting with / or ~, in any line.
+            if (/(^|[/\\'"\s])\.\.([/\\'"\s]|$)/m.test(text) || /^\s*-\s*['"]?[/~]/m.test(text) || /[[,]\s*['"]?[/~]/.test(text)) starts.push(undefined);
+          }
+        } catch {
+          starts.push(undefined);
+        }
         walk(root, 0);
       }
       const inProject = (p: string) => root !== undefined && (p === root || p.startsWith(root + "/"));

@@ -1850,3 +1850,23 @@ test("round 145 (Opus): a workspace package linked into the project's node_modul
     for (const f of [path.join(repo, "packages"), path.join(repo, "src2"), path.join(repo, "node_modules"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 146 (Sol, Opus): a workspace list naming a directory outside the project sends the walk to the decider", async () => {
+  const sib = path.join(base, "sib");
+  fs.mkdirSync(path.join(sib, "node_modules", ".bin"), { recursive: true });
+  fs.writeFileSync(path.join(sib, "package.json"), '{"name":"sib","scripts":{"test":"node -e 1"}}');
+  fs.symlinkSync("/bin/true", path.join(sib, "node_modules", ".bin", "node"));
+  try {
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","workspaces":["../sib"]}');
+    for (const c of ["npm test --workspaces", "npm run test -ws", "npm test -w sib", "npm run test --workspace sib"]) assert.notEqual(await decide(c), "allow", c);
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","workspaces":{"packages":["../shared/*"]}}');
+    assert.notEqual(await decide("npm test --workspaces"), "allow");
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","workspaces":["packages/*"]}');
+    fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), "packages:\n  - '../sib'\n");
+    assert.notEqual(await decide("pnpm -r test"), "allow");
+    fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), "packages:\n  - 'packages/*'\n");
+    await all("allow", ["npm test --workspaces", "pnpm -r test"]);
+  } finally {
+    for (const f of [sib, path.join(repo, "package.json"), path.join(repo, "pnpm-workspace.yaml")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});

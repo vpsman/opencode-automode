@@ -674,6 +674,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   not enter node_modules (`packages/a -> ../node_modules/foo` with a nested `.bin/node`, reproduced with
   npm 11.19.1): such a target starts the walk again, and one under a node_modules or .git sends the
   call to the decider.
+- Round 146 (Opus 8, Sol 8): a workspace list may name a directory outside the project
+  (`"workspaces": ["../sib"]`, reproduced with npm 11.19.1), which no walk of the project reaches: an
+  entry of package.json's `workspaces` or pnpm-workspace.yaml that is absolute, starts with `~` or holds
+  a `..` part, or a list the check cannot read, sends the call to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
