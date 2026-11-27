@@ -591,6 +591,16 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   to set a variable ssh forwards (`printf -v TERM`, `for TERM in`, `builtin export`, `eval`,
   `getopts`, `mapfile`): ssh reaches the model only beside commands that set and run nothing
   (echo, printf with no -v, true, false, :, sleep, date, cd); anything else beside it keeps the ask.
+- Round 127 (Neon 6, after Opus 10 and Sol 10 in round 126): ssh was found by any word
+  (`printf ... ssh; ssh -t`), an inert companion could assign (`: "${NO_COLOR:=$T}"`, `printf "$f"`),
+  `find -exec ssh` was unread, D3's narrowing missed runners in allowedPaths or a temp directory, npm's
+  and pnpm's workspace selectors named places the global-options re-check skipped (`npm -w ../out
+  test`, `--workspace="$w"`), a `--` an option takes as its value stopped the directory scan (`make
+  -o -- -C ..`), jest's array options were read for one value, and pytest's `-p` in a cluster was
+  missed: each is closed (ssh by its program; assigning expansions and printf's run-time words are not
+  inert; ssh behind find asks; a runner anywhere counts outside writes; a workspace value that is a
+  path, built at run time or .git gets no relief, npm's only under a literal project directory; a
+  directory option after `--` goes to the decider; every array value; `-p` in a cluster).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

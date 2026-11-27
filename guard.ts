@@ -8180,8 +8180,10 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       if (a.includes("<rootDir>")) return true;
       const key = /^--?([A-Za-z][\w-]*)/.exec(a)?.[1]?.replace(/-/g, "").toLowerCase();
       if (key === undefined || key.startsWith("no") && /^--no-/.test(a) || JEST_NO_FILE.test(key)) return false;
-      const value = a.includes("=") ? a.slice(a.indexOf("=") + 1) : /^-[A-Za-z]./.test(a) && !a.startsWith("--") ? a.slice(2) : (args[i + 1] ?? "-").startsWith("-") ? undefined : args[i + 1];
-      return value !== undefined && !value.startsWith("{") && !JEST_BUILTIN.test(value) && !/^(true|false|\d+%?)$/.test(value);
+      // (Round 127, Neon: an array option takes every word up to the next option, `--reporters
+      // default ./h.js`: each is read.)
+      const values = a.includes("=") ? [a.slice(a.indexOf("=") + 1)] : /^-[A-Za-z]./.test(a) && !a.startsWith("--") ? [a.slice(2)] : args.slice(i + 1, ((n) => (n < 0 ? args.length : i + 1 + n))(args.slice(i + 1).findIndex((w) => w.startsWith("-"))));
+      return values.some((value) => !value.startsWith("{") && !JEST_BUILTIN.test(value) && !/^(true|false|\d+%?)$/.test(value));
     })) add({ action: "classify", reason: "jest reads its option files from its rootDir, which a config may move" });
     // (Round 99, Sol: eslint loads a formatter named bare from node_modules, `-f h` as
     // eslint-formatter-h; so a bare `--parser`, and prettier's bare `--plugin`: but eslint's own
@@ -8293,7 +8295,12 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
     if (jsRunner && args.some((a) => /^--(rootDir|root-dir|roots|root|dir)(=|$)/.test(a) || (name === "vitest" && /^-r/.test(a)))) add({ action: "classify", reason: `${name} with another root directory, where the files it names are looked up` });
     if (pyTest || isPytestCall(name, args)) {
       const moved = ctx.allAssigned?.has("PYTHONPATH") || cmd.argv.some((w) => /^PYTHONPATH=/.test(w)) || process.env.PYTHONPATH !== undefined || args.some((a, i) => /pythonpath/i.test(a) && (/^(-o|--override-ini)/.test(a) || ["-o", "--override-ini"].includes(args[i - 1] ?? "")));
-      const named = args.some((a, i) => (a === "-p" && !/^no:/.test(args[i + 1] ?? "")) || (/^-p[^-]/.test(a) && !/^-p=?no:/.test(a)));
+      // (Round 127, Neon: `-p` in a cluster, `-qp h`, `-qph`.)
+      const named = args.some((a, i) => {
+        if (a.startsWith("--") || !/^-[A-Za-z]*p/.test(a)) return false;
+        const rest = a.slice(a.indexOf("p") + 1).replace(/^=/, "");
+        return !/^no:/.test(rest || (args[i + 1] ?? ""));
+      });
       if (args.includes("--pyargs") || (moved && named)) add({ action: "classify", reason: `${name} imports a module by name from a search path the check does not read` });
     }
     // (Project review 7, round 91, Opus: an option's file attached with `=`, `vitest --config=v.ts`,
@@ -9234,7 +9241,8 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
   // reaches. Not a device or /proc, `tar cf /dev/null`.)
   // (Round 114, Opus: git found by bash as a bare word only, not a project file `./bin/git`; Sol,
   // Opus: only the sink devices, not a write in /dev/shm.)
-  const own = !(name === "git" && bareGit) && dirs.some((p) => !!ctx.inProject?.(p));
+  // (Round 127, Neon: a runner anywhere, in an allowedPaths directory or a temp one too.)
+  const own = !(name === "git" && bareGit);
   const outsideProjects = (w: string) => !!ctx.inProject && !ctx.inProject(w) && !/^\/dev\/(null|zero|full|random|urandom|tty|stdin|stdout|stderr|fd\/.*)$/.test(w) && !/^\/proc\/(self|thread-self|\d+)\/fd\//.test(w);
   const near = (w: string) => anywhere || (own && outsideProjects(w)) || dirs.some((p) => within(w, p)) || above(w);
   const all = [...written];

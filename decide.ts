@@ -5596,6 +5596,11 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
         let where = at;
         let placeUnknown = false;
         for (let i = 0; i < removed.length; i++) {
+          // (Round 127, Neon: a workspace selector names a place too, `npm -w ../out test`, `pnpm
+          // --filter ../out test`: one that is a path, built at run time or .git gets no allow here.)
+          const sel = /^(-w|--workspace|-F|--filter)(=(.*))?$/.exec(removed[i]);
+          const selValue = sel ? (sel[3] ?? removed[i + 1]) : undefined;
+          if (selValue !== undefined && /[\/$`{}]|\.\.|^\.git$|^\./.test(selValue)) placeUnknown = true;
           const m = /^(-C|--C|--dir|--cwd|--prefix|--directory|--project|--manifest-path)(=(.*))?$/.exec(removed[i]);
           const attached = /^-C(.+)$/.exec(removed[i]);
           const value = m ? (m[3] ?? removed[i + 1]) : attached?.[1];

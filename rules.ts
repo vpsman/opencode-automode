@@ -5170,6 +5170,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     return verdict;
   }
   if (name === "curl" || name === "wget") return worst(verdict, network(name, args, scope));
+  // (Round 127, Neon: find runs ssh with words of its own, `-exec ssh host cat x \;`: ssh keeps its ask.)
+  if (name === "find" && args.some((a) => path.basename(a) === "ssh")) return worst(verdict, ask("ssh runs on a remote host, behind find"), find(args, scope));
   if (name === "find") return worst(verdict, find(args, scope));
   if (name === "git") return worst(verdict, git(args, scope));
   if (name === "gh") return worst(verdict, gh(args));
@@ -5506,11 +5508,15 @@ function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
   // `builtin export`, `eval`, `getopts`, `mapfile` set a variable it forwards. ssh reaches the
   // model only beside commands that set and run nothing: echo, printf with no -v, true, false, :,
   // sleep, date, cd.)
-  const sshCmd = (c: Simple) => c.argv.some((w) => path.basename(w) === "ssh");
+  // (Round 127, Neon: by the program the command runs, not any word, `printf ... ssh; ssh -t`.)
+  const sshCmd = (c: Simple) => path.basename(unwrap(c.argv)[0] ?? "") === "ssh";
   const inert = (c: Simple) => {
     const [first = "", ...rest] = c.argv;
     if (c.argv.some(assigns)) return false;
-    if (first === "printf") return !rest.some((a) => /^-[a-zA-Z]*v/.test(a));
+    // (Round 127, Neon: an expansion that assigns, `: "${NO_COLOR:=$T}"`, or arithmetic, sets a
+    // variable; printf with a run-time word may be given -v.)
+    if (c.argv.some((w) => /\$\{[^}]*[:]?[=]|\$\(\(/.test(w))) return false;
+    if (first === "printf") return !rest.some((a) => /^-[a-zA-Z]*v/.test(a)) && !(c.dyn ?? []).some(Boolean);
     return ["echo", "true", "false", ":", "sleep", "date", "cd"].includes(first);
   };
   if (verdict.action === "classify" && parsed.cmds.some(sshCmd) && parsed.cmds.some((c) => !sshCmd(c) && !inert(c))) return worst(verdict, ask("ssh runs on a remote host, beside other commands"));
@@ -6009,7 +6015,12 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     const cEq = name === "go" ? /^(--?C=?)(.+)$/ : name === "ctest" ? /^(--test-dir=)(.+)$/ : name === "cargo" ? /^(-C=?)(.+)$/ : /^(-C)(.+)$/;
     for (let k = 0; k < args.length; k++) {
       const a = args[k];
-      if (a === "--") break;
+      // (Round 127, Neon: an option may take the `--` as its value, `make -o -- -C ..`, `ctest -R --
+      // --test-dir ..`: a directory option after it is the decider's.)
+      if (a === "--") {
+        if (args.slice(k + 1).some((w) => /^(-[A-Za-z]*C|--d|--test-dir)/.test(w))) return classify(`${name} has a directory option after a \`--\` an option may take as its value`);
+        break;
+      }
       // (Round 82, Opus, Sol: make and ninja take `C` inside a cluster of flags, `-sC ..`, `-vC..`,
       // and make any prefix of `--directory`, `--dir=..`.)
       // (Only flags that take no value before the C: `-fCustom.mk` is -f's value.)
@@ -6099,11 +6110,14 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 79, Opus: not past `go tool`, whose tool reads its own flags.)
       const values = Object.hasOwn(PROJECT_VALUE_OPTIONS, name) && !(name === "go" && args[0] === "tool") ? PROJECT_VALUE_OPTIONS[name] : [];
       const clippyLint = name === "cargo" && args[0] === "clippy" && /^(-[WADF]|--(warn|allow|deny|forbid))$/.test(args[k - 1] ?? "");
-      const optionValue = k > 0 && ((values.includes(args[k - 1]) && !pastDashes) || clippyLint);
+      // (Round 127, Neon: npm's workspace selector names a place: a run-time one is exempt only under a
+      // literal directory of the project, `-w "packages/$p"`, not `--workspace="$w"` or `../$p`.)
+      const npmPlace = (v: string) => name !== "npm" || /^[A-Za-z0-9_][\w.-]*\//.test(v.replace(/["']/g, "").replace(/^--?[\w-]+=/, ""));
+      const optionValue = k > 0 && ((values.includes(args[k - 1]) && !pastDashes && npmPlace(args[k])) || clippyLint);
       // (A dev tool's option words built at run time are judged in runtimeReads, with its own
       // exceptions, `gcc -DVERSION="$v"`, cmake's plain -D: this reading is the package managers'.)
       const attached = args[k].startsWith("-") && !pastDashes && !DEV_TOOLS.has(name);
-      const attachedValue = attached && (values.includes(args[k].split("=")[0]) || /^-[^-=]/.test(args[k]) && values.includes(args[k].slice(0, 2)) && !args[k].includes("="));
+      const attachedValue = attached && npmPlace(args[k]) && (values.includes(args[k].split("=")[0]) || /^-[^-=]/.test(args[k]) && values.includes(args[k].slice(0, 2)) && !args[k].includes("="));
       const operand = !scriptArg && !optionValue && (pastDashes || !args[k].startsWith("-") || (attached && !attachedValue));
       const loopVar = scope.binds || [...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => scope.loopValues?.has(m[1]) || scope.loopVars?.has(m[1]));
       if (operand || (loopVar && !scriptArg)) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time that its checks here do not read`);
