@@ -2018,3 +2018,33 @@ test("round 153 (Sol, Opus): an npmrc naming another npmrc (userconfig, globalco
     for (const f of [path.join(repo, ".npmrc"), path.join(repo, ".cfg"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 154 (Opus, Sol): a prefix that names itself does not hang; a relative or commented prefix starts the walk, and a command-line prefix's etc/npmrc is read", async () => {
+  try {
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","workspaces":["../sib"],"scripts":{"test":"echo root"}}');
+    const self = path.join(base, "selfpfx");
+    fs.mkdirSync(path.join(self, "etc"), { recursive: true });
+    fs.writeFileSync(path.join(self, "etc", "npmrc"), `prefix=${self}\n`);
+    fs.writeFileSync(path.join(repo, ".npmrc"), `prefix=${self}\n`);
+    const t0 = Date.now();
+    assert.equal(await decide("npm test"), "allow");
+    assert.ok(Date.now() - t0 < 10000);
+    fs.writeFileSync(path.join(self, "etc", "npmrc"), `prefix=${self}\nworkspaces=true\n`);
+    assert.notEqual(await decide("npm test"), "allow");
+    for (const rc of ["prefix=.cfg\n", "prefix=.cfg ;local prefix\n", "prefix=.cfg#x\n", `prefix=${self} # global packages\n`]) {
+      fs.writeFileSync(path.join(repo, ".npmrc"), rc);
+      assert.notEqual(await decide("npm test"), "allow", rc);
+    }
+    fs.rmSync(path.join(repo, ".npmrc"));
+    fs.mkdirSync(path.join(repo, "app", "etc"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "app", "package.json"), '{"name":"app","scripts":{"test":"echo app"}}');
+    assert.equal(await decide("npm --prefix app test"), "allow");
+    fs.writeFileSync(path.join(repo, "app", "package.json"), '{"name":"app","workspaces":["../../sib"],"scripts":{"test":"echo app"}}');
+    fs.writeFileSync(path.join(repo, "app", "etc", "npmrc"), "workspaces=true\n");
+    for (const c of ["npm --prefix app test", "npm test --prefix app", "npm --prefix=app test", "npm run test -C app"]) assert.notEqual(await decide(c), "allow", c);
+    fs.writeFileSync(path.join(repo, ".npmrc"), `prefix=${path.join(base, "plainpfx")}\n`);
+    assert.equal(await decide("npm test"), "allow");
+  } finally {
+    for (const f of [path.join(repo, ".npmrc"), path.join(repo, "app"), path.join(base, "selfpfx"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});

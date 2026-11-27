@@ -8358,15 +8358,23 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         // `<prefix>/etc/npmrc`, which is read in turn; a prefix the check cannot place starts it.)
         const named = (k: string) => /workspace|userconfig|globalconfig|\$/i.test(k.replace(/_/g, "-"));
         const prefixes: string[] = [];
-        const prefixAt = (value: string, base: string) => {
-          if (/[$"'`\\]/.test(value)) return false;
-          prefixes.push(path.resolve(base, value.replace(/^~(?=\/|$)/, os.homedir())));
+        // (Round 154, Opus, Sol: npm cuts a value at `;` or `#` and reads a relative prefix from where
+        // it runs, and a prefix may name itself: only an absolute (or `~/`) prefix of plain
+        // characters is placed, and each is read once; any other starts the walk.)
+        const prefixAt = (value: string, _base: string) => {
+          if (!/^(\/|~\/|~$)[A-Za-z0-9_@./~-]*$/.test(value)) return false;
+          const at = path.resolve(value.replace(/^~(?=\/|$)/, os.homedir()));
+          if (!prefixes.includes(at)) prefixes.push(at);
           return true;
         };
         for (const [n, v] of Object.entries(process.env)) if (/^npm_config_/i.test(n) && v && named(n.slice(11))) return true;
         for (const [n, v] of Object.entries(process.env)) if (/^npm_config_prefix$/i.test(n) && v && !prefixAt(v, cwd ?? os.homedir())) return true;
         if (ctx.allAssigned && [...ctx.allAssigned.keys()].some((n) => /^npm_config_/i.test(n) && named(n.slice(11)))) return true;
         if (cmd.argv.some((w) => /^npm_config_[^=]*workspace/i.test(w))) return true;
+        // (Round 154, Sol, Opus: a command-line prefix moves the global npmrc to `<prefix>/etc/npmrc`:
+        // it is read for every start directory, and one the check cannot place starts the walk.)
+        if (starts.some((st) => st === undefined)) return true;
+        for (const st of starts) if (st !== undefined) prefixes.push(path.resolve(st));
         const files = new Set<string>();
         for (const st of starts) for (let d = st, k = 0; d !== undefined && k < 64; k++) {
           files.add(path.join(d, ".npmrc"));
@@ -8376,6 +8384,17 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         }
         files.add(path.join(os.homedir(), ".npmrc"));
         files.add(path.resolve(path.dirname(process.execPath), "..", "etc", "npmrc"));
+        // (Round 154, Opus: inside opencode the running program is not the node npm runs under: the
+        // global npmrc beside each node on the PATH is read too.)
+        for (const dir of (process.env.PATH ?? "").split(":")) {
+          if (!dir.startsWith("/")) continue;
+          try {
+            const node = fs.realpathSync(path.join(dir, "node"));
+            files.add(path.resolve(path.dirname(node), "..", "etc", "npmrc"));
+          } catch {
+            // No node there.
+          }
+        }
         for (const [n, v] of Object.entries(process.env)) if (/^npm_config_userconfig$/i.test(n) && v) files.add(path.resolve(cwd ?? os.homedir(), v));
         // (Round 152, Sol, Opus: a key with no `=` is set to true, `workspaces`, and a quoted key
         // decodes its escapes, `"work\u0073paces"=true`: read by npmrcKeys, which npx's check
@@ -8395,7 +8414,10 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
           return false;
         };
         for (const f of files) if (readOne(f)) return true;
-        for (const p of prefixes) if (readOne(path.join(p, "etc", "npmrc"))) return true;
+        for (let k = 0; k < prefixes.length; k++) {
+          if (k > 16) return true;
+          if (readOne(path.join(prefixes[k], "etc", "npmrc"))) return true;
+        }
         return false;
       };
       if (root && (fa.some((a) => /^(-w|--workspace|--workspaces|--workspace-root|-ws|--filter|--filter-prod|-F|-r|--recursive|--parallel|--sequential|workspace|workspaces)(=|$)/.test(a)) || (name === "npm" && configWorkspaces()))) {

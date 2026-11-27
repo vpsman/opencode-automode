@@ -708,6 +708,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   keys or variables start the walk too; the default global npmrc is read, and so is `<prefix>/etc/npmrc`
   for a `prefix` (one the check cannot place starts the walk); an npmrc that is not a regular file (a
   FIFO) is not read but sends the walk on.
+- Round 154 (Opus 7, Sol 8): a prefix naming itself looped (a hang), npm reads a relative prefix from where
+  it runs and cuts a value at `;` or `#`, and a command-line prefix moves the global npmrc too: only an
+  absolute (or `~/`) prefix of plain characters is placed, each read once (any other starts
+  the walk); `<dir>/etc/npmrc` is read for every start directory (`--prefix`, `-C`, `--dir`, `--cwd`
+  included; one the check cannot place starts the walk); and the global npmrc beside each node on the
+  PATH is read, as opencode's own program is not the node npm runs under.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
