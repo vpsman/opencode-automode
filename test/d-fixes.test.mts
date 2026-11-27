@@ -2278,7 +2278,7 @@ const D5_ON_PURPOSE: string[] = [
   // a spelling without the letters (a glob, a name put together or decoded at run time);
   "rm -rf node_mod*; npx tsc", "rm -rf ./n*; npx tsc", "trap 'rm -rf node_mod*' DEBUG; npx tsc", "echo cm0gLXJmIG5vZGVfbW9kdWxlcw== | base64 -d | sh; npx tsc", "printf 'rm -rf node_\\155odules' | sh; npx tsc",
   // a command that removes or swaps the tool without naming it;
-  "F=-fdx; git clean $F; npx tsc", "git stash -a && npx tsc", "git checkout other && npx tsc", "git switch other && npx tsc", "npm uninstall dep && npx tsc", "npm prune && npx tsc", "npm run reset && npx tsc", "make reset && npx tsc", "./reset.sh && npx tsc",
+  "F=-fdx; git clean $F; npx tsc", "git stash -a && npx tsc", "git checkout other && npx tsc", "git switch other && npx tsc", "npm run reset && npx tsc", "make reset && npx tsc", "./reset.sh && npx tsc",
   "bash reset.sh; npx tsc", "sh < reset.sh; npx tsc", "cp -r ../tpl/. . && npx tsc", "cp -rT tpl . && npx tsc", "npx rimraf . && npx tsc", "find . -delete; npx tsc", "chmod -R a-x .; npx tsc",
   // a change of what npm reads.
   "npm set script-shell=./x && npx tsc", "npm pkg set bin.tsc=./x.js && npx tsc", "echo x >> .npmrc; npx tsc", "cp other.json package.json && npx tsc", "sed -i 's/fixture/x/' package.json; npx tsc",
@@ -2488,6 +2488,9 @@ describe("r4 28, fifth pass (2): nothing else about the other commands is read",
     ["git clean -fdx; npx tsc", /^git clean -f deletes untracked files$/],
     ["mv * ../gone; npx tsc", /^mv writes outside the working directory/],
     ["rm -rf ./*; npx tsc", /^rm -r of \.\/\* deletes the whole project or its git data$/],
+    // (Project review 7, round 129: npm's uninstall and prune re-install the rest of the tree, an ask of their own.)
+    ["npm uninstall dep && npx tsc", /^npm uninstall installs the rest of the tree/],
+    ["npm prune && npx tsc", /^npm prune installs the rest of the tree/],
   ]);
   // A name put together from a variable the call gives a literal: the decision judges the word
   // with the literal in it, as it does everywhere (r4 27), so this one spells the name.

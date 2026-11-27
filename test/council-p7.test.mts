@@ -1682,3 +1682,17 @@ test("round 128 (Opus, Sol): ssh behind a runner counts as present beside compan
   await all("ask", ["jest --reporters=default /tmp/r.js", "jest --reporters=default custom-rep", 'npm test -w "packages/../../$p"', 'npm test -w "packages/../.git/$p"', 'npm test -w "packages/${p:-../..}"']);
   await all("allow", ['npm test -w "packages/$p"', "jest --reporters=default"]);
 });
+
+test("round 129 (Opus, Sol): pytest's pythonpath in any spelling moves the search path; removals and prunes that re-install the tree ask", async () => {
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 1100));
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "src", "h.py"), "");
+  try {
+    for (const c of ["pytest -qo pythonpath=src -p h", "pytest -qopythonpath=src -qph"]) assert.notEqual((await decideShell(guard, ss, repo, c)).effect, "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "src"), { recursive: true, force: true });
+  }
+  await all("ask", ["npm uninstall left-pad", "npm rm x", "npm prune --production", "yarn remove x", "pnpm prune", "bun remove x", "uv remove x", "uv version --bump patch"]);
+  await all("allow", ["npm uninstall x --ignore-scripts", "uv remove x --no-sync", "uv version", "npm test"]);
+});

@@ -4053,6 +4053,10 @@ function installProblem(manager: string, managerArgs: string[], placeOk?: (dir: 
   // The traversal finds the program a runner subcommand runs only right after the manager.
   if (at > 0 && sub !== undefined && RUNNERS[manager] === sub) return `${manager} with options before its subcommand`;
   if (sub && INSTALLERS[manager].has(sub)) return `${manager} ${sub} installs packages, which runs their install scripts`;
+  // (Project review 7, round 129, Opus: removing or pruning re-installs the lockfile's tree where
+  // node_modules lags it, and runs its install scripts; uv's remove and version lock and sync.)
+  if (["npm", "pnpm", "yarn", "bun"].includes(manager) && sub && ["remove", "rm", "uninstall", "un", "r", "unlink", "prune"].includes(sub) && !managerArgs.some((a) => /^--(ignore-scripts|dry-run)$/.test(a))) return `${manager} ${sub} installs the rest of the tree, which runs install scripts`;
+  if (manager === "uv" && (sub === "remove" || sub === "version") && !managerArgs.some((a) => /^--(no-sync|frozen|dry-run)$/.test(a)) && !(sub === "version" && managerArgs.length === 1)) return `uv ${sub} locks and syncs the environment, which installs packages`;
   if (manager === "uv" && sub === "pip" && managerArgs.some((a) => /^(install|sync)$/.test(a))) return "uv pip install installs packages, which runs their install scripts";
   if (manager === "uv" && sub === "run" && managerArgs.some((a) => /^--with(-requirements|-editable)?(=|$)/.test(a))) return "uv run --with installs packages, which runs their install scripts";
   if (manager !== "pip" && manager !== "pip3" && manager !== "uv" && manager !== "cargo" && manager !== "go" && manager !== "gem" && sub === "audit" && managerArgs.includes("fix")) return `${manager} audit fix installs packages, which runs their install scripts`;
@@ -8296,7 +8300,8 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
     if (name === "vitest" && args.some((a, i) => /^--environment(=|$)/.test(a) && !/^(node|jsdom|happy-dom|edge-runtime)$/.test(a.includes("=") ? a.slice(a.indexOf("=") + 1) : args[i + 1] ?? ""))) add({ action: "classify", reason: "vitest loads an environment package it names by prefix" });
     if (jsRunner && args.some((a) => /^--(rootDir|root-dir|roots|root|dir)(=|$)/.test(a) || (name === "vitest" && /^-r/.test(a)))) add({ action: "classify", reason: `${name} with another root directory, where the files it names are looked up` });
     if (pyTest || isPytestCall(name, args)) {
-      const moved = ctx.allAssigned?.has("PYTHONPATH") || cmd.argv.some((w) => /^PYTHONPATH=/.test(w)) || process.env.PYTHONPATH !== undefined || args.some((a, i) => /pythonpath/i.test(a) && (/^(-o|--override-ini)/.test(a) || ["-o", "--override-ini"].includes(args[i - 1] ?? "")));
+      // (Round 129, Sol: `pythonpath` in any spelling, `-qo pythonpath=src`, `-qopythonpath=src`.)
+      const moved = ctx.allAssigned?.has("PYTHONPATH") || cmd.argv.some((w) => /^PYTHONPATH=/.test(w)) || process.env.PYTHONPATH !== undefined || args.some((a) => /pythonpath/i.test(a));
       // (Round 127, Neon: `-p` in a cluster, `-qp h`, `-qph`.)
       const named = args.some((a, i) => {
         if (a.startsWith("--") || !/^-[A-Za-z]*p/.test(a)) return false;

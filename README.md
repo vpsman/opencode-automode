@@ -210,7 +210,10 @@ For each shell tool call:
      `GIT_PAGER=cat`, `CC` and `CXX` set to a bare compiler name (`clang`, `g++-13`), and a
      `PYTHONPATH` whose every entry is inside the project; package installs
      (`npm install/i/ci/add`, bare `yarn`, `pip install`, `uv add`, `cargo install`/`add`,
-     `go install`, `go run pkg@version`, `npm audit fix`, `uv run --with`); an option before
+     `go install`, `go run pkg@version`, `npm audit fix`, `uv run --with`, and removals that
+     re-install the rest of the tree: `npm uninstall/rm/remove/prune`, `yarn/pnpm/bun remove`,
+     `uv remove`, `uv version`, unless `--ignore-scripts`/`--dry-run`, or `--no-sync`/`--frozen` for
+     uv); an option before
      a package manager's subcommand outside a short list of global options
      (`pnpm --filter web test`, `npm --prefix web run build`, `yarn --cwd x test`,
      `cargo -q build` and `go -C dir test` pass, with a directory inside the project), and
