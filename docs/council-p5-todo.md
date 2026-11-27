@@ -670,6 +670,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   workspace parent (`packages -> ~/x/pkgs`) hid its packages' `node_modules/.bin/sh` from `npm test
   --workspaces` (reproduced with npm 11.19.1): the walk goes on into the directory a link outside the
   project leads to, within the same budget (cut short: the decider's), each directory once.
+- Round 145 (Opus 8, Sol 10): round 144 skipped a link whose target is in the project, but the walk does
+  not enter node_modules (`packages/a -> ../node_modules/foo` with a nested `.bin/node`, reproduced with
+  npm 11.19.1): such a target starts the walk again, and one under a node_modules or .git sends the
+  call to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

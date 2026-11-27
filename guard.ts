@@ -8344,7 +8344,15 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
           for (const e of entries) if (e.isSymbolicLink() && e.name !== "node_modules" && e.name !== ".git") {
             try {
               const real = fs.realpathSync(path.join(d, e.name));
-              if (!fs.statSync(real).isDirectory() || (root !== undefined && (real === root || real.startsWith(root + "/"))) || linked.has(real)) continue;
+              if (!fs.statSync(real).isDirectory() || linked.has(real)) continue;
+              // (Round 145, Opus: one in the project starts the walk too, `packages/a ->
+              // ../node_modules/foo`; under a node_modules or .git, which the walk does not enter, it
+              // is a directory the check cannot place.)
+              if (root !== undefined && (real === root || real.startsWith(root + "/"))) {
+                starts.push(real);
+                if (/\/(node_modules|\.git)(\/|$)/.test(real.slice(root.length))) starts.push(undefined);
+                continue;
+              }
               linked.add(real);
               starts.push(real);
               walk(real, depth + 1);

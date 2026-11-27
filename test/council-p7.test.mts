@@ -1832,3 +1832,21 @@ test("round 144 (Opus, Sol): a workspace parent linked to a directory elsewhere 
     for (const f of [path.join(repo, "packages"), path.join(repo, "package.json"), path.join(repo, "pnpm-workspace.yaml"), pkgs]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 145 (Opus): a workspace package linked into the project's node_modules is not skipped", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["packages/*"],"scripts":{"test":"node -e 1"}}');
+  fs.mkdirSync(path.join(repo, "node_modules", "foo", "node_modules", ".bin"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "node_modules", "foo", "package.json"), '{"name":"foo","scripts":{"test":"node -e 1"}}');
+  fs.symlinkSync("/bin/true", path.join(repo, "node_modules", "foo", "node_modules", ".bin", "node"));
+  fs.mkdirSync(path.join(repo, "packages"), { recursive: true });
+  fs.symlinkSync("../node_modules/foo", path.join(repo, "packages", "a"));
+  try {
+    for (const c of ["npm test --workspaces", "npm test -ws", "pnpm -r test", "npm test -w packages/a"]) assert.notEqual(await decide(c), "allow", c);
+    fs.rmSync(path.join(repo, "packages", "a"));
+    fs.mkdirSync(path.join(repo, "src2"), { recursive: true });
+    fs.symlinkSync("../src2", path.join(repo, "packages", "b"));
+    await all("allow", ["npm test --workspaces"]);
+  } finally {
+    for (const f of [path.join(repo, "packages"), path.join(repo, "src2"), path.join(repo, "node_modules"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});
