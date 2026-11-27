@@ -699,6 +699,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `npm_config_workspaces`), so a plain `npm test` ran `../sib`'s script with no list read (reproduced
   with npm 11.19.1): a workspace key (or one built from `${...}`) in any npmrc from a start directory
   up to `/`, the user's, or the environment starts the walk, and an npmrc the check cannot read does too.
+- Round 152 (Opus 8, Sol 8): npm's ini reader sets a key with no `=` to true (`workspaces`) and decodes a
+  quoted key's escapes (`"work\u0073paces"=true`), both reproduced with npm 11.19.1: the walk reads the
+  npmrc with npx's strict reader (npmrcKeys, now in guard.ts), so a section or a line it cannot read
+  as npm does starts the walk too.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

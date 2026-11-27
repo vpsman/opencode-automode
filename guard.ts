@@ -4554,6 +4554,32 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
 // does: npm's `--script-shell`, `--node-options`, `--userconfig`, `--globalconfig`, pnpm's
 // `--config.<key>`; cargo's `--config` (`build.rustc-wrapper=...`); go's `-toolexec`, `-exec`
 // and `-vettool`. Words after `--` (and go's `-args`) go to the program, not the manager.
+// The keys of an npmrc as npm's ini reader takes them (a line with no `=` is a key set to true);
+// a string where the file holds a section, a line the check cannot read as npm does, or cannot be
+// read; undefined where there is none.
+export function npmrcKeys(file: string): string[] | string | undefined {
+  try {
+    fs.lstatSync(file);
+  } catch {
+    return undefined;
+  }
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return `${file} cannot be read`;
+  }
+  const keys: string[] = [];
+  for (const raw of text.split(/[\r\n]+/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith(";") || line.startsWith("#")) continue;
+    if (line.startsWith("[")) return `${file} holds a section (${line.slice(0, 40)})`;
+    const key = line.split("=")[0].trim();
+    if (!/^[A-Za-z0-9_@\/:.-]+(\[\])?$/.test(key)) return `${file} holds a line the check cannot read as npm does (${line.slice(0, 40)})`;
+    keys.push(key.replace(/\[\]$/, ""));
+  }
+  return keys;
+}
 // How npm's option reader (nopt) reads a long word: any number of dashes, any case, `_` for `-`, and
 // any number of `no-` stripped (the value kept). Other words are returned as they are.
 const npmFolded = (a: string) => {
@@ -8338,19 +8364,12 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         }
         files.add(path.join(os.homedir(), ".npmrc"));
         for (const [n, v] of Object.entries(process.env)) if (/^npm_config_userconfig$/i.test(n) && v) files.add(path.resolve(cwd ?? os.homedir(), v));
+        // (Round 152, Sol, Opus: a key with no `=` is set to true, `workspaces`, and a quoted key
+        // decodes its escapes, `"work\u0073paces"=true`: read by npmrcKeys, which npx's check
+        // uses; a line it cannot read as npm does sends the walk on too.)
         for (const f of files) {
-          let text: string;
-          try {
-            if (!fs.existsSync(f)) continue;
-            text = fs.readFileSync(f, "utf8");
-          } catch {
-            return true;
-          }
-          for (const line of text.split(/\r?\n|\r/)) {
-            const key = line.replace(/^\s+/, "").split("=")[0];
-            if (/^[;#]/.test(key) || !line.includes("=")) continue;
-            if (named(key)) return true;
-          }
+          const keys = npmrcKeys(f);
+          if (typeof keys === "string" || keys?.some(named)) return true;
         }
         return false;
       };

@@ -1981,3 +1981,17 @@ test("round 151 (Opus): npm's workspace mode from its config (.npmrc workspaces=
     for (const f of [path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 152 (Sol, Opus): an npmrc key with no = and a quoted, escaped key start the walk, as npm's ini reader takes them", async () => {
+  try {
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"echo r"},"workspaces":["../sib"]}');
+    for (const rc of ["workspaces\n", "  workspaces\n", "\ufeffworkspaces\n", '"work\\u0073paces"=true\n', '"\\u0077orkspaces"\n', "[x]\nfoo=1\n"]) {
+      fs.writeFileSync(path.join(repo, ".npmrc"), rc);
+      for (const c of ["npm test", "npm run test", "npm start"]) assert.notEqual(await decide(c), "allow", JSON.stringify(rc) + " " + c);
+    }
+    fs.writeFileSync(path.join(repo, ".npmrc"), "save-exact=true\n# workspaces=true\n");
+    assert.equal(await decide("npm test"), "allow");
+  } finally {
+    for (const f of [path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});
