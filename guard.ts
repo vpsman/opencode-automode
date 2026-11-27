@@ -9225,7 +9225,16 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
     const holders = [upward(path.basename(w)) ? d : undefined, UPWARD_DIR.test(path.basename(d)) ? path.dirname(d) : undefined, UPWARD_DIR.test(path.basename(path.dirname(d))) ? path.dirname(path.dirname(d)) : undefined];
     return holders.some((holder) => holder !== undefined && holder !== "/" && dirs.some((p) => within(p, holder) && !ctx.inProject?.(holder)));
   };
-  const near = (w: string) => anywhere || dirs.some((p) => within(w, p)) || above(w);
+  // (Project review 7, round 113, the maintainer's decision, narrowing D3: links in the project or
+  // above it (`scripts -> /tmp/x`, `../.cargo/config.toml -> ../dots/x`) let a write anywhere reach a
+  // project's runner, and no walk of them is ever whole: for a runner whose place is in a project,
+  // every write of the session outside the projects counts, and every unlisted mark there; a write in
+  // the project keeps its reach as before.)
+  // (Not git: it reads its hooks and config from the repository, not from places a write above
+  // reaches. Not a device or /proc, `tar cf /dev/null`.)
+  const own = name !== "git" && dirs.some((p) => !!ctx.inProject?.(p));
+  const outsideProjects = (w: string) => !!ctx.inProject && !ctx.inProject(w) && !/^\/(dev|proc)(\/|$)/.test(w);
+  const near = (w: string) => anywhere || (own && outsideProjects(w)) || dirs.some((p) => within(w, p)) || above(w);
   const all = [...written];
   const hits = [...all.filter(near), ...all.filter((w) => !near(w) && (ctx.inProject ? ctx.inProject(w) : true))];
   if (hits.length) {
@@ -9235,7 +9244,7 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
   }
   // (Round 108, Sol: an unlisted write, `tar -xf x.tar -C ../.cargo`, may hold any file there: it is
   // judged as a write of a dotfile in it, and above a package root or in a node_modules as any.)
-  const mark = unlisted.find((m) => anywhere || dirs.some((p) => within(m, p) || within(p, m)) || above(path.join(m, ".unlisted")) || above(path.join(m, "unlisted", ".unlisted")));
+  const mark = unlisted.find((m) => anywhere || (own && outsideProjects(m)) || dirs.some((p) => within(m, p) || within(p, m)) || above(path.join(m, ".unlisted")) || above(path.join(m, "unlisted", ".unlisted")));
   if (mark) return { action: "classify", reason: `runs ${what} where this session wrote files the check cannot list (${mark})` };
   return undefined;
 }

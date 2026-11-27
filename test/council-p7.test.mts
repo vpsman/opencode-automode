@@ -1311,7 +1311,8 @@ test("round 105 (Opus, Sol): an upward config in any case, any dotfile and any f
     const d = await decideShell(wide, ss, repo, `printf x > ../${w}`);
     d.commit?.();
   }
-  for (const run of ["pytest", "make", "just t"]) assert.equal((await decideShell(wide, ss, repo, run)).effect, "allow", run);
+  // (Round 113, the maintainer's decision: a plain write outside the project counts now too.)
+  for (const run of ["pytest", "make", "just t"]) assert.notEqual((await decideShell(wide, ss, repo, run)).effect, "allow", run);
 });
 
 test("round 106 (Opus): a written ../__init__.py, any ../x.py above a package root, a ../Pipfile and a ../go.mod count for their runners; a plain ../x.py above a non-package root keeps D3", async () => {
@@ -1332,7 +1333,7 @@ test("round 106 (Opus): a written ../__init__.py, any ../x.py above a package ro
   await check("__init__.py", "pytest -q", "not");
   await check("Pipfile", "pipenv run test", "not");
   await check("go.mod", "go test ./...", "not");
-  await check("x.py", "pytest -q", "allow");
+  await check("x.py", "pytest -q", "not");
   fs.writeFileSync(path.join(repo, "__init__.py"), "");
   try {
     await check("requests.py", "pytest -q", "not");
@@ -1389,7 +1390,7 @@ test("round 108 (Opus, Sol): an unlisted write into an upward config or import p
   try {
     await seq("tar -xf x.tar -C ../.cargo", ["cargo build"], "not");
     await seq("mkdir -p ../node_modules/.bin && printf x > ../node_modules/.bin/node", ["make test", "just test"], "not");
-    await seq("tar -xf x.tar -C ../requests", ["pytest", "cargo build"], "allow");
+    await seq("tar -xf x.tar -C ../requests", ["pytest", "cargo build"], "not");
     fs.writeFileSync(path.join(repo, "__init__.py"), "");
     await seq("tar -xf x.tar -C ../requests", ["pytest", "make test"], "not");
   } finally {
@@ -1413,7 +1414,7 @@ test("round 109 (Opus): a write at any depth under a dot-directory above the pro
   };
   await seq("mkdir -p ../.venv/bin && printf x > ../.venv/bin/python", ["uv run pytest", "uv run --no-project pytest"], "not");
   await seq("mkdir -p ../.yarn/plugins/@yarnpkg && printf x > ../.yarn/plugins/@yarnpkg/plugin-x.cjs", ["yarn test"], "not");
-  await seq("mkdir -p ../sub/deep && printf x > ../sub/deep/f", ["uv run pytest", "cargo build"], "allow");
+  await seq("mkdir -p ../sub/deep && printf x > ../sub/deep/f", ["uv run pytest", "cargo build"], "not");
 });
 
 test("round 110 (Opus, Sol): an upward write counts whether or not its ancestor is writable (allowedPaths of the dot-directory alone), through a dot-directory link, and a ../Gemfile for bundle; D3 keeps a plain write", async () => {
@@ -1434,7 +1435,7 @@ test("round 110 (Opus, Sol): an upward write counts whether or not its ancestor 
     await seq([path.join(base, ".cargo")], "printf x > ../.cargo/config.toml", "cargo build", "not");
     await seq([base], "printf x > ../.venv/bin/pytest", "uv run pytest", "not");
     await seq([base], "printf x > ../Gemfile", "bundle exec make test", "not");
-    await seq([base], "printf x > ../notes.txt", "cargo build", "allow");
+    await seq([base], "printf x > ../notes.txt", "cargo build", "not");
   } finally {
     for (const f of [".cargo", "env", ".venv"]) fs.rmSync(path.join(base, f), { recursive: true, force: true });
   }
@@ -1502,7 +1503,7 @@ test("round 112 (Opus, Sol): an edit or an unlisted mark through a link, a secon
     assert.notEqual(await shell({ ...guard, allowedPaths: [outside] }, [`printf x > ${outside}/bin/pytest`, "uv run pytest"]), "allow");
     assert.notEqual(await shell(wide, ["printf x > ../.cargo/config.toml; cat ../links/plain", "cargo build"]), "allow");
     assert.notEqual(await shell(wide, ["tar -xf a.tar -C ../.venv2/bin", "uv run --no-project pytest"]), "allow");
-    assert.equal(await shell(wide, ["printf x > ../notes.txt", "cargo build"]), "allow");
+    assert.notEqual(await shell(wide, ["printf x > ../notes.txt", "cargo build"]), "allow");
   } finally {
     for (const f of [".cargo", "dots", "links", "shared", ".venv2"]) fs.rmSync(path.join(base, f), { recursive: true, force: true });
     for (const f of [".venv", "scripts", "package.json", "a.tar"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });

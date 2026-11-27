@@ -348,9 +348,12 @@ For each shell tool call:
      program but bash's own words goes to the model, `ls`, `cat` and `git status` too
      (more than four in five of the everyday commands). The checks read opencode's own `PATH`; a
      call whose shell has such an entry where opencode's `PATH` has none asks, and says why.
-     A write to `/tmp` does not count for the project, except for a git command whose
-     configuration, hook or URL names a program, and for a program whose place the check
-     cannot tell (`npm --version`, `cargo --version`: to the model). A pattern a program
+     A write outside the project (to `/tmp`, or a directory `allowedPaths` names) counts for
+     the project's own runners too: links in the project or above it (`scripts -> /tmp/x`,
+     `../.cargo/config.toml -> ../dots/x`), and the configs runners read upward, let it reach
+     them. A git command keeps its own reading: such a write counts for it only where its
+     configuration, hook or URL names a program. A program whose place the check cannot tell
+     (`npm --version`, `cargo --version`) goes to the model. A pattern a program
      expands itself (`npm test -- '/tmp/d*/x.test.js'`) counts from the last `/` before its
      first `*`, `?`, `[`, `{`, `(` or `\`, and a word with a `%xx` escape, a `data:` URL or an
      expansion bash computes (`$P`, `$(...)`) is a place the check cannot tell; one in the first part of an absolute path could be anywhere. A write the check cannot place (an archive

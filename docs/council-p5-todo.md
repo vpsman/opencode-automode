@@ -537,6 +537,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   of the same place, and a write by the real place of a project link that leads out slipped past:
   every spelling is kept, the edit tool and the marks keep theirs, and a write under the real place
   of a project link that leads out counts for every runner.
+- Round 113 (Opus 7, Sol 8), closed by the maintainer's decision (D3 narrowed): the link walk of
+  round 112 stopped short and links nested above the project reached a write by its real place:
+  every write of the session outside the projects (and every unlisted mark there) counts for a
+  project's own runner now; git keeps its reading, and a device or /proc place does not count.
+  The D3 tests that wrote `../elsewhere.txt` before a runner expect the model now.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

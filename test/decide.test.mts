@@ -3864,8 +3864,8 @@ describe("r4 4: code the session wrote, however it wrote it, goes to the model",
   // (B8-3: a named write anywhere in the project counts; one outside every project root reaches
   // only where the script lives or runs.)
   scenario(["echo hi > sub/notes.txt", "cd scripts && ./build.sh"], ["allow", "classify"]);
-  scenario(["echo hi > ../r4-4-elsewhere.txt", "cd scripts && ./build.sh"], ["allow", "allow"]);
-  scenario(["echo hi > ../r4-4-elsewhere.txt", "./scripts/build.sh"], ["allow", "allow"]);
+  scenario(["echo hi > ../r4-4-elsewhere.txt", "cd scripts && ./build.sh"], ["allow", "classify"]);
+  scenario(["echo hi > ../r4-4-elsewhere.txt", "./scripts/build.sh"], ["allow", "classify"]);
   scenario(["git checkout -b topic", "./scripts/build.sh"], ["allow", "allow"]);
   scenario(["git switch -c topic", "./scripts/build.sh"], ["allow", "allow"]);
   scenario(["sed -i 's/x/y/' f", "./scripts/build.sh"], ["allow", "classify"]);
@@ -3884,7 +3884,7 @@ describe("r4 4: code the session wrote, however it wrote it, goes to the model",
   scenario(["cat f > notes.txt", "./scripts/b[[.u.]]ild.sh"], ["allow", "classify"]);
   scenario(["echo hi > notes.txt", "./scripts/b*.sh"], ["allow", "classify"]);
   scenario(["echo hi > sub/notes.txt", "cd scripts && ./b*.sh"], ["allow", "classify"]);
-  scenario(["echo hi > ../r4-4-elsewhere.txt", "cd scripts && ./b*.sh"], ["allow", "allow"]);
+  scenario(["echo hi > ../r4-4-elsewhere.txt", "cd scripts && ./b*.sh"], ["allow", "classify"]);
   // A file with more than one name is the same file (a hard link; probed: the script ran).
   scenario(["ln scripts/build.sh al.sh", "cat f >> al.sh", "./scripts/build.sh"], ["allow", "allow", "classify"]);
   scenario(["ln scripts/build.sh al.sh && cat f >> al.sh && ./scripts/build.sh"], ["classify"]);
@@ -4040,7 +4040,7 @@ describe("r4 D3: runners go to the model once the session has written into their
   }
   scenario(["echo x > sub/a.txt", "make -C sub"], ["allow", "classify"]);
   scenario(["echo x > notes.txt", "make -C sub"], ["allow", "classify"]);
-  scenario(["echo 'def test_b(): pass' > ../r4-d3-out.py", "pytest"], ["allow", "allow"]);
+  scenario(["echo 'def test_b(): pass' > ../r4-d3-out.py", "pytest"], ["allow", "classify"]);
   scenario(["printf 'def test_b(): pass\\n' > tests/test_b.py", "pytest tests/test_b.py"], ["allow", "classify"]);
   scenario(["printf 'x\\n' > other/x.txt", "make -C other"], ["allow", "classify"]);
   // An unlisted write's mark where the runner works.
@@ -4052,7 +4052,7 @@ describe("r4 D3: runners go to the model once the session has written into their
   scenario(["cat Makefile", "ls src", "make", "npm test"], ["allow", "allow", "allow", "allow"]);
   // (B8-3: a write anywhere in the project counts; one outside it reaches only the runner's places.)
   scenario(["echo x > sub/a.txt", "make -C other"], ["allow", "classify"]);
-  scenario(["echo x > ../r4-d3-elsewhere.txt", "make -C other"], ["allow", "allow"]);
+  scenario(["echo x > ../r4-d3-elsewhere.txt", "make -C other"], ["allow", "classify"]);
   scenario(["tar -xf a.tar -C sub", "make -C other"], ["allow", "allow"]);
   scenario(["echo x > src/b.js", "git status"], ["allow", "allow"]);
   scenario(["echo x > src/b.js", "ruff check ."], ["allow", "classify"]);
@@ -4277,7 +4277,7 @@ describe("r4 B3 2 (decision D3, A5, F-E): a runner behind a global option, or un
   // ... and a write elsewhere leaves it alone: the place is read, not given up.
   for (const runner of ["cd src && npm --prefix ../web test", "cd src && go -C ../web test ./...", "cd src && cargo -C ../web test", "cd src && npm --loglevel error test", "cd src && cargo +nightly test"]) {
     // (B8-3: elsewhere is outside the project now; a write in a sibling directory counts.)
-    b3Session("B3-2 D3", ["echo x > ../b3-elsewhere.txt", runner], ["allow", "allow"]);
+    b3Session("B3-2 D3", ["echo x > ../b3-elsewhere.txt", runner], ["allow", "classify"]);
     b3Session("B3-2 D3", ["echo x > sub/a.txt", runner], ["allow", "classify"]);
   }
   // flake8 and golangci-lint load code their configuration names: runners.
@@ -4470,7 +4470,7 @@ describe("r4 B3 7: the runners' place options, the runner tools, make --temp-std
     "cd src && pytest --rootdir=../web",
   ]) {
     b3Session("B3-7 places", ["echo x > web/f", runner], ["allow", "classify"]);
-    b3Session("B3-7 places", ["echo x > ../b3-elsewhere.txt", runner], ["allow", "allow"]);
+    b3Session("B3-7 places", ["echo x > ../b3-elsewhere.txt", runner], ["allow", "classify"]);
     b3Session("B3-7 places", ["echo x > sub/a.txt", runner], ["allow", "classify"]);
   }
   // The runner tools that share one mention in the second pass's tests.
@@ -4482,7 +4482,7 @@ describe("r4 B3 7: the runners' place options, the runner tools, make --temp-std
   // (B8-3: the makefile is written outside the project, so that only the option makes it the
   // runner's.)
   b3Session("B3-7 temp-stdin", ["printf 'all:\\n\\tid\\n' > ../b3-x.mk", "cd src && make --temp-stdin=../../b3-x.mk"], ["allow", "classify"]);
-  b3Session("B3-7 temp-stdin", ["printf 'all:\\n\\tid\\n' > ../b3-x.mk", "cd src && make"], ["allow", "allow"]);
+  b3Session("B3-7 temp-stdin", ["printf 'all:\\n\\tid\\n' > ../b3-x.mk", "cd src && make"], ["allow", "classify"]);
   b3Session("B3-7 temp-stdin", ["printf 'all:\\n\\tid\\n' > sub/x.mk", "cd src && make"], ["allow", "classify"]);
   b3Session("B3-7 temp-stdin", ["make --temp-stdin=/dev/stdin <<'EOF'\nall:\n\tid\nEOF"], ["ask"]);
   // curl's -g makes a `file:` name literal: no glob for curl to expand.
@@ -4679,7 +4679,7 @@ describe("r4 B3b 5: BASH_LOADABLES_PATH, workspace selectors, the unread-runner 
   // attached: a separate `../web` is also an operand that names a directory, a place either way.
   for (const runner of ["cd src && npm --workspace=../web test", "cd src && pnpm --filter=../web test", "cd src && npm -w ../web test", "cd src && pnpm --filter ../web test"]) {
     b3Session("B3b-5 selector", ["echo x > web/f", runner], ["allow", "classify"]);
-    b3Session("B3b-5 selector", ["echo x > ../b3-elsewhere.txt", runner], ["allow", "allow"]);
+    b3Session("B3b-5 selector", ["echo x > ../b3-elsewhere.txt", runner], ["allow", "classify"]);
     b3Session("B3b-5 selector", ["echo x > sub/a.txt", runner], ["allow", "classify"]);
   }
   // An option the reading does not know where the rules allow the call: the call counts as a
@@ -4687,7 +4687,7 @@ describe("r4 B3b 5: BASH_LOADABLES_PATH, workspace selectors, the unread-runner 
   // (B8-3: the write is outside the project, where only the place decides.)
   b3Session("B3b-5 unread", ["echo x > ../b3-elsewhere.txt", "cd src && docker --debug build ."], ["allow", "classify"]);
   b3Session("B3b-5 unread", ["cd src && docker --debug build ."], ["allow"]);
-  b3Session("B3b-5 unread", ["echo x > ../b3-elsewhere.txt", "cd src && docker build ."], ["allow", "allow"]);
+  b3Session("B3b-5 unread", ["echo x > ../b3-elsewhere.txt", "cd src && docker build ."], ["allow", "classify"]);
   b3Session("B3b-5 unread", ["echo x > sub/a.txt", "cd src && docker build ."], ["allow", "classify"]);
 });
 
@@ -6557,7 +6557,9 @@ describe("r4 B7", () => {
     test("r4 B7-2: a script is not touched by a write outside the project, and is by one in another directory of it", async () => {
       const f = b7Fixture();
       const out = `../${path.basename(f.dir)}-note.txt`;
-      assert.deepEqual(await b7Session(f, [`echo x > ${out}`, "cd tools && ./check.sh", "./tools/check.sh"]), ["allow", "allow", "allow"]);
+      // (Project review 7, round 113, the maintainer's decision: a write outside the project counts for
+      // its runners now.)
+      assert.deepEqual(await b7Session(f, [`echo x > ${out}`, "cd tools && ./check.sh", "./tools/check.sh"]), ["allow", "classify", "classify"]);
       assert.deepEqual(await b7Session(f, ["echo x > scripts/note.txt", () => f.file("scripts/note.txt", "x\n"), "cd tools && ./check.sh", "./tools/check.sh"]), ["allow", "classify", "classify"]);
     });
     // Writes that stand later in the text and run earlier, or beside.
@@ -7575,9 +7577,10 @@ describe("r4 B8", () => {
       const f = one();
       const out = fs.mkdtempSync(path.join(tmp, "b8-outside-"));
       fs.writeFileSync(path.join(out, "Makefile"), "all:\n\t@true\n");
+      // (Project review 7, round 113, the maintainer's decision: it counts for the project's runners now.)
       for (const c of [`echo x > ${out}/n.txt; cd scripts && ./sib.sh`, `echo x > ${out}/n.txt; ./scripts/build.sh`, `echo x > ${out}/n.txt; make -C scripts`]) {
         const r = await b7Kind(f.dir, c);
-        assert.equal(r.kind, "allow", r.reason);
+        assert.equal(r.kind, "classify", r.reason);
       }
       for (const c of [`echo x > ${out}/n.txt; cd ${out} && make`, `echo x > ${out}/n.txt; make -C ${out}`]) {
         const r = await b7Kind(f.dir, c);

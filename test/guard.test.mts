@@ -997,7 +997,9 @@ describe("r4 B7 (guard level)", () => {
     // else in the project; one outside the project reaches only where it lives or runs.)
     assert.match(verdictOf("../tools/check.sh", at(`${dir}/src`, `${dir}/tools/lib.sh`))?.reason ?? "", /after this session wrote/);
     assert.match(verdictOf("../tools/check.sh", at(`${dir}/src`, `${dir}/docs/x.md`))?.reason ?? "", /runs check\.sh after this session wrote \.\.\/docs\/x\.md|after this session wrote docs\/x\.md/);
-    assert.equal(verdictOf("../tools/check.sh", at(`${dir}/src`, `${path.dirname(dir)}/elsewhere-b8/docs/x.md`)), undefined);
+    // (Project review 7, round 113, the maintainer's decision: a write outside the project counts
+    // for its runners now.)
+    assert.match(verdictOf("../tools/check.sh", at(`${dir}/src`, `${path.dirname(dir)}/elsewhere-b8/docs/x.md`))?.reason ?? "", /after this session wrote/);
     assert.match(verdictOf(`${path.dirname(dir)}/elsewhere-b8/tools/check.sh`, at(`${dir}/src`, `${path.dirname(dir)}/elsewhere-b8/tools/lib.sh`))?.reason ?? "", /after this session wrote/);
     assert.match(verdictOf("../tools/check.sh", { ...at(`${dir}/src`, `${path.dirname(dir)}/elsewhere-b8/docs/x.md`), inProject: undefined })?.reason ?? "", /after this session wrote/, "with no project to ask about, every write counts");
     const star = parse("*").cmds[0];
