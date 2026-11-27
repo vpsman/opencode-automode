@@ -654,6 +654,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 140 (Opus 8, Sol 10): nopt reads a long spelling of a shorthand as the shorthand (`npm test
   --ws` ran a planted `packages/a/node_modules/.bin/node`): an npm-family long word of three letters or
   fewer (but `--dir`, `--cwd`, which the walk reads, `--all`, `--dev`) sends the call to the decider, and pnpm's `--filter-prod` starts the workspace walk.
+- Round 141 (Opus 8, Sol 10): nopt expands a long word of shorthand letters of any length (`npm test
+  --sssC sub` ran a planted `sub/node_modules/.bin/node`): a long word of npm's shorthand letters only
+  (`? B C D E H L O P S a c d f g h l m n p q s v w y`, pnpm's `F`, `r` too), as written, holding one
+  that moves the manager (npm's `C`, `w`; pnpm's `C`, `F`, `r`, `w`), other than the
+  options the walk reads by name, sends the call to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

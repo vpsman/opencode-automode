@@ -8299,6 +8299,15 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       // `--workspaces`: a long word of three letters or fewer is one the check cannot place.)
       const faOwn = fa.indexOf("--") < 0 ? fa : fa.slice(0, fa.indexOf("--"));
       if (faOwn.some((a) => /^--[^=]{1,3}(=|$)/.test(a) && !/^--(dir|cwd|all|dev)(=|$)/.test(a))) starts.push(undefined);
+      // (Round 141, Opus: and a word of any length whose letters are all shorthands, `--sssC sub` for
+      // `--prefix sub`, `--sssw sub`: a long word of shorthand letters only, as written (nopt keeps
+      // the case here), holding one that moves the manager (npm's C and w, pnpm's C, F, r and w),
+      // other than the options the walk reads by name.)
+      const rawOwn = args.indexOf("--") < 0 ? args : args.slice(0, args.indexOf("--"));
+      // (npm 11's single-letter shorthands; pnpm's adds F and r. yarn and bun do not read this way.)
+      const letters = name === "pnpm" ? /^--[?BCDEHLOPSacdfghlmnpqsvwyFr]+$/ : /^--[?BCDEHLOPSacdfghlmnpqsvwy]+$/;
+      const moving = name === "pnpm" ? /[CFrw]/ : /[Cw]/;
+      if ((name === "npm" || name === "pnpm") && rawOwn.some((a) => { const n = a.split("=")[0]; return letters.test(n) && moving.test(n) && !/^--(prefix|dir|cwd|workspace|workspaces|filter|recursive)$/.test(n); })) starts.push(undefined);
       for (const [k, a] of fa.entries()) {
         const m = /^(--prefix|-C|--dir|--cwd)(=(.*))?$/.exec(a) ?? (/^-C./.test(a) ? [a, "-C", "=", a.slice(2)] : null);
         if (!m) continue;

@@ -1769,3 +1769,16 @@ test("round 140 (Opus): a long spelling of an npm shorthand (--ws) and pnpm's --
     for (const f of [path.join(repo, "packages"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 141 (Opus): a long word of shorthand letters of any length (--sssC sub, --sssw sub) reaches the walk", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"scripts":{"test":"node -e 1"}}');
+  fs.mkdirSync(path.join(repo, "sub", "node_modules", ".bin"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "sub", "package.json"), '{"scripts":{"test":"node -e 1"}}');
+  fs.symlinkSync("/bin/true", path.join(repo, "sub", "node_modules", ".bin", "node"));
+  try {
+    for (const c of ["npm test --sssC sub", "npm test --sssC=sub", "npm run test --DEOC sub", "npm test --sssw sub", "npm test --sssw=sub", "pnpm test --sssC sub", "pnpm test --sssF sub"]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["npm test --silent", "npm test --json", "npm test --offline", "npm test -- --sssC sub", "npm test --watch", "bun test --watch", "npm test --browser"]);
+  } finally {
+    for (const f of [path.join(repo, "sub"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});
