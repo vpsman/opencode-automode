@@ -542,6 +542,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   every write of the session outside the projects (and every unlisted mark there) counts for a
   project's own runner now; git keeps its reading, and a device or /proc place does not count.
   The D3 tests that wrote `../elsewhere.txt` before a runner expect the model now.
+- Round 114 (Opus 8, Sol 8): round 113's git exemption took a project file named `git` run by a
+  path (`./bin/git`), and its /dev exemption a write in `/dev/shm`: only a bare `git` is exempt, and
+  only the sink devices. The maintainer's decision: `ssh` with only harmless options and a remote
+  command goes to the model (was always-ask); `ProxyCommand`, `-F`, forwards, a login still ask.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

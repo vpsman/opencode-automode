@@ -8438,7 +8438,7 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         places.push(p === undefined ? undefined : path.dirname(p));
       }
     }
-    add(runnerTouched(name, places, wrote, marks, ctx, note, anywhere));
+    add(runnerTouched(name, places, wrote, marks, ctx, note, anywhere, !word.includes("/")));
   }
   return verdict;
 }
@@ -9117,7 +9117,7 @@ const isFile = (p: string) => {
 // lie anywhere (found by PATH, at a path the value gives, in the hooks directory, or run from a
 // file it reads): every write of the session's counts for it, one into a temp directory and a
 // mark there included. B8-3's reach stays as it was for every program's own place.
-function runnerTouched(name: string, places: (string | undefined)[], written: Set<string>, unlisted: string[], ctx: ArgvContext, note?: string, anywhere = false): GuardVerdict | undefined {
+function runnerTouched(name: string, places: (string | undefined)[], written: Set<string>, unlisted: string[], ctx: ArgvContext, note?: string, anywhere = false, bareGit = true): GuardVerdict | undefined {
   if (!written.size && !unlisted.length) return undefined;
   const what = note ? `${name}, ${note},` : name;
   if (places.some((p) => p === undefined)) return { action: "classify", reason: `runs ${what} in a place the check cannot tell, after this session wrote files` };
@@ -9232,8 +9232,10 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
   // the project keeps its reach as before.)
   // (Not git: it reads its hooks and config from the repository, not from places a write above
   // reaches. Not a device or /proc, `tar cf /dev/null`.)
-  const own = name !== "git" && dirs.some((p) => !!ctx.inProject?.(p));
-  const outsideProjects = (w: string) => !!ctx.inProject && !ctx.inProject(w) && !/^\/(dev|proc)(\/|$)/.test(w);
+  // (Round 114, Opus: git found by bash as a bare word only, not a project file `./bin/git`; Sol,
+  // Opus: only the sink devices, not a write in /dev/shm.)
+  const own = !(name === "git" && bareGit) && dirs.some((p) => !!ctx.inProject?.(p));
+  const outsideProjects = (w: string) => !!ctx.inProject && !ctx.inProject(w) && !/^\/dev\/(null|zero|full|random|urandom|tty|stdin|stdout|stderr|fd\/.*)$/.test(w) && !/^\/proc\/(self|thread-self|\d+)\/fd\//.test(w);
   const near = (w: string) => anywhere || (own && outsideProjects(w)) || dirs.some((p) => within(w, p)) || above(w);
   const all = [...written];
   const hits = [...all.filter(near), ...all.filter((w) => !near(w) && (ctx.inProject ? ctx.inProject(w) : true))];

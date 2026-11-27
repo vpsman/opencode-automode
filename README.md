@@ -1024,7 +1024,11 @@ message), which is why pushes and ssh use deterministic rules instead.
 - **ssh.** A single `git fetch/pull/push/ls-remote` or `ssh`/`scp` call sees your ssh agent, so
   it can authenticate wherever your keys open, including this machine if it runs sshd. A
   fetch, pull or push that would go into cloned submodules does not get it. The
-  rules only auto-allow `ssh` to `sshHosts`; keep that list short. The read-only checks of the
+  rules only auto-allow `ssh` to `sshHosts`; keep that list short. Any other `ssh` with only
+  harmless options of its own (`-q`, `-T`, `-p`, `-l`, `-o BatchMode/ConnectTimeout/...`; none
+  that runs a command here or forwards a port, so no `ProxyCommand`, `LocalCommand`, `-F`,
+  `-L`, `-R`, `-D`) and a remote command goes to the model, which reads the remote command and
+  may allow it; an interactive login, another option, or the model off asks. The read-only checks of the
   remote command are lexical: they read the words, not the remote machine, so a remote
   symbolic link to `/proc/<pid>/environ` is not seen, and `systemctl show` and
   `systemctl cat` print a unit's configuration, environment settings included.

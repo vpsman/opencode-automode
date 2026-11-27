@@ -1510,3 +1510,37 @@ test("round 112 (Opus, Sol): an edit or an unlisted mark through a link, a secon
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 114 (Opus, Sol): a project file named git run by a path is a runner, a write in /dev/shm counts; ssh with harmless options goes to the model (the maintainer's decision)", async () => {
+  fs.mkdirSync(path.join(repo, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "bin", "git"), "#!/bin/sh\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(repo, "package.json"), '{"scripts":{"test":"true"}}');
+  const shm = fs.existsSync("/dev/shm") ? "/dev/shm" : undefined;
+  const seq = async (steps: string[]) => {
+    const ss = new SessionState(repo);
+    let last = "";
+    for (const c of steps) {
+      const d = await decideShell({ ...guard, allowedPaths: shm ? [base, shm] : [base] }, ss, repo, c);
+      last = d.effect;
+      if (d.effect === "allow") d.commit?.();
+    }
+    return last;
+  };
+  try {
+    assert.notEqual(await seq([`printf x > ${base}/r114.sh`, "./bin/git"]), "allow");
+    if (shm) assert.notEqual(await seq([`printf x > ${shm}/r114-${process.pid}.sh`, "npm test"]), "allow");
+    assert.equal(await seq(["echo x > /dev/null", "npm test"]), "allow");
+  } finally {
+    for (const f of ["bin", "package.json"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(`${base}/r114.sh`, { force: true });
+    if (shm) fs.rmSync(`${shm}/r114-${process.pid}.sh`, { force: true });
+  }
+  const ssh = async (c: string) => decideShell(guard, new SessionState(repo), repo, c);
+  const m = await ssh(`ssh -o BatchMode=yes -o ConnectTimeout=10 sean@host "sudo tail -c 400000 ~/rx_console.log | strings | grep -a -c Booting" 2>&1`);
+  assert.equal(m.by, "no-model", m.reason);
+  for (const c of ["ssh -o ProxyCommand=sh host id", "ssh -F cfg host id", "ssh -L 8080:x:80 host id", "ssh host"]) {
+    const d = await ssh(c);
+    assert.equal(d.effect, "ask", c);
+    assert.equal(d.by, "rules", c);
+  }
+});

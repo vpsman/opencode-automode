@@ -1994,6 +1994,22 @@ const ASK_BY_DEFAULT: Record<string, string> = {
   loginctl: "changes a login session",
 };
 
+const SSH_MODEL_FLAGS = new Set(["-q", "-T", "-n", "-4", "-6", "-C", "-x", "-a", "-t", "-v", "-vv", "-vvv"]);
+const SSH_MODEL_OPTION = /^(BatchMode|ConnectTimeout|ConnectionAttempts|ServerAliveInterval|ServerAliveCountMax|LogLevel|StrictHostKeyChecking|IdentitiesOnly|Port|User)=[\w.@-]+$/i;
+// ssh whose own options are all harmless, with a target and a remote command.
+function sshForModel(args: string[]): boolean {
+  let i = 0;
+  for (; i < args.length && args[i].startsWith("-"); i++) {
+    const w = args[i];
+    if (SSH_MODEL_FLAGS.has(w)) continue;
+    if ((w === "-p" && /^\d+$/.test(args[i + 1] ?? "")) || (w === "-l" && /^[\w.-]+$/.test(args[i + 1] ?? ""))) i++;
+    else if (w === "-o" && SSH_MODEL_OPTION.test(args[i + 1] ?? "")) i++;
+    else if (!(/^-o./.test(w) && SSH_MODEL_OPTION.test(w.slice(2)))) return false;
+  }
+  const target = args[i];
+  return !!target && /^[\w.-]+(@[\w.-]+)?$/.test(target) && args.slice(i + 1).join(" ").trim() !== "";
+}
+
 // Commands that always need a prompt.
 const ALWAYS_ASK: Record<string, string> = {
   sudo: "runs as root", doas: "runs as root", su: "switches user", pkexec: "runs as root",
@@ -4745,6 +4761,11 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     const inner = afterFlags(args, /^-[ugCDhpRrTU]$/);
     return worst(verdict, criticalAsk(`${name} runs as root`), inner.length ? simple(tail(inner), scope, depth + 1) : ALLOW);
   }
+  // (Project review 7, the maintainer's decision: ssh with only harmless options of its own (none
+  // that runs a command here or forwards a port: ProxyCommand, LocalCommand, -F, -L, -R, -D, -w)
+  // and a remote command is the model's to judge, as a project script is; with the model off it
+  // asks as before. An interactive login, a config file or another option still asks.)
+  if (name === "ssh" && sshForModel(args)) return worst(verdict, classify("ssh runs a command on a remote host"));
   if (ALWAYS_ASK[name]) return worst(verdict, (name === "su" || name === "pkexec" ? criticalAsk : ask)(`${name} ${ALWAYS_ASK[name]}`));
   // (Round 3, Opus: git's credential helpers run as programs print stored passwords too.)
   if (/^git-credential/.test(name)) return worst(verdict, criticalAsk(`${name} prints or changes stored passwords`));
