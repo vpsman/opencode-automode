@@ -1415,3 +1415,27 @@ test("round 109 (Opus): a write at any depth under a dot-directory above the pro
   await seq("mkdir -p ../.yarn/plugins/@yarnpkg && printf x > ../.yarn/plugins/@yarnpkg/plugin-x.cjs", ["yarn test"], "not");
   await seq("mkdir -p ../sub/deep && printf x > ../sub/deep/f", ["uv run pytest", "cargo build"], "allow");
 });
+
+test("round 110 (Opus, Sol): an upward write counts whether or not its ancestor is writable (allowedPaths of the dot-directory alone), through a dot-directory link, and a ../Gemfile for bundle; D3 keeps a plain write", async () => {
+  const seq = async (allowed: string[], setup: string, run: string, expected: "allow" | "not") => {
+    const g: Guard = { ...guard, allowedPaths: allowed };
+    const ss = new SessionState(repo);
+    const d = await decideShell(g, ss, repo, setup);
+    assert.equal(d.effect, "allow", setup);
+    d.commit?.();
+    const got = (await decideShell(g, ss, repo, run)).effect;
+    if (expected === "allow") assert.equal(got, "allow", `${setup} then ${run}`);
+    else assert.notEqual(got, "allow", `${setup} then ${run}`);
+  };
+  fs.mkdirSync(path.join(base, ".cargo"), { recursive: true });
+  fs.mkdirSync(path.join(base, "env", "bin"), { recursive: true });
+  fs.symlinkSync("env", path.join(base, ".venv"));
+  try {
+    await seq([path.join(base, ".cargo")], "printf x > ../.cargo/config.toml", "cargo build", "not");
+    await seq([base], "printf x > ../.venv/bin/pytest", "uv run pytest", "not");
+    await seq([base], "printf x > ../Gemfile", "bundle exec make test", "not");
+    await seq([base], "printf x > ../notes.txt", "cargo build", "allow");
+  } finally {
+    for (const f of [".cargo", "env", ".venv"]) fs.rmSync(path.join(base, f), { recursive: true, force: true });
+  }
+});

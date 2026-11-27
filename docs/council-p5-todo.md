@@ -523,6 +523,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   plugin deep in `../.yarn/plugins/`: a write at any depth under a dot-directory of a writable
   directory above the place counts (an unlisted mark too); a plain directory there keeps D3.
   Note left: path dependencies above the project (`path = "../shared"`) are D3 by design.
+- Round 110 (Opus 8, Sol 8): the upward rules asked for the ancestor to be writable (with
+  allowedPaths naming `~/.cargo` alone, `~/.cargo/config.toml` then `cargo build` allowed), a
+  dot-directory link (`../.venv -> env`) recorded the write at its real place, and Bundler reads a
+  `../Gemfile`: an allowed write counts whatever the ancestor, a dot or node_modules link there is
+  followed, and Gemfile, gems.rb and `.rb` count (a dot-directory the place itself lies in aside).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

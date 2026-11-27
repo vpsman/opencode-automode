@@ -9142,11 +9142,12 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
   // package root a whole package, `../requests/__init__.py`, or a `.pyc`, shadows an import: any
   // write in or below a writable directory above such a place counts.)
   const packageRoot = dirs.some((p) => fs.existsSync(path.join(p, "__init__.py")));
-  const upward = (b: string) => UPWARD.test(b) || new RegExp(UPWARD.source, "i").test(b) || /^(pipfile(\.lock)?|go\.(mod|sum))$/i.test(b) || b.startsWith(".") || /\.(toml|ini|cfg|jsonc?|ya?ml|[cm]?js|[cm]?ts)$/i.test(b) || b === "__init__.py";
+  const upward = (b: string) => UPWARD.test(b) || new RegExp(UPWARD.source, "i").test(b) || /^(pipfile(\.lock)?|go\.(mod|sum)|gemfile(\.lock)?|gems\.(rb|locked))$/i.test(b) || b.startsWith(".") || /\.(toml|ini|cfg|jsonc?|ya?ml|[cm]?js|[cm]?ts|rb)$/i.test(b) || b === "__init__.py";
   const underAncestor = (w: string) => dirs.some((p) => {
     for (let h = path.dirname(p); h !== "/" && h !== path.dirname(h); h = path.dirname(h)) {
       if (ctx.inProject?.(h)) continue;
-      if (writableDir(h) && within(w, h)) return true;
+      // (Round 110, Opus: the write was allowed, so its place was writable: the ancestor need not be.)
+      if (within(w, h)) return true;
     }
     return false;
   });
@@ -9161,15 +9162,34 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
     // above the place counts.)
     if (dirs.some((p) => {
       for (let h = path.dirname(p); h !== "/" && h !== path.dirname(h); h = path.dirname(h)) {
-        if (ctx.inProject?.(h) || !writableDir(h) || !within(w, h) || w === h) continue;
-        if (path.relative(h, w).split("/")[0].startsWith(".")) return true;
+        if (ctx.inProject?.(h)) continue;
+        // (Not a dot-directory the place itself lies in, `~/.cache/x/proj`.)
+        const head = path.relative(h, w).split("/")[0];
+        if (within(w, h) && w !== h && head.startsWith(".") && head !== path.relative(h, p).split("/")[0]) return true;
+        // (Round 110, Sol: a dot-directory there that is a link, `.venv -> env`: the write is
+        // recorded at its real place.)
+        let entries: string[] = [];
+        try {
+          entries = fs.readdirSync(h).filter((e) => e.startsWith(".") || e === "node_modules");
+        } catch {
+          // An ancestor the check cannot list.
+        }
+        for (const e of entries) {
+          try {
+            if (!fs.lstatSync(path.join(h, e)).isSymbolicLink()) continue;
+            const real = fs.realpathSync(path.join(h, e));
+            if (within(w, real) && !within(p, real)) return true;
+          } catch {
+            // A link that leads nowhere.
+          }
+        }
       }
       return false;
     })) return true;
     const d = path.dirname(w);
     if (d !== "/" && dirs.some((p) => within(p, d) && (!!ctx.inProject?.(d) || (!ctx.inProject?.(p) && writableDir(d))))) return true;
     const holders = [upward(path.basename(w)) ? d : undefined, UPWARD_DIR.test(path.basename(d)) ? path.dirname(d) : undefined, UPWARD_DIR.test(path.basename(path.dirname(d))) ? path.dirname(path.dirname(d)) : undefined];
-    return holders.some((holder) => holder !== undefined && holder !== "/" && dirs.some((p) => within(p, holder) && writableDir(holder)));
+    return holders.some((holder) => holder !== undefined && holder !== "/" && dirs.some((p) => within(p, holder) && !ctx.inProject?.(holder)));
   };
   const near = (w: string) => anywhere || dirs.some((p) => within(w, p)) || above(w);
   const all = [...written];
