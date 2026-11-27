@@ -1701,3 +1701,8 @@ test("round 130 (Opus, Sol): a removal's --ignore-scripts or --dry-run exempts o
   await all("ask", ["npm uninstall other -- --ignore-scripts", "npm uninstall lodash --ignore-scripts false", "npm uninstall lodash --ignore-scripts --no-ignore-scripts", "npm prune --dry-run --dry-run=false", "npm prune --dry-run false", "npm rm other --dry-run --no-dry-run", "uv remove x -- --no-sync"]);
   await all("allow", ["npm uninstall other --ignore-scripts", "npm prune --dry-run", "uv remove x --no-sync"]);
 });
+
+test("round 131 (Opus, Sol): a removal's exemption holds only where every option word is the exempting flag itself (nopt takes prefixes, NO-, single dashes)", async () => {
+  await all("ask", ["npm prune --dry-run --no-dry", "npm prune --dry-run --dry=false", "npm uninstall left-pad --ignore-scripts --no-ignore", "npm uninstall left-pad --ignore-scripts -ignore-scripts=false", "npm uninstall --ignore-scripts --NO-ignore-scripts lodash", "pnpm remove --ignore-scripts --no-ignore-script lodash", "bun remove --dry-run --no-dry-ru lodash"]);
+  await all("allow", ["npm uninstall other --ignore-scripts", "npm prune --dry-run", "uv remove x --no-sync"]);
+});

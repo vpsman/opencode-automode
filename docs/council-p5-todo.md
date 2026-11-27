@@ -617,6 +617,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `cargo build` fetching from Cargo.lock: plain `uv run`, `uv lock`, `uv tree`, `uv export` stay
   allowed though they may sync or build a source package's metadata (`uv run --with` and `uv sync`
   ask).
+- Round 131 (Opus 8, Sol 9), closed bluntly: nopt reads a prefix (`--no-dry`, `--ignore-script=false`),
+  `no-` in any case or repeated, and `-x` for `--x`, so round 130's reading still missed the cancel:
+  the exemption holds only where every option word of the call is the exempting flag itself.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
