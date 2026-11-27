@@ -8321,7 +8321,7 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         const v = m ? (m[2] ? m[3] : fa[k + 1]) : undefined;
         if (v !== undefined && cwd !== undefined && !/[$`]/.test(v) && v.includes("/")) starts.push(path.resolve(cwd, v));
       }
-      if (root && fa.some((a) => /^(-w|--workspace|--workspaces|-ws|--filter|--filter-prod|-F|-r|--recursive|--parallel|--sequential|workspace|workspaces)(=|$)/.test(a))) {
+      if (root && fa.some((a) => /^(-w|--workspace|--workspaces|--workspace-root|-ws|--filter|--filter-prod|-F|-r|--recursive|--parallel|--sequential|workspace|workspaces)(=|$)/.test(a))) {
         // (Round 104, Sol: a walk cut short leaves packages unread: the decider's.)
         let budget = 2000;
         const linked = new Set<string>();
@@ -8372,23 +8372,35 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         // is read, and an entry passes only as a plain relative pattern (a leading `!` excludes);
         // anything else, or a list the check cannot read, is a directory it cannot place.)
         const plain = (e: unknown) => typeof e === "string" && /^!?[A-Za-z0-9_@.\/*-]+$/.test(e) && !e.includes("..") && !/^!?\//.test(e);
+        // (Round 148, Opus: a list in a directory above the project names directories outside it,
+        // `mono/package.json` with `packages/*` and `npm test -w sib`: any list outside the project
+        // is one the check cannot place, whatever it holds.)
+        const outsideRoot = (dir: string) => !(dir === root || dir.startsWith(root + "/"));
         const listsOk = (dir: string): boolean => {
           try {
             const pj = path.join(dir, "package.json");
             if (fs.existsSync(pj)) {
               const ws = (JSON.parse(fs.readFileSync(pj, "utf8")) as { workspaces?: unknown }).workspaces;
+              if (ws !== undefined && outsideRoot(dir)) return false;
               const list = Array.isArray(ws) ? ws : ws && typeof ws === "object" ? (ws as { packages?: unknown }).packages ?? [] : ws === undefined ? [] : null;
               if (!Array.isArray(list) || !list.every(plain)) return false;
             }
             const py = path.join(dir, "pnpm-workspace.yaml");
             if (fs.existsSync(py)) {
+              if (outsideRoot(dir)) return false;
               const lines = fs.readFileSync(py, "utf8").split(/\r?\n/);
+              // (Round 148, Sol, Opus: only a file of the plain structure is read: every top-level
+              // line a plain key, the first content at column 0, no document markers or directives.
+              // An indented root mapping or a quoted, escaped, tagged or merged key is the decider's.)
+              const content = lines.filter((l) => !/^\s*(#.*)?$/.test(l));
+              if (content.length && /^\s/.test(content[0])) return false;
+              if (content.some((l) => /^\S/.test(l) && !/^[A-Za-z_][\w-]*\s*:(\s|$)/.test(l))) return false;
               if (lines.filter((l) => /^["']?packages["']?\s*:/.test(l)).length > 1) return false;
               let inPackages = false;
               for (const l of lines) {
                 if (/^\S/.test(l) && !/^#/.test(l)) {
-                  inPackages = /^["']?packages["']?\s*:/.test(l);
-                  if (inPackages && !/^["']?packages["']?\s*:\s*(#.*)?$/.test(l)) return false;
+                  inPackages = /^packages\s*:/.test(l);
+                  if (inPackages && !/^packages\s*:\s*(#.*)?$/.test(l)) return false;
                   continue;
                 }
                 if (!inPackages || /^\s*(#.*)?$/.test(l)) continue;

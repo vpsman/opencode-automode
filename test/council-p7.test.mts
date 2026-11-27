@@ -1897,3 +1897,31 @@ test("round 147 (Sol, Opus): a workspace entry passes only as a plain relative p
     for (const f of [sib, path.join(repo, "app"), path.join(repo, "package.json"), path.join(repo, "pnpm-workspace.yaml")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 148 (Opus, Sol): a workspace list above the project, and a pnpm-workspace.yaml not of the plain structure, send the walk to the decider", async () => {
+  const mono = path.join(base, "mono");
+  const app = path.join(mono, "packages", "app");
+  const sib = path.join(mono, "packages", "sib");
+  fs.mkdirSync(app, { recursive: true });
+  fs.mkdirSync(path.join(sib, "node_modules", ".bin"), { recursive: true });
+  fs.writeFileSync(path.join(sib, "package.json"), '{"name":"sib","scripts":{"test":"node -e 1"}}');
+  fs.symlinkSync("/bin/true", path.join(sib, "node_modules", ".bin", "node"));
+  fs.writeFileSync(path.join(app, "package.json"), '{"name":"app","scripts":{"test":"node -e 1"}}');
+  execFileSync("git", ["init", "-q", app]);
+  const decideApp = async (c: string) => (await decideShell(guard, new SessionState(app), app, c)).effect;
+  try {
+    fs.writeFileSync(path.join(mono, "package.json"), '{"workspaces":["packages/*"]}');
+    for (const c of ["npm test -w sib", "npm test --workspace=sib", "npm test -w packages/sib", "npm run test -w sib --if-present"]) assert.notEqual(await decideApp(c), "allow", c);
+    fs.rmSync(path.join(mono, "package.json"));
+    fs.writeFileSync(path.join(mono, "pnpm-workspace.yaml"), 'packages: ["packages/*"]\n');
+    for (const c of ["pnpm --filter sib test", "pnpm -F sib run test", "pnpm -w test", "pnpm --workspace-root test"]) assert.notEqual(await decideApp(c), "allow", c);
+    fs.rmSync(path.join(mono, "pnpm-workspace.yaml"));
+    assert.equal(await decideApp("npm test"), "allow");
+    for (const y of ["  packages:\n    - ../sib\n", '"pack\\u0061ges":\n  - ../sib\n', '"pack\\x61ges":\n  - "../sib"\n', "---\npackages:\n  - a\n", "? packages\n: - ../sib\n", "<<: *x\n"]) {
+      fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), y);
+      assert.notEqual(await decide("pnpm -r test"), "allow", y);
+    }
+  } finally {
+    for (const f of [mono, path.join(repo, "pnpm-workspace.yaml")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});
