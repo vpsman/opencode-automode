@@ -8295,6 +8295,10 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       // of the options this walk reads is a directory the check cannot place.)
       const WALKED = ["--prefix", "--dir", "--cwd", "--workspace", "--workspaces", "--filter", "--recursive"];
       if (fa.some((a) => abbreviates(a, WALKED) && !WALKED.includes(a.split("=")[0]))) starts.push(undefined);
+      // (Round 140, Opus: nopt reads a long spelling of a shorthand as the shorthand, `--ws` for
+      // `--workspaces`: a long word of three letters or fewer is one the check cannot place.)
+      const faOwn = fa.indexOf("--") < 0 ? fa : fa.slice(0, fa.indexOf("--"));
+      if (faOwn.some((a) => /^--[^=]{1,3}(=|$)/.test(a) && !/^--(dir|cwd|all|dev)(=|$)/.test(a))) starts.push(undefined);
       for (const [k, a] of fa.entries()) {
         const m = /^(--prefix|-C|--dir|--cwd)(=(.*))?$/.exec(a) ?? (/^-C./.test(a) ? [a, "-C", "=", a.slice(2)] : null);
         if (!m) continue;
@@ -8306,7 +8310,7 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         const v = m ? (m[2] ? m[3] : fa[k + 1]) : undefined;
         if (v !== undefined && cwd !== undefined && !/[$`]/.test(v) && v.includes("/")) starts.push(path.resolve(cwd, v));
       }
-      if (root && fa.some((a) => /^(-w|--workspace|--workspaces|-ws|--filter|-F|-r|--recursive|workspace|workspaces)(=|$)/.test(a))) {
+      if (root && fa.some((a) => /^(-w|--workspace|--workspaces|-ws|--filter|--filter-prod|-F|-r|--recursive|workspace|workspaces)(=|$)/.test(a))) {
         // (Round 104, Sol: a walk cut short leaves packages unread: the decider's.)
         let budget = 2000;
         const walk = (d: string, depth: number) => {

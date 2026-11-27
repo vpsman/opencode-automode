@@ -1755,3 +1755,17 @@ test("round 139 (Sol, Opus): pnpm audit's fix in any no- spelling asks; an abbre
   await all("allow", ["pnpm audit", "pnpm audit --json", "npm test --prefix=src", "npm test --silent"]);
   for (const c of ["npm test --prefi=sub", "npm test --prefi sub", "npm run-script test --prefi sub", "npm test --PREFI=sub", "npm test --no-prefi=sub", "npm test --_prefi=sub", "npm test --prefi=sub -- x", "npm test --workspac=sub", "pnpm test --di=sub"]) assert.notEqual(await decide(c), "allow", c);
 });
+
+test("round 140 (Opus): a long spelling of an npm shorthand (--ws) and pnpm's --filter-prod reach the workspace walk", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["packages/*"],"scripts":{"test":"node -e 1"}}');
+  fs.mkdirSync(path.join(repo, "packages", "a", "node_modules", ".bin"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "packages", "a", "package.json"), '{"scripts":{"test":"node -e 1"}}');
+  fs.symlinkSync("/bin/true", path.join(repo, "packages", "a", "node_modules", ".bin", "node"));
+  try {
+    for (const c of ["npm test --ws", "npm test --ws=true", "npm t --ws", "npm run test --ws", "npm run-script test --ws", "npm start --ws", "npm test --no-no-ws", "npm test --iwr --ws", "pnpm test --filter-prod a", "pnpm test --filter-prod=a", "npm test --workspaces"]) assert.notEqual(await decide(c), "allow", c);
+    fs.rmSync(path.join(repo, "packages"), { recursive: true, force: true });
+    await all("allow", ["npm test", "npm test --silent", "npm ls --all", "yarn --cwd src test"]);
+  } finally {
+    for (const f of [path.join(repo, "packages"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});
