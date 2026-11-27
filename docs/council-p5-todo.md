@@ -678,6 +678,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   (`"workspaces": ["../sib"]`, reproduced with npm 11.19.1), which no walk of the project reaches: an
   entry of package.json's `workspaces` or pnpm-workspace.yaml that is absolute, starts with `~` or holds
   a `..` part, or a list the check cannot read, sends the call to the decider.
+- Round 147 (Opus 8, Sol 8): a brace hid the `..` (`{..,.}/sib`, reproduced with npm 11.19.1), and npm and
+  pnpm read the list nearest where they run (`cd app && npm test --workspaces` with `app/package.json`):
+  every workspace list from each start directory up to `/` is read, and an entry passes only as a plain
+  relative pattern (`[A-Za-z0-9_@./*-]`, no `..`, no leading `/`, a leading `!` allowed); in
+  pnpm-workspace.yaml only plain items of one block `packages:` pass. Anything else is the decider's.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

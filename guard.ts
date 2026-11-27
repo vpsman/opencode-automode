@@ -8366,28 +8366,56 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
           }
         };
         // (Round 146, Sol, Opus: a workspace list may name directories outside the project,
-        // `"workspaces": ["../sib"]`, which no walk of the project reaches: an entry that leaves the
-        // project, or a list the check cannot read, is a directory it cannot place.)
-        const leaves = (e: unknown) => typeof e !== "string" || /^[/~]/.test(e) || /(^|[/\\])\.\.([/\\]|$)/.test(e);
-        try {
-          const pj = path.join(root, "package.json");
-          if (fs.existsSync(pj)) {
-            const ws = (JSON.parse(fs.readFileSync(pj, "utf8")) as { workspaces?: unknown }).workspaces;
-            const list = Array.isArray(ws) ? ws : ws && typeof ws === "object" ? (ws as { packages?: unknown }).packages ?? [] : ws === undefined ? [] : null;
-            if (!Array.isArray(list) || list.some(leaves)) starts.push(undefined);
+        // `"workspaces": ["../sib"]`, which no walk of the project reaches.)
+        // (Round 147, Sol, Opus: a brace hides the `..`, `{..,.}/sib`, and npm and pnpm read the list
+        // nearest where they run, `app/package.json`: every list from each start directory up to `/`
+        // is read, and an entry passes only as a plain relative pattern (a leading `!` excludes);
+        // anything else, or a list the check cannot read, is a directory it cannot place.)
+        const plain = (e: unknown) => typeof e === "string" && /^!?[A-Za-z0-9_@.\/*-]+$/.test(e) && !e.includes("..") && !/^!?\//.test(e);
+        const listsOk = (dir: string): boolean => {
+          try {
+            const pj = path.join(dir, "package.json");
+            if (fs.existsSync(pj)) {
+              const ws = (JSON.parse(fs.readFileSync(pj, "utf8")) as { workspaces?: unknown }).workspaces;
+              const list = Array.isArray(ws) ? ws : ws && typeof ws === "object" ? (ws as { packages?: unknown }).packages ?? [] : ws === undefined ? [] : null;
+              if (!Array.isArray(list) || !list.every(plain)) return false;
+            }
+            const py = path.join(dir, "pnpm-workspace.yaml");
+            if (fs.existsSync(py)) {
+              const lines = fs.readFileSync(py, "utf8").split(/\r?\n/);
+              if (lines.filter((l) => /^["']?packages["']?\s*:/.test(l)).length > 1) return false;
+              let inPackages = false;
+              for (const l of lines) {
+                if (/^\S/.test(l) && !/^#/.test(l)) {
+                  inPackages = /^["']?packages["']?\s*:/.test(l);
+                  if (inPackages && !/^["']?packages["']?\s*:\s*(#.*)?$/.test(l)) return false;
+                  continue;
+                }
+                if (!inPackages || /^\s*(#.*)?$/.test(l)) continue;
+                const m = /^\s+-\s+(['"]?)([^'"#\s]+)\1\s*(#.*)?$/.exec(l);
+                if (!m || !plain(m[2])) return false;
+              }
+            }
+            return true;
+          } catch {
+            return false;
           }
-        } catch {
-          starts.push(undefined);
-        }
-        try {
-          const py = path.join(root, "pnpm-workspace.yaml");
-          if (fs.existsSync(py)) {
-            const text = fs.readFileSync(py, "utf8");
-            // Not parsed: any `..` part, or a value starting with / or ~, in any line.
-            if (/(^|[/\\'"\s])\.\.([/\\'"\s]|$)/m.test(text) || /^\s*-\s*['"]?[/~]/m.test(text) || /[[,]\s*['"]?[/~]/.test(text)) starts.push(undefined);
+        };
+        const listed = new Set<string>();
+        for (const st of [...starts, root]) {
+          if (st === undefined) continue;
+          for (let dir = st, k = 0; k < 64; k++) {
+            if (!listed.has(dir)) {
+              listed.add(dir);
+              if (!listsOk(dir)) {
+                starts.push(undefined);
+                break;
+              }
+            }
+            const up = path.dirname(dir);
+            if (up === dir) break;
+            dir = up;
           }
-        } catch {
-          starts.push(undefined);
         }
         walk(root, 0);
       }

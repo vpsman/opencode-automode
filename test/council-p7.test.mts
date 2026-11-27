@@ -1870,3 +1870,30 @@ test("round 146 (Sol, Opus): a workspace list naming a directory outside the pro
     for (const f of [sib, path.join(repo, "package.json"), path.join(repo, "pnpm-workspace.yaml")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 147 (Sol, Opus): a workspace entry passes only as a plain relative pattern, read from each list nearest where the manager runs", async () => {
+  const sib = path.join(base, "sib");
+  fs.mkdirSync(path.join(sib, "node_modules", ".bin"), { recursive: true });
+  fs.writeFileSync(path.join(sib, "package.json"), '{"name":"sib","scripts":{"test":"node -e 1"}}');
+  fs.symlinkSync("/bin/true", path.join(sib, "node_modules", ".bin", "node"));
+  fs.mkdirSync(path.join(repo, "app"), { recursive: true });
+  try {
+    for (const ws of ['["{../sib,packages/a}"]', '["{..,packages}/sib"]', '["{..,.}/sib"]', '["[.][.]/sib"]', '["packages/a\\\\x"]']) {
+      fs.writeFileSync(path.join(repo, "package.json"), `{"name":"r","workspaces":${ws}}`);
+      assert.notEqual(await decide("npm test --workspaces"), "allow", ws);
+    }
+    fs.rmSync(path.join(repo, "package.json"));
+    fs.writeFileSync(path.join(repo, "app", "package.json"), '{"name":"r","workspaces":["../../sib"]}');
+    for (const c of ["cd app && npm test --workspaces", "npm --prefix app test -ws"]) assert.notEqual(await decide(c), "allow", c);
+    fs.rmSync(path.join(repo, "app", "package.json"));
+    for (const y of ['packages:\n  - "{..,.}/sib"\n', "packages: ['../sib']\n", "packages:\n  - !!str /abs\n", 'packages:\n  - "\\x2e\\x2e/sib"\n', "packages:\n  - a\npackages:\n  - ../sib\n"]) {
+      fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), y);
+      assert.notEqual(await decide("pnpm -r test"), "allow", y);
+    }
+    fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), "packages:\n  - 'packages/*'\n  - '!**/test/**'\n  # a comment\ncatalog:\n  react: ^18.0.0\n");
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","workspaces":["packages/*","apps/*"]}');
+    await all("allow", ["pnpm -r test", "npm test --workspaces"]);
+  } finally {
+    for (const f of [sib, path.join(repo, "app"), path.join(repo, "package.json"), path.join(repo, "pnpm-workspace.yaml")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});
