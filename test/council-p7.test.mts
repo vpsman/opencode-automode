@@ -1625,3 +1625,12 @@ test("round 123 (Opus, Sol): ssh in a call that redirects input to its group, lo
   }
   assert.equal((await decideShell(guard, new SessionState(repo), repo, "ssh -n host uptime < /dev/null")).by, "no-model");
 });
+
+test("round 124 (Opus): a call that sets a variable ssh may forward (before ssh, behind env, an assignment or export before it) keeps ssh's ask", async () => {
+  for (const c of ['NO_COLOR="$TOKEN" ssh host uptime', 'env NO_COLOR="$TOKEN" ssh host uptime', 'COLORTERM="$(cat notes.txt)" ssh host uptime', "TERM=$TOKEN ssh -t host uptime", "NO_COLOR=$(cat notes.txt); export NO_COLOR; ssh host uptime", 'export NO_COLOR="$TOKEN"; ssh host uptime']) {
+    const d = await decideShell(guard, new SessionState(repo), repo, c);
+    assert.equal(d.effect, "ask", c);
+    assert.equal(d.by, "rules", c);
+  }
+  assert.equal((await decideShell(guard, new SessionState(repo), repo, "ssh host 'FOO=1 cmd'")).by, "no-model");
+});

@@ -584,6 +584,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `if` or an earlier `exec` (`while read l; do ssh ...; done < list`) sent local data to the model's
   call: ssh keeps its ask in a call where any command redirects input (but `/dev/null`) or holds a
   subshell (whose own redirect the parse does not keep).
+- Round 124 (Opus 8, Sol 10): ssh forwards variables its config names (`SendEnv NO_COLOR
+  COLORTERM`, Debian's default; `TERM` with `-t`): a call that sets a variable before ssh, behind
+  `env`, or by an assignment or `export` before it keeps ssh's ask.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

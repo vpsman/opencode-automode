@@ -5492,6 +5492,16 @@ function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
   // (A subshell's own redirect, `( ssh ... ) < f`, is not kept by the parse: a call with one counts.)
   const fed = !!parsed.grouped || parsed.cmds.some((c) => !!c.heredoc || (c.in ?? []).some((f) => f !== "/dev/null"));
   if (verdict.action === "classify" && fed && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call that redirects input"));
+  // (Round 124, Opus: ssh forwards some variables, `SendEnv NO_COLOR COLORTERM`, `TERM` with -t:
+  // a call that sets one, before ssh, behind `env`, or by an assignment or `export` before it,
+  // keeps ssh's ask.)
+  const assigns = (w: string) => /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(w);
+  const envSet = parsed.cmds.some((c) => {
+    const at = c.argv.findIndex((w) => path.basename(w) === "ssh");
+    if (at > 0 && c.argv.slice(0, at).some(assigns)) return true;
+    return ["export", "declare", "typeset", "readonly", "local"].includes(c.argv[0] ?? "") || (c.argv.length > 0 && c.argv.every(assigns));
+  });
+  if (verdict.action === "classify" && envSet && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call that sets a variable it may forward"));
   return verdict;
 }
 function evaluateParsedOnce(parsed: Parsed, scope: Scope, depth: number): Verdict {
