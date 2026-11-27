@@ -4579,7 +4579,9 @@ function unwrap(words: string[], only?: Set<string>): string[] {
 function outputOrigin(cmd: Simple, scope: Scope): Origin {
   const [program = "", ...args] = unwrap(cmd.argv);
   const name = path.basename(program);
-  if (name === "curl" || name === "wget") return "fetched";
+  // (Round 118, Opus: ssh's output too, `ssh host cat x > run.sh; sh run.sh`, now that ssh may go
+  // to the model: the file form of `ssh ... | sh`.)
+  if (name === "curl" || name === "wget" || name === "ssh") return "fetched";
   const literal = !cmd.expands && !args.some((a) => /[$`]/.test(a));
   if (literal && (name === "echo" || name === "printf" || (name === "cat" && cmd.heredoc && !operands(args).length))) return "authored";
   return args.some((a) => isFetched(a, scope)) ? "fetched" : "other";
@@ -5463,7 +5465,14 @@ function assignments(argv: string[]): [string, string][] | undefined {
   return words.length && pairs.every(Boolean) ? pairs.map((m) => [m![1], m![2]]) : undefined;
 }
 
+// (Project review 7, round 118, Opus, Sol: the ssh-and-a-pipe check at every level of parsing,
+// `bash -c '{ ssh host cat x; } | sh'`, `eval ...`, not only the call's own.)
 function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
+  const verdict = evaluateParsedOnce(parsed, scope, depth);
+  if (verdict.action === "classify" && parsed.cmds.some((c) => c.next === "|") && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call with a pipe"));
+  return verdict;
+}
+function evaluateParsedOnce(parsed: Parsed, scope: Scope, depth: number): Verdict {
   let verdict: Verdict = parsed.opaque ? classify("shell syntax the rules do not model") : ALLOW;
   // Relative paths are only trusted while the working directory is known.
   const local: Scope = { ...scope, vars: new Map(), loopVars: new Set(), loopValues: new Map(), links: new Map(scope.links ?? []) };
@@ -6170,13 +6179,10 @@ const FORK_BOMB_SHAPE = /([\w:.-]+)\(\)\{\1\|\1&;?\};?\1/;
 
 export function bashVerdict(command: string, scope: Scope): Verdict {
   if (FORK_BOMB.test(command) || FORK_BOMB_SHAPE.test(command.replace(/\s+/g, ""))) return deny("fork bomb");
-  const parsed = parse(command);
-  let verdict = evaluateParsed(parsed, scope, 0);
+  // (Round 117, Opus, Sol: ssh in a compound that feeds a pipe, `{ ssh host cat x; } | sh`: see
+  // evaluateParsed, which holds the check at every level since round 118.)
+  const verdict = evaluateParsed(parse(command), scope, 0);
   if (verdict.action === "deny") return verdict;
-  // (Round 117, Opus, Sol: ssh in a compound that feeds a pipe, `{ ssh host cat x; } | sh`, `while
-  // ssh ...; done | python3`: its own `next` is no `|`. A call that holds ssh and a pipe keeps
-  // ssh's ask.)
-  if (verdict.action === "classify" && parsed.cmds.some((c) => c.next === "|") && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) verdict = worst(verdict, ask("ssh runs on a remote host, in a call with a pipe"));
   return forDecider(PIPE_TO_SHELL.test(command) ? worst(verdict, criticalAsk("downloads code and runs it")) : verdict, scope);
 }
 

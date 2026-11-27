@@ -559,6 +559,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   (`timeout 5 ssh host "$e" -oProxyCommand=x`), and ssh in a piped compound (`{ ssh ...; } | sh`)
   had no `|` of its own: the word is read past the wrapper, and a call that holds ssh and a pipe
   keeps ssh's ask (a pipe inside the quoted remote command is no local pipe).
+- Round 118 (Opus 8, Sol 10): the ssh-and-a-pipe check read only the call's own parse (`bash -c
+  '{ ssh ...; } | sh'`, `eval`), and ssh's output saved to a file was no download (`ssh host cat x
+  > run.sh; sh run.sh`): the check runs at every level of parsing, and ssh's output is fetched, as
+  curl's is. Note left: a shell reading a downloaded file on stdin (`sh < f`) is not traced (main).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
