@@ -155,6 +155,8 @@ export interface Scope {
   picked?: Matcher[];
   // Files written by earlier calls of the session.
   files: SessionFiles;
+  // (Round 119.) The code is part of a pipe, or runs inside a command that is.
+  inPipe?: boolean;
   // Files the call being checked would write. commitWrites() adds them to `files` once the
   // call is allowed to run.
   pending: SessionFiles;
@@ -5469,7 +5471,10 @@ function assignments(argv: string[]): [string, string][] | undefined {
 // `bash -c '{ ssh host cat x; } | sh'`, `eval ...`, not only the call's own.)
 function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
   const verdict = evaluateParsedOnce(parsed, scope, depth);
-  if (verdict.action === "classify" && parsed.cmds.some((c) => c.next === "|") && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call with a pipe"));
+  // (Round 119, Opus: a pipe after a group, `(ssh host cat x; :) | sh`, marks the next command
+  // `piped`; one around nested code comes down as `inPipe`.)
+  const piped = !!scope.inPipe || parsed.cmds.some((c) => c.next === "|" || c.piped);
+  if (verdict.action === "classify" && piped && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call with a pipe"));
   return verdict;
 }
 function evaluateParsedOnce(parsed: Parsed, scope: Scope, depth: number): Verdict {
@@ -5568,7 +5573,9 @@ function evaluateParsedOnce(parsed: Parsed, scope: Scope, depth: number): Verdic
     const [kw, name, inKw, ...values] = cmd.argv;
     if (track && kw === "for" && inKw === "in" && values.every((w) => /^[\w./@:+-]+$/.test(w)) && namedOnce(name)) local.loopVars!.add(name);
     if (track && kw === "for" && inKw === "in" && values.every((w, k) => /^[\w./@:+*?[\]-]+$/.test(w) && !cmd.dyn?.[3 + k]) && namedOnce(name)) (local.loopValues ??= new Map()).set(name, values);
-    const part = simple(cmd, local, depth);
+    // (Round 119, Opus: a command in a pipe hands that down to the code it runs, `bash -c 'ssh
+    // host cat x;' | sh`: see evaluateParsed.)
+    const part = simple(cmd, (cmd.next === "|" || cmd.piped) && !local.inPipe ? { ...local, inPipe: true } : local, depth);
     if (part.action === "classify" || part.action === "ask") patterns.add(part.pattern);
     verdict = worst(verdict, part);
     if (verdict.action === "deny") return verdict;
