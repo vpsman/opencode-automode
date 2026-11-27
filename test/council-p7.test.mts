@@ -1714,5 +1714,11 @@ test("round 132 (Opus): --dry-run exempts only npm's and bun's removals, which r
 
 test("round 133 (Opus): npm or pnpm version in workspace mode (any workspace option or a prefix of one) asks, as it reinstalls the tree", async () => {
   await all("ask", ["npm version patch --workspaces", "npm version patch -ws", "npm version patch -w a", "npm --workspaces version patch", "npm version minor --workspaces --no-git-tag-version", "pnpm version patch --workspaces", "npm version patch --works"]);
-  await all("allow", ["npm version patch", "npm version minor --no-git-tag-version"]);
+  // (Round 134: a version with a new version asks unless workspaces are off.)
+  await all("allow", ["npm version patch --no-workspaces", "npm version"]);
+});
+
+test("round 134 (Opus, Sol): npm reads a single-dash long option as the long one; npm or pnpm version with a new version asks unless workspaces are off", async () => {
+  await all("ask", ["npm test -script-shell=./runner.sh", "npm test -node-options=--import=./helper.js", "npm version patch -workspaces", "npm version patch -works", "npm version patch", "pnpm version patch"]);
+  await all("allow", ["npm version patch --no-workspaces", "npm version", "npm test -- -abc", "npm run build -ws", "npm test"]);
 });

@@ -626,6 +626,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 133 (Opus 8, Sol 10): `npm version` in workspace mode (`--workspaces`, `-ws`, `-w a`)
   reifies the tree and runs install scripts, as `npm prune` does: npm's or pnpm's `version` with any
   workspace option, or a prefix of one, asks. A project `.npmrc` with `workspaces=true` is its config.
+- Round 134 (Opus 8, Sol 8): npm enters workspace mode by itself in a workspace's folder (`cd
+  packages/a && npm version patch` reinstalls), and nopt strips every leading dash (`-script-shell=`,
+  `-workspaces`): npm's or pnpm's `version` with a new version asks unless `--no-workspaces` or
+  `--workspaces=false`, and an npm single-dash word of three letters or more asks (but `-ws`, `-iwr`,
+  `-dd`, `-ddd`, and words after `--`).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

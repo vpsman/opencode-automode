@@ -4067,7 +4067,17 @@ function installProblem(manager: string, managerArgs: string[], placeOk?: (dir: 
   if (["npm", "pnpm", "yarn", "bun"].includes(manager) && sub && ["remove", "rm", "uninstall", "un", "r", "unlink", "prune"].includes(sub) && !exempted(manager === "npm" || manager === "bun" ? ["--ignore-scripts", "--dry-run"] : ["--ignore-scripts"])) return `${manager} ${sub} installs the rest of the tree, which runs install scripts`;
   // (Round 133, Opus: `npm version` in workspace mode reifies the tree, `--workspaces`, `-ws`, `-w a`:
   // any workspace option, or a prefix of one, asks.)
-  if ((manager === "npm" || manager === "pnpm") && managerArgs.includes("version") && managerArgs.some((a) => /^-(w|ws)$|^--w/i.test(a.split("=")[0]))) return `${manager} version in workspace mode installs the tree, which runs install scripts`;
+  // (Round 134, Opus: npm enters workspace mode by itself in a workspace's folder: a version with a
+  // new version asks but where the call turns workspaces off.)
+  const verAt = managerArgs.indexOf("version");
+  const workspacesOff = managerArgs.some((a) => /^(--no-workspaces|--workspaces=false)$/.test(a));
+  if ((manager === "npm" || manager === "pnpm") && verAt >= 0 && (managerArgs.some((a) => /^-(w|ws)$|^--w/i.test(a.split("=")[0])) || (managerArgs.slice(verAt + 1).some((a) => !a.startsWith("-")) && !workspacesOff))) return `${manager} version may run in workspace mode, which installs the tree and runs install scripts`;
+  // (Round 134, Sol: nopt strips every leading dash, `-script-shell=./x`, `-workspaces`: a single-dash
+  // word of three letters or more is a long option npm reads, outside its own shorthands.)
+  if (manager === "npm") {
+    const end = managerArgs.indexOf("--");
+    if ((end < 0 ? managerArgs : managerArgs.slice(0, end)).some((a) => /^-[A-Za-z][\w-]{2,}(=|$)/.test(a) && !/^-(ws|iwr|dd|ddd)$/.test(a))) return "npm with a single-dash long option, which npm reads as the long one";
+  }
   // (Round 132, Opus: yarn classic ignores an option it does not know: `--dry-run` exempts only
   // npm's and bun's removals, which read it.)
   if (manager === "uv" && (sub === "remove" || sub === "version") && !exempted(["--no-sync", "--frozen", "--dry-run"]) && !(sub === "version" && managerArgs.length === 1)) return `uv ${sub} locks and syncs the environment, which installs packages`;
