@@ -2007,7 +2007,10 @@ function sshForModel(args: string[]): boolean {
     else if (!(/^-o./.test(w) && SSH_MODEL_OPTION.test(w.slice(2)))) return false;
   }
   const target = args[i];
-  return !!target && /^[\w.-]+(@[\w.-]+)?$/.test(target) && args.slice(i + 1).join(" ").trim() !== "";
+  // (Round 115, Opus, Sol: OpenSSH reads options after the host too, `ssh host -o ProxyCommand=x
+  // cmd`, until a word that is no option or a `--`: an option there asks.)
+  if (args[i + 1]?.startsWith("-") && args[i + 1] !== "--") return false;
+  return !!target && /^[\w.-]+(@[\w.-]+)?$/.test(target) && args.slice(i + 1).join(" ").replace(/^--\s*/, "").trim() !== "";
 }
 
 // Commands that always need a prompt.
@@ -5364,7 +5367,8 @@ function allowPattern(argv: string[]): string | undefined {
 const FORK_BOMB = /:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/;
 // A download piped into a shell, or into an interpreter that reads its program from stdin.
 // `curl ... | python3 -c "..."` is not one: the download is the program's input.
-const PIPE_TO_SHELL = /\b(curl|wget)\b[^|;&\n]*\|\s*(sudo\s+)?(env\s+)?(ba|z|da|k)?sh\b|\b(curl|wget)\b[^|;&\n]*\|\s*(python3?|node|perl|ruby)\s*(-\s*)?($|[|;&\n)])/;
+// (Round 115, Opus: ssh's output into a shell too, now that ssh may go to the model.)
+const PIPE_TO_SHELL = /\b(curl|wget|ssh)\b[^|;&\n]*\|\s*(sudo\s+)?(env\s+)?(ba|z|da|k)?sh\b|\b(curl|wget|ssh)\b[^|;&\n]*\|\s*(python3?|node|perl|ruby)\s*(-\s*)?($|[|;&\n)])/;
 
 // The variables bash sets or computes by itself (bash 5.2, "Bash Variables"): what one expands to
 // is not the text a command assigned to it.

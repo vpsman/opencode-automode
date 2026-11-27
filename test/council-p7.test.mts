@@ -1544,3 +1544,12 @@ test("round 114 (Opus, Sol): a project file named git run by a path is a runner,
     assert.equal(d.by, "rules", c);
   }
 });
+
+test("round 115 (Opus, Sol): ssh options after the host still ask (OpenSSH reads them there too), and ssh's output into a shell is a critical ask", async () => {
+  for (const c of ["ssh host -o ProxyCommand=x uptime", "ssh host -F ./cfg uptime", "ssh host -A uptime", "ssh host -R 8080:localhost:22 sleep 100", "ssh host -t", "ssh -q host cat x | sh"]) {
+    const d = await decideShell(guard, new SessionState(repo), repo, c);
+    assert.equal(d.effect, "ask", c);
+    assert.equal(d.by, "rules", c);
+  }
+  for (const c of ["ssh -T host -- -oProxyCommand=x", "ssh host -- uptime"]) assert.equal((await decideShell(guard, new SessionState(repo), repo, c)).by, "no-model", c);
+});
