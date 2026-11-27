@@ -8324,6 +8324,7 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       if (root && fa.some((a) => /^(-w|--workspace|--workspaces|-ws|--filter|--filter-prod|-F|-r|--recursive|--parallel|--sequential|workspace|workspaces)(=|$)/.test(a))) {
         // (Round 104, Sol: a walk cut short leaves packages unread: the decider's.)
         let budget = 2000;
+        const linked = new Set<string>();
         const walk = (d: string, depth: number) => {
           if (depth > 8 || --budget < 0) {
             starts.push(undefined);
@@ -8337,10 +8338,16 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
           }
           // (Round 143, Opus: a workspace package may be a link to a directory elsewhere, which the
           // workspace globs follow: the walk starts at the directory it leads to as well.)
+          // (Round 144, Opus: and the link may be the packages' parent, `packages -> ~/x/pkgs`: the
+          // walk goes on into the directory a link outside the project leads to, within the same
+          // budget, each such directory once.)
           for (const e of entries) if (e.isSymbolicLink() && e.name !== "node_modules" && e.name !== ".git") {
             try {
               const real = fs.realpathSync(path.join(d, e.name));
-              if (fs.statSync(real).isDirectory()) starts.push(real);
+              if (!fs.statSync(real).isDirectory() || (root !== undefined && (real === root || real.startsWith(root + "/"))) || linked.has(real)) continue;
+              linked.add(real);
+              starts.push(real);
+              walk(real, depth + 1);
             } catch {
               // A dangling link names no package.
             }
