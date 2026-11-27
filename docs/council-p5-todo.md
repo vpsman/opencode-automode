@@ -532,6 +532,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `../.cargo/config.toml -> ../dots/x`, `../.venv/bin -> ../shared/bin`, `../Gemfile -> spec`, and
   in the project `scripts -> ../shared`, `.venv -> /tmp/x`): decide.ts records it where it was
   spelled as well, in the call and in the session's record, so every runner check reads both.
+- Round 112 (Opus 7, Sol 8): round 111 kept one spelling per place and only for a shell's named
+  writes: an edit through a link, an unlisted mark through one (`tar -C .venv/bin`), a second alias
+  of the same place, and a write by the real place of a project link that leads out slipped past:
+  every spelling is kept, the edit tool and the marks keep theirs, and a write under the real place
+  of a project link that leads out counts for every runner.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

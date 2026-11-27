@@ -1464,3 +1464,48 @@ test("round 111 (Opus, Sol): a write through a link is recorded where it was spe
     for (const f of ["scripts", "package.json"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("round 112 (Opus, Sol): an edit or an unlisted mark through a link, a second alias of the same place, and a write by the real place of a project link that leads out, all count for the runner", async () => {
+  const { decideFile } = await import("../decide.ts");
+  const wide: Guard = { ...guard, allowedPaths: [base] };
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "r112-out-")));
+  fs.mkdirSync(path.join(outside, "bin"), { recursive: true });
+  for (const d of [".cargo", "dots", "links", "shared/bin", ".venv2"]) fs.mkdirSync(path.join(base, d), { recursive: true });
+  fs.writeFileSync(path.join(base, "dots", "plain"), "");
+  fs.symlinkSync("../dots/plain", path.join(base, ".cargo", "config.toml"));
+  fs.symlinkSync("../dots/plain", path.join(base, "links", "plain"));
+  fs.symlinkSync("../shared/bin", path.join(base, ".venv2", "bin"));
+  fs.symlinkSync(outside, path.join(repo, ".venv"));
+  fs.symlinkSync("../shared", path.join(repo, "scripts"));
+  fs.writeFileSync(path.join(repo, "package.json"), '{"scripts":{"test":"sh scripts/t.sh"}}');
+  fs.writeFileSync(path.join(repo, "a.tar"), "");
+  const shell = async (g: Guard, steps: string[]) => {
+    const ss = new SessionState(repo);
+    let last = "";
+    for (const c of steps) {
+      if (c.startsWith("edit ")) {
+        const d = decideFile(g, ss, repo, c.slice(5));
+        d?.approve?.();
+        continue;
+      }
+      const d = await decideShell(g, ss, repo, c);
+      last = d.effect;
+      if (d.effect === "allow") d.commit?.();
+    }
+    return last;
+  };
+  try {
+    assert.notEqual(await shell(guard, ["edit .venv/bin/pytest", "uv run pytest"]), "allow");
+    assert.notEqual(await shell(wide, ["edit scripts/t.sh", "npm test"]), "allow");
+    assert.notEqual(await shell(wide, ["edit ../.cargo/config.toml", "cargo build"]), "allow");
+    assert.notEqual(await shell(guard, ["tar -xf a.tar -C .venv/bin; uv run pytest"]), "allow");
+    assert.notEqual(await shell({ ...guard, allowedPaths: [outside] }, [`printf x > ${outside}/bin/pytest`, "uv run pytest"]), "allow");
+    assert.notEqual(await shell(wide, ["printf x > ../.cargo/config.toml; cat ../links/plain", "cargo build"]), "allow");
+    assert.notEqual(await shell(wide, ["tar -xf a.tar -C ../.venv2/bin", "uv run --no-project pytest"]), "allow");
+    assert.equal(await shell(wide, ["printf x > ../notes.txt", "cargo build"]), "allow");
+  } finally {
+    for (const f of [".cargo", "dots", "links", "shared", ".venv2"]) fs.rmSync(path.join(base, f), { recursive: true, force: true });
+    for (const f of [".venv", "scripts", "package.json", "a.tar"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

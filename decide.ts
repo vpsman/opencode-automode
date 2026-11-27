@@ -5672,7 +5672,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
       const real = physical(raw);
       const spelled = path.normalize(raw);
       // (Not a spelling through /proc or /dev, which names the shell's own places.)
-      if (real !== spelled && !/^\/(proc|dev)(\/|$)/.test(spelled)) spelledAs.set(real, spelled);
+      if (real !== spelled && !/^\/(proc|dev)(\/|$)/.test(spelled)) spelledAs.set(real, new Set([...(spelledAs.get(real) ?? []), spelled]));
       return real;
     }
     return [...known()].find((f) => path.basename(f) === path.basename(p));
@@ -5680,12 +5680,12 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // (Project review 7, round 111, Opus, Sol: a write through a link, `../.cargo/config.toml ->
   // ../dots/cargo.toml`, `.venv -> /tmp/x`, is recorded where it lands and where it was spelled, so
   // the runner checks read the place the runner looks it up by.)
-  const spelledAs = new Map<string, string>();
-  const spelledOf = (real: string): string | undefined => {
-    const own = spelledAs.get(real);
-    if (own) return own;
-    for (const [r, l] of spelledAs) if (within(real, r)) return path.join(l, path.relative(r, real));
-    return undefined;
+  // (Round 112, Sol: every spelling a real place was reached by, not the last one only.)
+  const spelledAs = new Map<string, Set<string>>();
+  const spelledOf = (real: string): string[] => {
+    const out: string[] = [];
+    for (const [r, ls] of spelledAs) if (within(real, r)) for (const l of ls) out.push(path.join(l, path.relative(r, real)));
+    return out;
   };
   const roots = projectRoots(session);
   const inProject = (p: string) => roots.some((r) => within(realish(p), r));
@@ -5981,8 +5981,12 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   const mark = (dir: string | undefined, cmd: Simple) => {
     const at = cwdOf(cmd);
     if (dir === undefined || (!path.isAbsolute(tilde(dir)) && at === undefined)) return project(cmd);
-    const place = physical(path.isAbsolute(tilde(dir)) ? tilde(dir) : `${at}/${dir}`);
-    note(cmd, [place]);
+    const raw = path.isAbsolute(tilde(dir)) ? tilde(dir) : `${at}/${dir}`;
+    const place = physical(raw);
+    // (Round 112, Opus, Sol: a mark through a link, `tar -C .venv/bin`, is kept where it was spelled
+    // too.)
+    const spelled = path.normalize(raw);
+    note(cmd, place !== spelled && !/^\/(proc|dev)(\/|$)/.test(spelled) ? [place, spelled] : [place]);
     if (holdsLink(place)) project(cmd);
   };
   // A git command that writes the work tree (decision D1): what git changed is marked once it is
@@ -6017,7 +6021,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   const globBase = (word: string) => word.split("/").findIndex((part) => /[*?[]/.test(part));
   // (A glob that starts at `/` starts from `/`: round 4, finding 4, second pass.)
   const writes = writtenBy(cmds, resolve, expand, (word, cmd) => mark(word.split("/").slice(0, Math.max(globBase(word), 0)).join("/") || (word.startsWith("/") ? "/" : "."), cmd));
-  const written = () => new Set([...known(), ...writes, ...[...writes].map(spelledOf).filter((l): l is string => l !== undefined)]);
+  const written = () => new Set([...known(), ...writes, ...[...writes].flatMap(spelledOf)]);
   // A write the check cannot place (after `mkdir x && cd x`, through a variable) is a file it
   // cannot name either: what runs by its path afterwards may be that file.
   const unplacedAll = found.writes.filter((w) => /[$`]/.test(pwdPlaced(w.word, w.cmd)) || (!path.isAbsolute(tilde(w.word)) && cwdOf(w.cmd) === undefined));
@@ -6088,7 +6092,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
       };
       const rest = cmds.filter((c) => c !== cmd && !fed(c));
       const theirs = writtenBy(rest, resolve, expand, () => {});
-      known = { written: new Set([...session.files.keys(), ...session.touched, ...theirs, ...[...theirs].map(spelledOf).filter((l): l is string => l !== undefined)]), unlisted: [...new Set([...session.unlisted, ...session.worktree.map((w) => w.top), ...rest.flatMap((c) => marksBy.get(c) ?? [])])] };
+      known = { written: new Set([...session.files.keys(), ...session.touched, ...theirs, ...[...theirs].flatMap(spelledOf)]), unlisted: [...new Set([...session.unlisted, ...session.worktree.map((w) => w.top), ...rest.flatMap((c) => marksBy.get(c) ?? [])])] };
       othersOf.set(cmd, known);
     }
     return known;
@@ -6161,8 +6165,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     session.record.writes++;
     for (const p of writes) {
       session.touched.add(p);
-      const l = spelledOf(p);
-      if (l) session.touched.add(l);
+      for (const l of spelledOf(p)) session.touched.add(l);
     }
     for (const d of marks) if (!session.unlisted.includes(d)) session.unlisted.push(d);
     session.worktree.push(...worktree);
@@ -6528,15 +6531,21 @@ export function decideFile(guard: Guard, session: SessionState, cwd: string, tar
   // CLAUDE.md, the guard's own files), nothing was pending and an approval recorded nothing: the
   // file is the write once approved.)
   const file = path.resolve(cwd, target);
+  // (Round 112, Opus: an edit through a link is kept where it was spelled too.)
+  const spelledToo = () => {
+    if (realish(file) !== file && !/^\/(proc|dev)(\/|$)/.test(file)) session.touched.add(file);
+  };
   const approve = () => {
     commitWrites(scope);
     if (![file, realish(file)].some((p) => scope.files.has(p))) scope.files.set(file, "other");
+    spelledToo();
     session.record.writes++;
   };
   if (verdict.action === "allow") {
     const reason = protectedFile(guard, session, path.resolve(cwd, target), scan);
     if (reason) return { effect: "ask", by: "rules", rule: "ask", reason: `edit ${reason}`, approve };
     commitWrites(scope);
+    spelledToo();
     session.record.writes++;
     return undefined;
   }

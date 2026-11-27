@@ -9154,8 +9154,42 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
   // (Round 108, Opus: `make test` and `just test` run npm or npx, whose PATH and module search
   // take every node_modules above: a write with a node_modules in its path above the place counts
   // for every runner.)
+  // (Round 112, Opus: a link in the project that leads out, `.venv -> /tmp/x`, `node_modules ->
+  // ...`, `scripts -> ../shared`: a write under its real place, however spelled, counts.)
+  let outLinks: string[] | undefined;
+  const linksOut = (): string[] => {
+    if (outLinks) return outLinks;
+    outLinks = [];
+    const root = ctx.scope?.root;
+    if (!root) return outLinks;
+    let budget = 5000;
+    const walk = (d: string, depth: number) => {
+      if (depth > 4 || budget <= 0) return;
+      let entries: fs.Dirent[] = [];
+      try {
+        entries = fs.readdirSync(d, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const e of entries) {
+        if (--budget <= 0) return;
+        const f = path.join(d, e.name);
+        if (e.isSymbolicLink()) {
+          try {
+            const real = fs.realpathSync(f);
+            if (!within(real, physical(root))) outLinks!.push(real);
+          } catch {
+            // A link that leads nowhere.
+          }
+        } else if (e.isDirectory() && e.name !== ".git") walk(f, depth + 1);
+      }
+    };
+    walk(root, 0);
+    return outLinks;
+  };
   const above = (w: string) => {
     if (packageRoot && underAncestor(w)) return true;
+    if (linksOut().some((t) => within(w, t))) return true;
     if (/(^|\/)node_modules(\/|$)/.test(w) && underAncestor(w)) return true;
     // (Round 109, Opus: uv takes a `../.venv` above a project with no pyproject, yarn a plugin deep
     // in `../.yarn/plugins/`: a write at any depth under a dot-directory of a writable directory
