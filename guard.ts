@@ -4065,6 +4065,9 @@ function installProblem(manager: string, managerArgs: string[], placeOk?: (dir: 
     return managerArgs.some((a, i) => flags.includes(a) && !/^(true|false|0|1|yes|no)$/i.test(managerArgs[i + 1] ?? ""));
   };
   if (["npm", "pnpm", "yarn", "bun"].includes(manager) && sub && ["remove", "rm", "uninstall", "un", "r", "unlink", "prune"].includes(sub) && !exempted(manager === "npm" || manager === "bun" ? ["--ignore-scripts", "--dry-run"] : ["--ignore-scripts"])) return `${manager} ${sub} installs the rest of the tree, which runs install scripts`;
+  // (Round 133, Opus: `npm version` in workspace mode reifies the tree, `--workspaces`, `-ws`, `-w a`:
+  // any workspace option, or a prefix of one, asks.)
+  if ((manager === "npm" || manager === "pnpm") && managerArgs.includes("version") && managerArgs.some((a) => /^-(w|ws)$|^--w/i.test(a.split("=")[0]))) return `${manager} version in workspace mode installs the tree, which runs install scripts`;
   // (Round 132, Opus: yarn classic ignores an option it does not know: `--dry-run` exempts only
   // npm's and bun's removals, which read it.)
   if (manager === "uv" && (sub === "remove" || sub === "version") && !exempted(["--no-sync", "--frozen", "--dry-run"]) && !(sub === "version" && managerArgs.length === 1)) return `uv ${sub} locks and syncs the environment, which installs packages`;
