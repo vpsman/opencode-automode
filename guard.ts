@@ -8321,7 +8321,40 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         const v = m ? (m[2] ? m[3] : fa[k + 1]) : undefined;
         if (v !== undefined && cwd !== undefined && !/[$`]/.test(v) && v.includes("/")) starts.push(path.resolve(cwd, v));
       }
-      if (root && fa.some((a) => /^(-w|--workspace|--workspaces|--workspace-root|-ws|--filter|--filter-prod|-F|-r|--recursive|--parallel|--sequential|workspace|workspaces)(=|$)/.test(a))) {
+      // (Round 151, Opus: npm enters workspace mode from its config too, `.npmrc` `workspaces=true`,
+      // `npm_config_workspaces`: a workspace key in any npmrc from a start directory up to `/` or
+      // the user's, or in the environment, starts the walk; one the check cannot read does too.)
+      const configWorkspaces = (): boolean => {
+        const named = (k: string) => /workspace|\$/i.test(k);
+        for (const [n, v] of Object.entries(process.env)) if (/^npm_config_/i.test(n) && v && named(n.slice(11))) return true;
+        if (ctx.allAssigned && [...ctx.allAssigned.keys()].some((n) => /^npm_config_/i.test(n) && named(n.slice(11)))) return true;
+        if (cmd.argv.some((w) => /^npm_config_[^=]*workspace/i.test(w))) return true;
+        const files = new Set<string>();
+        for (const st of starts) for (let d = st, k = 0; d !== undefined && k < 64; k++) {
+          files.add(path.join(d, ".npmrc"));
+          const up = path.dirname(d);
+          if (up === d) break;
+          d = up;
+        }
+        files.add(path.join(os.homedir(), ".npmrc"));
+        for (const [n, v] of Object.entries(process.env)) if (/^npm_config_userconfig$/i.test(n) && v) files.add(path.resolve(cwd ?? os.homedir(), v));
+        for (const f of files) {
+          let text: string;
+          try {
+            if (!fs.existsSync(f)) continue;
+            text = fs.readFileSync(f, "utf8");
+          } catch {
+            return true;
+          }
+          for (const line of text.split(/\r?\n|\r/)) {
+            const key = line.replace(/^\s+/, "").split("=")[0];
+            if (/^[;#]/.test(key) || !line.includes("=")) continue;
+            if (named(key)) return true;
+          }
+        }
+        return false;
+      };
+      if (root && (fa.some((a) => /^(-w|--workspace|--workspaces|--workspace-root|-ws|--filter|--filter-prod|-F|-r|--recursive|--parallel|--sequential|workspace|workspaces)(=|$)/.test(a)) || (name === "npm" && configWorkspaces()))) {
         // (Round 104, Sol: a walk cut short leaves packages unread: the decider's.)
         let budget = 2000;
         const linked = new Set<string>();

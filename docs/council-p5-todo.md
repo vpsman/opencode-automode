@@ -695,6 +695,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   line at a lone CR (`name: x\rpackages:\r  - ../sib`), and a `#` with no blank before it is part of the
   value: every package.json key is decoded, pnpm-workspace.yaml past CRLF holds only a tab, LF or
   printable ASCII, and an item's comment needs a blank before its `#`; anything else is the decider's.
+- Round 151 (Opus 8, Sol 10): npm enters workspace mode from its config (`.npmrc` `workspaces=true`,
+  `npm_config_workspaces`), so a plain `npm test` ran `../sib`'s script with no list read (reproduced
+  with npm 11.19.1): a workspace key (or one built from `${...}`) in any npmrc from a start directory
+  up to `/`, the user's, or the environment starts the walk, and an npmrc the check cannot read does too.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

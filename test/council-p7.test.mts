@@ -1960,3 +1960,24 @@ test("round 150 (Sol, Opus): an escaped duplicate workspaces key, a lone CR or o
     for (const f of [path.join(repo, "pnpm-workspace.yaml"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 151 (Opus): npm's workspace mode from its config (.npmrc workspaces=true, npm_config_workspaces) starts the walk", async () => {
+  try {
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"echo r"},"workspaces":["../sib"]}');
+    fs.writeFileSync(path.join(repo, ".npmrc"), "workspaces=true\n");
+    for (const c of ["npm test", "npm run test", "npm t"]) assert.notEqual(await decide(c), "allow", c);
+    fs.writeFileSync(path.join(repo, ".npmrc"), "  workspace = sib\n");
+    assert.notEqual(await decide("npm test"), "allow");
+    fs.writeFileSync(path.join(repo, ".npmrc"), "include-workspace-root=true\n");
+    assert.notEqual(await decide("npm test"), "allow");
+    fs.writeFileSync(path.join(repo, ".npmrc"), "${K}=true\n");
+    assert.notEqual(await decide("npm test"), "allow");
+    fs.writeFileSync(path.join(repo, ".npmrc"), "; workspaces=true\nsave-exact=true\n");
+    assert.equal(await decide("npm test"), "allow");
+    fs.rmSync(path.join(repo, ".npmrc"));
+    assert.notEqual(await decide("npm_config_workspaces=true npm test"), "allow");
+    assert.equal(await decide("npm test"), "allow");
+  } finally {
+    for (const f of [path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});
