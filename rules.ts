@@ -4780,7 +4780,11 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // asks as before. An interactive login, a config file or another option still asks.)
   // (Round 116, Opus: not where its output feeds another command or is read as a file, `ssh host
   // 'cd d; cat x' | sh`, `bash <(ssh host cat x)`: the lexical pipe-to-shell check cannot read those.)
-  if (name === "ssh" && cmd.next !== "|" && !cmd.nested && !scope.inCode && sshForModel(args, (k) => !!cmd.dyn?.[offset + 1 + k] || !!cmd.glob?.[offset + 1 + k])) return worst(verdict, classify("ssh runs a command on a remote host"));
+  // (Round 122, Opus: nor where it sends local data the model cannot read: a word built at run
+  // time anywhere in its words, `ssh host ./deploy.sh "$TOKEN"`, or its input, `< notes.txt`,
+  // `<<< "$KEY"`, a here-document; `< /dev/null` sends nothing.)
+  const sshSends = !!cmd.heredoc || (cmd.in ?? []).some((f) => f !== "/dev/null") || (cmd.dyn ?? []).slice(offset + 1).some(Boolean);
+  if (name === "ssh" && cmd.next !== "|" && !cmd.nested && !scope.inCode && !sshSends && sshForModel(args, (k) => !!cmd.dyn?.[offset + 1 + k] || !!cmd.glob?.[offset + 1 + k])) return worst(verdict, classify("ssh runs a command on a remote host"));
   if (ALWAYS_ASK[name]) return worst(verdict, (name === "su" || name === "pkexec" ? criticalAsk : ask)(`${name} ${ALWAYS_ASK[name]}`));
   // (Round 3, Opus: git's credential helpers run as programs print stored passwords too.)
   if (/^git-credential/.test(name)) return worst(verdict, criticalAsk(`${name} prints or changes stored passwords`));
