@@ -631,6 +631,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `-workspaces`): npm's or pnpm's `version` with a new version asks unless `--no-workspaces` or
   `--workspaces=false`, and an npm single-dash word of three letters or more asks (but `-ws`, `-iwr`,
   `-dd`, `-ddd`, and words after `--`).
+- Round 135 (Opus 7, Sol 8): nopt strips any number of dashes (`---script-shell=./x`) and toggles each
+  `no-` (`--no-no-workspaces`), and `--no-workspaces false` turns it back: three dashes or more ask
+  for npm, pnpm, yarn and bun (pnpm's single-dash long words too), and workspaces count as off only
+  where `--no-workspaces` (no value word after it) or `--workspaces=false` is the one word naming them.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

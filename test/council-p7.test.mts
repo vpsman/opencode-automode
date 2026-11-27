@@ -1722,3 +1722,8 @@ test("round 134 (Opus, Sol): npm reads a single-dash long option as the long one
   await all("ask", ["npm test -script-shell=./runner.sh", "npm test -node-options=--import=./helper.js", "npm version patch -workspaces", "npm version patch -works", "npm version patch", "pnpm version patch"]);
   await all("allow", ["npm version patch --no-workspaces", "npm version", "npm test -- -abc", "npm run build -ws", "npm test"]);
 });
+
+test("round 135 (Opus, Sol): --no-workspaces is off only as the one word naming workspaces; three dashes or more ask for npm, pnpm, yarn and bun", async () => {
+  await all("ask", ["npm version patch --no-workspaces false", "npm version patch --no-workspaces --no-workspaces=false", "npm version --no-workspaces --no-no-workspaces patch", "npm version --no-workspaces patch ---workspaces", "npm test ---script-shell=./runner", "npm test ----script-shell ./x.sh", "pnpm test ---script-shell=./x.sh", "pnpm test -script-shell=./x.sh"]);
+  await all("allow", ["npm version patch --no-workspaces", "npm test", "npm test -- ---x"]);
+});

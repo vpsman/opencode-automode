@@ -4070,13 +4070,19 @@ function installProblem(manager: string, managerArgs: string[], placeOk?: (dir: 
   // (Round 134, Opus: npm enters workspace mode by itself in a workspace's folder: a version with a
   // new version asks but where the call turns workspaces off.)
   const verAt = managerArgs.indexOf("version");
-  const workspacesOff = managerArgs.some((a) => /^(--no-workspaces|--workspaces=false)$/.test(a));
+  // (Round 135, Opus, Sol: off only where it is the one word that names workspaces, in any spelling,
+  // and no value word follows it: `--no-workspaces false`, `--no-no-workspaces`, `---workspaces`.)
+  const namesWorkspaces = managerArgs.filter((a) => /workspace/i.test(a));
+  const workspacesOff = namesWorkspaces.length === 1 && (namesWorkspaces[0] === "--workspaces=false" || (namesWorkspaces[0] === "--no-workspaces" && !/^(true|false|0|1|yes|no)$/i.test(managerArgs[managerArgs.indexOf("--no-workspaces") + 1] ?? "")));
   if ((manager === "npm" || manager === "pnpm") && verAt >= 0 && (managerArgs.some((a) => /^-(w|ws)$|^--w/i.test(a.split("=")[0])) || (managerArgs.slice(verAt + 1).some((a) => !a.startsWith("-")) && !workspacesOff))) return `${manager} version may run in workspace mode, which installs the tree and runs install scripts`;
   // (Round 134, Sol: nopt strips every leading dash, `-script-shell=./x`, `-workspaces`: a single-dash
   // word of three letters or more is a long option npm reads, outside its own shorthands.)
-  if (manager === "npm") {
+  // (Round 135, Opus, Sol: and three dashes or more, `---script-shell=./x`; pnpm reads as npm does.)
+  if (["npm", "pnpm", "yarn", "bun"].includes(manager)) {
     const end = managerArgs.indexOf("--");
-    if ((end < 0 ? managerArgs : managerArgs.slice(0, end)).some((a) => /^-[A-Za-z][\w-]{2,}(=|$)/.test(a) && !/^-(ws|iwr|dd|ddd)$/.test(a))) return "npm with a single-dash long option, which npm reads as the long one";
+    const own = end < 0 ? managerArgs : managerArgs.slice(0, end);
+    if (own.some((a) => /^-{3,}/.test(a))) return `${manager} with an option of three dashes or more, which it reads as the long one`;
+    if ((manager === "npm" || manager === "pnpm") && own.some((a) => /^-[A-Za-z][\w-]{2,}(=|$)/.test(a) && !/^-(ws|iwr|dd|ddd)$/.test(a))) return `${manager} with a single-dash long option, which it reads as the long one`;
   }
   // (Round 132, Opus: yarn classic ignores an option it does not know: `--dry-run` exempts only
   // npm's and bun's removals, which read it.)
