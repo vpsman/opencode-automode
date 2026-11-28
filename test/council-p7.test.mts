@@ -2701,3 +2701,19 @@ test("round 204 (Sol, Opus): go's -args as a flag's value, -test.X only for pass
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 205 (Opus): meson test's -C inside a short cluster, -vC build, moves it as -C does", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r205o-"));
+  for (const [f, c] of [["meson.build", "project('x')\n"], ["build/.keep", ""]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "build", "lnk"));
+  try {
+    for (const c of ["meson test -vC build --test-args lnk/config", "meson test -qCbuild --test-args=lnk/config"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["meson test -vC build", "meson test -v -C build --suite unit"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["meson.build", "build"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

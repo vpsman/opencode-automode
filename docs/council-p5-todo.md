@@ -905,6 +905,8 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   build before its tests run (`--test-args lnk/config`; main allows it too): `-args` is found in the walk past
   skipped values, `-test.X` is known only for go's passed flags, and meson with a directory option beside a
   `--test-args` word is the decider's.
+- Round 205 (Opus 8, Sol 10): meson's argparse reads `-vC build` as `-v -C build`, `meson test -vC build
+  --test-args lnk/config`: any short cluster holding `C` counts as meson's directory option.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

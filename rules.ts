@@ -6474,7 +6474,8 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // (Round 204, Opus: `meson test -C build` changes to build before its tests run, so `--test-args`
   // words are read from there, `meson test -C build --test-args lnk/config`: a directory option beside a
   // `--test-args` word (an argparse prefix too) is the decider's.)
-  if (name === "meson" && args.some((a) => /^-C/.test(a) || /^--wd(=|$)/.test(a)) && args.some((a) => { const w = a.split("=")[0]; return w.length >= 4 && "--test-args".startsWith(w); })) return classify("meson in another directory hands its tests words read from there");
+  // (Round 205, Opus: and in a cluster, `meson test -vC build`: any short cluster holding `C`.)
+  if (name === "meson" && args.some((a) => /^-[^-]*C/.test(a) || /^--wd(=|$)/.test(a)) && args.some((a) => { const w = a.split("=")[0]; return w.length >= 4 && "--test-args".startsWith(w); })) return classify("meson in another directory hands its tests words read from there");
   const justDir = (a: string) => /^(-d|--working-directory)(=|$)/.test(a) || /^-d./.test(a);
   if (name === "just" && (args.some((a) => /^--dotenv-filename(=|$)/.test(a)) || (args.some(justDir) && args.some((a, k) => a.startsWith("-") && !justDir(a) && !(k > 0 && /^(-d|--working-directory)$/.test(args[k - 1])))))) return classify("just in another working directory, or with a dotenv file looked for in parent directories");
   if (COMPILERS.test(name) && args.some((a) => /^--?working-directory(=|$)/.test(a))) return classify(`${name} -working-directory moves it before it reads its other paths`);
