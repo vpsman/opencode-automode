@@ -6010,14 +6010,22 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     const ae2 = args.indexOf("--args");
     const end = ae < 0 ? ae2 : ae2 < 0 ? ae : Math.min(ae, ae2);
     const pre = end < 0 ? args.length : end;
-    const VAL = ["-run", "-bench", "-count", "-cpu", "-parallel", "-timeout", "-skip", "-tags", "-p", "-o", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir", "-covermode", "-coverpkg", "-benchtime", "-list", "-shuffle", "-fuzz", "-fuzztime", "-fuzzminimizetime", "-exec", "-gcflags", "-ldflags", "-asmflags", "-mod", "-modfile", "-overlay", "-pkgdir", "-toolexec", "-C", "-vet", "-memprofilerate", "-blockprofilerate", "-mutexprofilefraction", "-benchmem", "-failfast", "-json", "-v", "-cover", "-race", "-short", "-x", "-n", "-a", "-work", "-trimpath", "-buildvcs", "-installsuffix", "-linkshared", "-msan", "-asan", "-compiler", "-gccgoflags", "-buildmode", "-pgo", "-covermode"];
-    const valued = new Set(VAL.slice(0, VAL.indexOf("-memprofilerate") + 3));
+    // (Round 203, Sol, Opus: the tables are go's own, a flag taking a value and one not, and a `-test.X`
+    // flag is known only where `-X` is: `-test.config=lnk/config` is the binary's. A flag outside them
+    // stops go's own reading too, `go test -fullpath ./pkg -- lnk/config` before `-fullpath` was listed:
+    // where an unknown flag ends the walk, the call counts as moved.)
+    const VALUED = ["-run", "-bench", "-count", "-cpu", "-parallel", "-timeout", "-skip", "-tags", "-p", "-o", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir", "-covermode", "-coverpkg", "-benchtime", "-list", "-shuffle", "-fuzz", "-fuzztime", "-fuzzminimizetime", "-exec", "-gcflags", "-ldflags", "-asmflags", "-mod", "-modfile", "-overlay", "-pkgdir", "-toolexec", "-C", "-vet", "-memprofilerate", "-blockprofilerate", "-mutexprofilefraction", "-pgo", "-buildmode", "-compiler", "-gccgoflags", "-installsuffix"];
+    const FLAGS = ["-benchmem", "-failfast", "-v", "-cover", "-race", "-short", "-x", "-n", "-a", "-work", "-trimpath", "-buildvcs", "-linkshared", "-msan", "-asan", "-fullpath", "-modcacherw", "-artifacts", "-i", "-c", "-json"];
+    const VAL = [...VALUED, ...FLAGS];
+    const testName = (f: string) => (/^-test\./.test(f) ? "-" + f.slice(6) : f);
+    const valued = new Set(VALUED);
     // (Round 202, Sol, Opus: go's own parser hands the binary more than `-args` gives: `--` and all after
     // it, an unknown flag and all after it, `-config lnk/config`, and a word after a flag that follows the
     // package list, `./pkg -v lnk/config`, with all after it.)
     const pkgs: string[] = [];
     const handed: string[] = [];
     let afterFlag = false;
+    let stopped = false;
     for (let k = 1; k < pre; k++) {
       const a = args[k];
       const flag = a.replace(/^--?/, "-").split("=")[0];
@@ -6026,19 +6034,20 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
         break;
       }
       if (a.startsWith("-")) {
-        const known = VAL.includes(flag) || /^-test\./.test(flag);
+        const known = VAL.includes(testName(flag));
         if (!known) {
+          stopped = true;
           handed.push(...args.slice(k, pre));
           break;
         }
-        if (valued.has(flag) && !a.includes("=")) k++;
+        if (valued.has(testName(flag)) && !a.includes("=")) k++;
         if (pkgs.length) afterFlag = true;
       } else if (pkgs.length && afterFlag) {
         handed.push(...args.slice(k, pre));
         break;
       } else pkgs.push(a);
     }
-    const moved = !scope.cwd || pkgs.some((p) => p !== ".");
+    const moved = !scope.cwd || stopped || pkgs.some((p) => p !== ".");
     if (!moved) return undefined;
     if (end >= 0) handed.push(...args.slice(end + 1));
     const w = handed.find((a) => !plainHanded(a));

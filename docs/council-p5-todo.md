@@ -895,6 +895,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   package list, `./pkg -v lnk/config`); TOML allows `[ workspace ]` and dotted keys; cargo takes `-qp other`.
   go's words are read as its parser splits them; any `workspace` outside a comment in the call's Cargo.toml,
   and any short cluster holding `p` or `C`, count as moved.
+- Round 203 (Opus 8, Sol 8): every `-test.X` flag read as go's own (`go test ./pkg -test.config=lnk/config`),
+  and a flag go knows but the table did not (`-fullpath`, `-modcacherw`, `-artifacts`) ending the walk before
+  the packages (`go test -fullpath ./pkg -- lnk/config`): go's tables now list a flag taking a value and one
+  not (`-pgo`, `-buildmode`, `-compiler`, `-gccgoflags`, `-installsuffix` take one), a `-test.X` is known
+  only where `-X` is, and an unknown flag ending the walk counts as moved.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

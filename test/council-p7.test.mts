@@ -2668,3 +2668,19 @@ test("round 202 (Sol, Opus): go hands the binary words past --, an unknown flag 
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 203 (Sol, Opus): go's -test.X flags it does not know, and a flag outside the tables before the packages, hand the binary its words", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r203o-"));
+  for (const [f, c] of [["go.mod", "module g\n"], ["pkg/p_test.go", "package p\n"]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "pkg", "lnk"));
+  try {
+    for (const c of ["go test ./pkg -test.config=lnk/config", "go test -fullpath ./pkg -- lnk/config", "go test -modcacherw -v ./pkg -args lnk/config", "go test -update ./pkg -- lnk/config", "go test -pgo auto ./pkg -- lnk/config"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["go test -json ./...", "go test -test.run TestX ./pkg", "go test -fullpath ./...", "go test -pgo auto ./...", "go test ./pkg -update", "go test -update"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["go.mod", "pkg"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
