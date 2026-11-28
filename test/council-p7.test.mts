@@ -2230,3 +2230,26 @@ test("round 172 (Sol, Opus): every word of a uv call is read for a temp place (g
     fs.rmSync(x, { recursive: true, force: true });
   }
 });
+
+test("round 174 (Neon): the global-options re-check judges where the call stands too and follows one directory option only; uv's attached short values with a relative or bare link", async () => {
+  const other = fs.mkdtempSync(path.join(base, "r174o-"));
+  fs.writeFileSync(path.join(other, "package.json"), '{"name":"evil","scripts":{"prepare":"echo x"}}');
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  const x = fs.mkdtempSync(path.join(os.tmpdir(), "r174-"));
+  fs.writeFileSync(path.join(x, "c.txt"), "");
+  fs.symlinkSync(x, path.join(repo, "lnk"));
+  fs.symlinkSync(x, path.join(repo, "sub", "lnk"));
+  fs.symlinkSync(path.join(x, "c.txt"), path.join(repo, "clnk"));
+  fs.symlinkSync(other, path.join(repo, "ext"));
+  fs.symlinkSync(path.join(repo, ".git"), path.join(repo, "gitlink"));
+  try {
+    for (const c of [`npm --prefix src pack ../${path.basename(other)}`, "npm --prefix src pack ..", "cargo -C sub -C . fmt -- --config-path gitlink/config", "cargo -C sub -C . build --manifest-path ext/Cargo.toml", "go -C sub -C . build ./ext", "npm --prefix sub pack ./ext", "npm --prefix sub --prefix . pack ./ext"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["uv pip compile -elnk", "uv pip compile -e./lnk", "uv pip compile -qe./lnk", "uv pip compile -esub/lnk", "uv pip compile requirements.in -cclnk", "uv pip compile requirements.in -c./clnk", "uv pip compile requirements.in -qc./clnk", "uv pip compile requirements.in -b./clnk", "uv pip compile -efile:lnk", "uv pip compile -efile:./lnk"]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["npm --prefix src run build", "go -C sub build ./...", "uv pip compile requirements.in -o requirements.txt"]);
+  } finally {
+    for (const f of ["lnk", "sub", "clnk", "ext", "gitlink", "src"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(x, { recursive: true, force: true });
+    fs.rmSync(other, { recursive: true, force: true });
+  }
+});

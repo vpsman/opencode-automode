@@ -5939,9 +5939,11 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // are `uv pip compile`'s files and `-e` values.)
   // (Rounds 171-172, Sol, Opus, closed bluntly as the reading circled: `uv pip -q compile`,
   // `uv pip --color auto compile`, `-qe/tmp/x`, `-c/tmp/x`, `--index my.idx=/tmp/x`, `file:/tmp/x`.
-  // For uv every word of the call is read for a place: the word, what follows its first and its last
-  // `=`, and what follows its first `/`, with any `file:` (and `//`) taken off; a file URL that names
-  // no absolute path is one the check cannot place. Over-reading only asks.)
+  // For uv every word of its own call (up to the program `uv run` runs) is read for a place: the
+  // word, what follows its first and its last `=`, what follows its first `/`, and (round 174, Neon)
+  // every suffix after a single-dash word's leading letters, `-e./lnk`, `-elnk`; with any `file:`
+  // (and `//`) taken off; a file URL that names no absolute path is one the check cannot place.
+  // Over-reading only asks.)
   const fileOff = (w: string) => {
     if (!/^file:/i.test(w)) return w;
     const rest = w.replace(/^file:(\/\/)?/i, "");
@@ -5956,6 +5958,7 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
         }
         const slash = a.indexOf("/");
         if (slash > 0 && !/^\w+:\/\//.test(a)) out.add(a.slice(slash));
+        if (/^-[A-Za-z]/.test(a)) for (let k = 2; k < Math.min(a.length, 24) && /^[A-Za-z]+$/.test(a.slice(1, k)); k++) out.add(a.slice(k).replace(/^=/, ""));
         return [...out].filter((w) => w !== "" && !(w.startsWith("-") && !w.includes("/") && !w.includes("="))).map(fileOff);
       })
     : [];

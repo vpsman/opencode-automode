@@ -5581,6 +5581,9 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
         const removed = cmd.argv.slice(p + 1, cmd.argv.length - rest.length);
         let where = at;
         let placeUnknown = false;
+        // (Round 174, Neon: a second directory option, `cargo -C sub -C . ...`, is a place this reading
+        // does not follow.)
+        let moves = 0;
         for (let i = 0; i < removed.length; i++) {
           // (Round 127, Neon: a workspace selector names a place too, `npm -w ../out test`, `pnpm
           // --filter ../out test`: one that is a path, built at run time or .git gets no allow here.)
@@ -5591,11 +5594,20 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
           const attached = /^-C(.+)$/.exec(removed[i]);
           const value = m ? (m[3] ?? removed[i + 1]) : attached?.[1];
           if (value === undefined) continue;
+          if (m && m[3] === undefined) i++;
+          if (++moves > 1) placeUnknown = true;
           // (Round 159, Neon: a directory starting with `~` is not placed, `go -C ~/proj/sub fmt ...`.)
           if (/[$`]/.test(value) || /^~/.test(value) || where === undefined) placeUnknown = true;
           else where = path.resolve(where, m?.[1] === "--manifest-path" ? path.dirname(value) : value);
         }
-        const v = where === undefined || placeUnknown ? undefined : bashVerdict(words, scopeFor(guard, session, where, plain));
+        // (Round 174, Neon: a manager may read an operand from where the call stands, not the moved
+        // directory, `npm --prefix src pack ../other`: the words are judged at both, and the allow
+        // holds only where both allow; otherwise the stricter verdict.)
+        const judgeAt = (dir: string) => bashVerdict(words, scopeFor(guard, session, dir, plain));
+        const vWhere = where === undefined || placeUnknown ? undefined : judgeAt(where);
+        const vAt = vWhere && at !== undefined && where !== at ? judgeAt(at) : vWhere;
+        const rank = (x: typeof vWhere) => (x === undefined ? 1 : x.action === "deny" ? 3 : x.action === "ask" ? 2 : x.action === "allow" ? 0 : 1);
+        const v = vWhere === undefined ? undefined : vAt === undefined ? undefined : rank(vAt) > rank(vWhere) ? vAt : vWhere;
         // (Project review 7, round 80, Opus, Sol: the words are quoted here, so one bash builds at
         // run time reads as text, `go -C . fmt -- "$1"`, and the checks of rounds 70 to 79 never
         // see it: such a call gets no allow from this reading.)
