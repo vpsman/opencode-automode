@@ -846,6 +846,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   (`~/.config/yarn/config`, `~/.yarn/config`, `/etc/yarn/config`, `/etc/yarnrc`, `$YARN_CONFIG`): those are
   read too, a quoted or escaped key (a line's first token) in any counts as moved, and `YARN_CONFIG` set at all
   does (a quoted value, as yarn writes them, does not).
+- Round 193 (Opus 8, Sol 10): a yarn rc key need not start its line (`a, "--\u0063wd" packages/a`, pairs on one
+  line), and yarn reads `~/.config/yarn` whatever XDG_CONFIG_HOME says: a `\`, a `,`, a quoted key or more
+  than two tokens on a line outside a comment, or `cwd` anywhere, counts as moved, and both the XDG and
+  the `~/.config` paths are read.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

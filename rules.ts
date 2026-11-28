@@ -6017,7 +6017,9 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       // quoted token as JSON, `"--\u0063wd"`) as the key counts too.)
       if (process.env.YARN_CONFIG) return true;
       const xdg = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
-      const files = [path.join(os.homedir(), ".yarnrc"), path.join(xdg, "yarn", "config"), path.join(xdg, "yarn"), path.join(os.homedir(), ".yarn", "config"), "/etc/yarn/config", "/etc/yarnrc"];
+      // (Round 193, Opus: yarn reads `~/.config/yarn` whatever XDG_CONFIG_HOME says, as well as the XDG one.)
+      const homeCfg = path.join(os.homedir(), ".config");
+      const files = [...new Set([path.join(os.homedir(), ".yarnrc"), path.join(xdg, "yarn", "config"), path.join(xdg, "yarn"), path.join(homeCfg, "yarn", "config"), path.join(homeCfg, "yarn"), path.join(os.homedir(), ".yarn", "config"), "/etc/yarn/config", "/etc/yarnrc"])];
       for (let d = scope.cwd, k = 0; d && k < 64; k++) {
         files.push(path.join(d, ".yarnrc"));
         if (path.dirname(d) === d) break;
@@ -6031,10 +6033,16 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
         }
         try {
           const st = fs.statSync(f);
-          if (st.isDirectory() && f === path.join(xdg, "yarn")) return false;
+          if (st.isDirectory() && (f === path.join(xdg, "yarn") || f === path.join(homeCfg, "yarn"))) return false;
           // (A quoted or escaped key, the line's first token, is read as JSON by yarn: one counts; a quoted
           // value, as yarn writes them, does not.)
-          return !st.isFile() || fs.readFileSync(f, "utf8").split(/\r?\n|\r/).some((l) => /cwd/i.test(l) || /^\s*("|[^\s"]*\\)/.test(l));
+          // (Round 193, Opus: a key need not start its line, `a, "--\u0063wd" packages/a`, and pairs may share a
+          // line: a `\`, a `,`, a quoted key or more than two tokens on a line, outside a comment, counts.)
+          return !st.isFile() || fs.readFileSync(f, "utf8").split(/\r?\n|\r/).some((l) => {
+            if (/^\s*#/.test(l) || !l.trim()) return false;
+            const tokens = l.trim().match(/"(?:[^"\\]|\\.)*"|\S+/g) ?? [];
+            return /cwd/i.test(l) || /[\\,]/.test(l) || /^\s*"/.test(l) || tokens.length > 2;
+          });
         } catch {
           return true;
         }

@@ -2501,3 +2501,34 @@ test("round 192 (Opus): a quoted, escaped cwd in .yarnrc, and yarn's other rc fi
     for (const f of ["package.json", ".yarnrc", "packages"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("round 193 (Opus): a yarn rc key in any place on its line, and ~/.config/yarn whatever XDG says, move yarn's script", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["packages/*"],"scripts":{"test":"node --test"}}');
+  fs.mkdirSync(path.join(repo, "packages", "a"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "packages", "a", "package.json"), '{"name":"a","scripts":{"test":"node --test"}}');
+  const home = os.homedir();
+  const was = process.env.XDG_CONFIG_HOME;
+  try {
+    for (const rc of ['a, "--\\u0063wd" packages/a\n', 'registry "https://registry.yarnpkg.com" "--\\u0063wd" packages/a\n']) {
+      fs.writeFileSync(path.join(repo, ".yarnrc"), rc);
+      for (const c of ["yarn test lnk/x.test.js", "yarn run test t.test.js"]) assert.notEqual(await decide(c), "allow", JSON.stringify(rc) + " " + c);
+    }
+    fs.rmSync(path.join(repo, ".yarnrc"));
+    process.env.XDG_CONFIG_HOME = path.join(base, "xdg-elsewhere");
+    const f = path.join(home, ".config", "yarn", "config");
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, "--cwd packages/a\n");
+    try {
+      assert.notEqual(await decide("yarn test lnk/x.test.js"), "allow");
+    } finally {
+      fs.rmSync(f, { force: true });
+    }
+    fs.writeFileSync(path.join(repo, ".yarnrc"), 'registry "https://registry.yarnpkg.com"\n# a comment, with --cwd\n');
+    assert.equal(await decide("yarn test lnk/x.test.js"), "allow");
+    fs.writeFileSync(path.join(repo, ".yarnrc"), 'registry "https://registry.yarnpkg.com"\n');
+    assert.equal(await decide("yarn test lnk/x.test.js"), "allow");
+  } finally {
+    if (was === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = was;
+    for (const f2 of ["package.json", ".yarnrc", "packages"]) fs.rmSync(path.join(repo, f2), { recursive: true, force: true });
+  }
+});
