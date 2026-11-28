@@ -2584,3 +2584,18 @@ test("round 197 (Opus): pnpm exec runs from the package root it finds, so its wo
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 198 (Opus): tox and hatch run from the config's directory above, so the words they hand on are read from there", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r198o-"));
+  fs.writeFileSync(path.join(repo, "tox.ini"), "[tox]\n[testenv]\ncommands = pytest {posargs}\n");
+  fs.writeFileSync(path.join(repo, "hatch.toml"), "");
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ["cd src && tox -- lnk/x.py", "cd src && tox -e py -- ../tests/test_x.py", "cd src && tox run -- lnk/x.py", "cd src && hatch run pytest lnk/x.py"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cd src && tox", "cd src && tox -e py", "cd src && tox -e py -- -x", "cd src && hatch run test"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["src", "lnk", "tox.ini", "hatch.toml"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

@@ -867,6 +867,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `npm exec` and `pnpm dlx`), `cd src && pnpm exec vitest run lnk/x.test.ts` (main allows it too): pnpm exec's
   whole line goes to the moved check, with its program as its own word, so the words after the program ask
   where the call stands below the root (an over-ask for a subcommand word, `pnpm exec vitest run`, accepted).
+- Round 198 (Opus 8, Sol 10): tox finds its config where the call stands or above and runs its commands from
+  the config's directory, `cd src && tox -- lnk/x.py`, `-- ../tests/t.py` (main allows it too); hatch runs from
+  its project's root as well: closed bluntly with `rootedRunner`. Where the call's directory holds no config
+  of the tool's own but one above does, where it is not known, or where an option names the config or
+  project, every word handed on (tox's after `--`, hatch's after its subcommand and `run`'s script) but a
+  plain flag or a run-time word is the decider's.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

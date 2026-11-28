@@ -4850,6 +4850,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
         // its whole line goes to the moved check, as `pnpm test`'s does.)
         const py = tempPython(name, name === "pnpm" ? args : args.slice(0, k), scope);
         if (py) verdict = worst(verdict, py);
+        const rooted = rootedRunner(name, args, scope);
+        if (rooted) verdict = worst(verdict, rooted);
         if (verdict.action === "ask") return verdict;
       }
       const inner = args.slice(k);
@@ -5064,6 +5066,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   }
   const py = tempPython(name, args, scope);
   if (py) verdict = worst(verdict, py);
+  const rooted = rootedRunner(name, args, scope);
+  if (rooted) verdict = worst(verdict, rooted);
   if (PROJECT_TOOLS.has(name)) {
     const places = projectToolPlaces(name, args, scope, dyn);
     if (places) verdict = worst(verdict, places);
@@ -5941,6 +5945,43 @@ export function npmrcKeys(file: string): string[] | string | undefined {
   }
   return keys;
 }
+// (Round 198, Opus, closed bluntly: tox finds its config in where the call stands or any directory above
+// and runs its commands from that config's directory, `cd src && tox -- lnk/x.py`, `-- ../tests/t.py`; hatch
+// runs from its project's root too. Where the call's directory holds no config of the tool's own but one
+// above does, where the call's directory is not known, or where an option names the config or project,
+// every word handed on (tox's after `--`; hatch's after its subcommand, and after `run`'s script) but a
+// plain flag or a word built at run time is the decider's.)
+function rootedRunner(name: string, args: string[], scope: Scope): Verdict | undefined {
+  if (name !== "tox" && name !== "hatch") return undefined;
+  const conf = name === "tox" ? ["tox.ini", "tox.toml", "setup.cfg", "pyproject.toml"] : ["pyproject.toml", "hatch.toml"];
+  const holds = (d: string) => conf.some((m) => fs.existsSync(path.join(d, m)));
+  let above = false;
+  if (scope.cwd) for (let d = path.dirname(scope.cwd), k = 0; k < 64 && !above; k++) {
+    above = holds(d);
+    if (path.dirname(d) === d) break;
+    d = path.dirname(d);
+  }
+  const end = args.indexOf("--");
+  const pre = end < 0 ? args.length : end;
+  const confOpt = args.slice(0, pre).some((a) => (name === "tox" ? /^(--conf|--root)(=|$)|^-[^-]*c/ : /^(--project|--config)(=|$)|^-[^-]*p/).test(a));
+  const moved = !scope.cwd || (!holds(scope.cwd) && above) || confOpt;
+  if (!moved) return undefined;
+  let words: string[];
+  if (name === "tox") words = end < 0 ? [] : args.slice(end + 1);
+  else {
+    const VAL = ["-e", "--env", "-p", "--project", "--data-dir", "--cache-dir", "--config"];
+    const pos: number[] = [];
+    for (let i = 0; i < args.length; i++) {
+      if (VAL.includes(args[i])) i++;
+      else if (!args[i].startsWith("-")) pos.push(i);
+    }
+    const skip = args[pos[0] ?? -1] === "run" ? 2 : 1;
+    words = pos.length > skip ? args.slice(pos[skip - 1] + 1) : [];
+  }
+  const w = words.find((a) => a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !/[$`]/.test(expandVars(a, scope)));
+  return w === undefined ? undefined : classify(`${name} runs its commands from the directory of the config it finds, not where the call stands, where it reads ${w}`);
+}
+
 function tempPython(name: string, args: string[], scope: Scope): Verdict | undefined {
   // (Project review 7, round 183, Opus: npm, pnpm and yarn run a script from the package's root, just a
   // recipe from the justfile's, not from where the call stands, `cd src && npm test ../outside/x`: a
