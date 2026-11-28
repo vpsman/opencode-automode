@@ -4081,7 +4081,12 @@ function installProblem(manager: string, managerArgs: string[], placeOk?: (dir: 
   const verEnd = managerArgs.indexOf("--");
   const verOwn = verEnd < 0 ? managerArgs : managerArgs.slice(0, verEnd);
   const namesWorkspaces = verOwn.filter((a) => /workspace/i.test(a));
-  const workspacesOff = namesWorkspaces.length === 1 && (namesWorkspaces[0] === "--workspaces=false" || (namesWorkspaces[0] === "--no-workspaces" && !/^(true|false|0|1|yes|no|null|undefined)$/i.test(verOwn[verOwn.indexOf("--no-workspaces") + 1] ?? "")));
+  // (Round 165, Neon: an option before it that takes a value takes it, `--loglevel --no-workspaces`,
+  // `--cache --no-workspaces`: off only where every other option word is a flag of npm version's
+  // that takes none.)
+  const VERSION_FLAGS = /^(--no-git-tag-version|--git-tag-version|--allow-same-version|--no-commit-hooks|--commit-hooks|--sign-git-tag|--no-sign-git-tag|--force|-f|--quiet|-q|--silent|-s|--json)$/;
+  const othersPlain = verOwn.every((a) => !a.startsWith("-") || a === namesWorkspaces[0] || VERSION_FLAGS.test(a));
+  const workspacesOff = othersPlain && namesWorkspaces.length === 1 && (namesWorkspaces[0] === "--workspaces=false" || (namesWorkspaces[0] === "--no-workspaces" && !/^(true|false|0|1|yes|no|null|undefined)$/i.test(verOwn[verOwn.indexOf("--no-workspaces") + 1] ?? "")));
   if ((manager === "npm" || manager === "pnpm") && verAt >= 0 && (managerArgs.some((a) => /^-(w|ws)$|^--w/i.test(a.split("=")[0])) || (managerArgs.slice(verAt + 1).some((a) => !a.startsWith("-")) && !workspacesOff))) return `${manager} version may run in workspace mode, which installs the tree and runs install scripts`;
   // (Round 134, Sol: nopt strips every leading dash, `-script-shell=./x`, `-workspaces`: a single-dash
   // word of three letters or more is a long option npm reads, outside its own shorthands.)

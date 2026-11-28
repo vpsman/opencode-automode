@@ -2151,3 +2151,8 @@ test("round 163 (Neon): npm version's --no-workspaces null turns workspaces back
   await all("ask", ['exec -a"${NO_COLOR:=$SECRET}" ssh host env', 'env --unset="${NO_COLOR:=$SECRET}" ssh host env', 'env -u"${NO_COLOR:=$SECRET}" ssh host env', 'timeout --kill-after="${NO_COLOR:=1}" 5 ssh host env', 'nice -n"${NO_COLOR:=0}" ssh host env', 'stdbuf -o"${NO_COLOR:=L}" ssh host env', "ssh host echo <(echo secret)"]);
   assert.equal((await decideShell(guard, new SessionState(repo), repo, "ssh -o BatchMode=yes host uptime 2>&1")).by, "no-model");
 });
+
+test("round 165 (Neon): an option that takes a value before --no-workspaces takes it, so npm version stays in workspace mode; an --env-file outside the project is a credential read", async () => {
+  await all("ask", ["npm --loglevel --no-workspaces version patch", "npm version patch --loglevel --no-workspaces", "npm version patch --cache --no-workspaces", "npm version patch --registry --no-workspaces", "uv run --env-file ../.env pytest", "bun test --env-file=../.env", "uv run --env-file ~/.env pytest"]);
+  await all("allow", ["npm version patch --no-workspaces", "npm version patch --no-workspaces --no-git-tag-version", "npm version --no-git-tag-version --no-workspaces minor", "uv run --env-file .env pytest"]);
+});

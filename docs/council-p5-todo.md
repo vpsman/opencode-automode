@@ -741,6 +741,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   read by no ssh check: `null`/`undefined` cancel workspaces-off and only words before `--` name them;
   any `${x:=}` beside ssh, any run-time word or glob in ssh's own command, and a process substitution
   keep ssh's ask.
+- Round 165 (Neon 8, after Opus 10 and Sol 10 in round 164): an option that takes a value takes
+  `--no-workspaces` as it (`npm version patch --loglevel --no-workspaces` reinstalled the tree, reproduced
+  with npm 11.19.1): workspaces count as off only where every other option word is one of npm version's
+  flags that take none; and the `--env-file` exemption holds only for a dotenv file in the project
+  (`../.env`, `~/.env` stay credential reads).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

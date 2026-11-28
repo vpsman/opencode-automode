@@ -904,7 +904,8 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
   // (Project review 6, Neon: only a dotenv file, `.env` or `.env.<name>`, and only where no word of
   // the call is a shell or a program that prints its environment or a file: `uv run --env-file
   // .env bash -c 'echo "$SECRET"'` shows it, `--env-file ~/.ssh/id_rsa` names another credential.)
-  const dotenv = (v: string | undefined) => v !== undefined && /(^|\/)\.env(\.[\w.-]+)?$/.test(v);
+  // (Project review 7, round 165, Neon: and only one in the project, `../.env` is another's.)
+  const dotenv = (v: string | undefined) => v !== undefined && /(^|\/)\.env(\.[\w.-]+)?$/.test(v) && !/^[\/~]|(^|\/)\.\.(\/|$)/.test(v);
   // (Round 1 cross-check, Opus: any program may print what it is given, `jq -n '$ENV'`, `awk
   // 'BEGIN{print ENVIRON["S"]}'`, `make -p`: only a test run keeps the exemption.)
   const shows = !args.some((a) => /^(pytest|vitest|jest|mocha|test)$/.test(path.basename(a))) || args.some((a) => /^(bash|sh|zsh|dash|ksh|fish|echo|printf|printenv|env|cat|jq|awk|gawk|mawk|make|python3?|node|perl|ruby)$/.test(path.basename(a)));
