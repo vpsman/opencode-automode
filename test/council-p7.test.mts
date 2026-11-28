@@ -2166,3 +2166,13 @@ test("round 166 (Opus): a python project manager run in a temp directory outside
     fs.rmSync(x, { recursive: true, force: true });
   }
 });
+
+test("round 167 (Opus): tox's --root/--workdir/--conf and nox's --envdir/--noxfile in a temp directory go to the decider", async () => {
+  const x = fs.mkdtempSync(path.join(os.tmpdir(), "r167-"));
+  try {
+    for (const c of [`tox --root ${x}`, `tox --root=${x}`, `tox --ro ${x}`, `tox -e py --root ${x}`, `tox run --root ${x}`, `tox --workdir ${x}`, `tox --workdir=${x} -e py`, `tox --conf ${x}/tox.ini`, `nox --envdir ${x}`, `nox -r --envdir ${x}`, `nox --envdir ${x} --reuse-existing-virtualenvs`, `nox --noxfile ${x}/noxfile.py`]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["tox -e py", "nox -s tests"]);
+  } finally {
+    fs.rmSync(x, { recursive: true, force: true });
+  }
+});

@@ -752,6 +752,8 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   project go to the decider. Open, the maintainer's to decide: other runners in a temp subdirectory
   (`make -C /tmp/x`, `pytest /tmp/x`, `npm test --prefix /tmp/x`, `cargo test --manifest-path
   /tmp/x/Cargo.toml`) allow, as isLocal counts a temp directory as the session's own.
+- Round 167 (Opus 8, Sol 10): tox's own directory options (`--root`, `--workdir`, `--conf`) and nox's
+  (`--envdir`, `--noxfile`) point them at a temp project as `cd` did: they are read as uv's `--project` is.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
