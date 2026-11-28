@@ -40,6 +40,7 @@ import {
   within,
   gitOptionsEnd,
   restoreStagedOnly,
+  npmrcKeys,
   type Action,
   type Matcher,
   type Scope,
@@ -51,7 +52,7 @@ import {
 import { scoreCommand, type ClassifierConfig } from "./kev.ts";
 import { TEMP_CODE_CACHES, findGitEntries, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
 import { canonical, type Printed } from "./canon.ts";
-import { PathWalkError, PWD_LEAD, fetchDestination, npmrcKeys, functionNames, pathFinds, pathHas, procRelative, runsItsWords, tempDirs, unseenWriter } from "./guard.ts";
+import { PathWalkError, PWD_LEAD, fetchDestination, functionNames, pathFinds, pathHas, procRelative, runsItsWords, tempDirs, unseenWriter } from "./guard.ts";
 import { bentEnv, bentPath, gitOnlyReads, runsAnyProgram, runsProjectCode } from "./guard.ts";
 import { abbreviates, allCommands, arithmeticAssignments, braceWords, expandNames, globMatcher, secondNames, expandWord, gitMessageWords, EDITOR_ASSIGNMENT, editorCommand, programs, withoutGlobals, alsoByName, argvGuards, dangerousName, envAssignmentsOk, expansionProblem, gitCall, gitProblem, inputReads, landing, linkedReads, literalTargets, located, physical, placedReads, present, cdTo, type Place, type Places, observer, protectedNameIn, runtimeReads, single, stricter, strict, strictCommands, textGuards, tilde, tildeMismatch, unmodelled, writesOf, writtenBy, type Single, type StrictCommand, getopt, GIT_OPTIONS, lastOf, type Getopt, unreadableGlob, withoutExpansions } from "./guard.ts";
 
@@ -4371,7 +4372,7 @@ const NPMRC_HARMLESS_KEY = /^(?:@[A-Za-z0-9._-]+:registry|\/\/[^\s=]*:(?:_authTo
 // of carriage returns and newlines), each a comment, a section or `key`, `key = value`,
 // `key[] = value`. The reader decodes more than that (quotes, escapes, a comment inside a key),
 // so a key that is not plain is not read here: it is a problem. undefined when there is no such
-// file; a string when it, or a line of it, cannot be read. (npmrcKeys, in guard.ts, which the
+// file; a string when it, or a line of it, cannot be read. (npmrcKeys, in rules.ts, which the
 // npm workspace walk reads too.)
 // What a project's .npmrc holds that is not known to be harmless.
 function npmrcProblem(file: string): string | undefined {

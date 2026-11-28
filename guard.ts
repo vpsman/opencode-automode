@@ -16,7 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
+import { npmrcKeys, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
 import { gitArgs, gitEnv } from "./sandbox.ts";
 
 const HOME = os.homedir();
@@ -4563,34 +4563,6 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
 // does: npm's `--script-shell`, `--node-options`, `--userconfig`, `--globalconfig`, pnpm's
 // `--config.<key>`; cargo's `--config` (`build.rustc-wrapper=...`); go's `-toolexec`, `-exec`
 // and `-vettool`. Words after `--` (and go's `-args`) go to the program, not the manager.
-// The keys of an npmrc as npm's ini reader takes them (a line with no `=` is a key set to true);
-// a string where the file holds a section, a line the check cannot read as npm does, or cannot be
-// read; undefined where there is none.
-export function npmrcKeys(file: string): string[] | string | undefined {
-  try {
-    fs.lstatSync(file);
-  } catch {
-    return undefined;
-  }
-  let text: string;
-  try {
-    // (Round 153, Opus: a FIFO would hold the read: only a regular file is read.)
-    if (!fs.statSync(file).isFile()) return `${file} is not a regular file`;
-    text = fs.readFileSync(file, "utf8");
-  } catch {
-    return `${file} cannot be read`;
-  }
-  const keys: string[] = [];
-  for (const raw of text.split(/[\r\n]+/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith(";") || line.startsWith("#")) continue;
-    if (line.startsWith("[")) return `${file} holds a section (${line.slice(0, 40)})`;
-    const key = line.split("=")[0].trim();
-    if (!/^[A-Za-z0-9_@\/:.-]+(\[\])?$/.test(key)) return `${file} holds a line the check cannot read as npm does (${line.slice(0, 40)})`;
-    keys.push(key.replace(/\[\]$/, ""));
-  }
-  return keys;
-}
 // How npm's option reader (nopt) reads a long word: any number of dashes, any case, `_` for `-`, and
 // any number of `no-` stripped (the value kept). Other words are returned as they are.
 const npmFolded = (a: string) => {

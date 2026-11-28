@@ -834,6 +834,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   count as moved (both reproduced with npm): words are read with the call's variables expanded, and an
   npmrc workspace key from where the call stands up to `/`, or an `npm_config_workspace*` variable, counts
   as moved. bun's selectors, like pnpm's and yarn's, are its own only before the first operand.
+- Round 190 (Opus 7, Sol 10): round 189's npmrc read was a plain pattern, so a quoted, escaped key
+  (`"work\u0073pace"=a`) and an npmrc naming another (`userconfig=ws.rc`) still moved the script (reproduced with
+  npm): the package-root check reads npmrc files with npmrcKeys (moved into rules.ts, guard.ts and
+  decide.ts import it), counting a workspace, userconfig, globalconfig or `$` key, an unreadable line or a
+  file that is not regular, from where the call stands up to `/` and the user's own.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -5906,6 +5906,34 @@ function globNamesProtected(spellings: string[]): boolean {
 // (Project review 7, from review 6: `uv run -p /tmp/x/python` runs a python from a temp
 // directory, which counts as the project's for writes, but where any program may have put one.
 // A python named by its path there goes to the decider unless the session wrote it.)
+// The keys of an npmrc as npm's ini reader takes them (a line with no `=` is a key set to true);
+// a string where the file holds a section, a line the check cannot read as npm does, or cannot be
+// read; undefined where there is none.
+export function npmrcKeys(file: string): string[] | string | undefined {
+  try {
+    fs.lstatSync(file);
+  } catch {
+    return undefined;
+  }
+  let text: string;
+  try {
+    // (Round 153, Opus: a FIFO would hold the read: only a regular file is read.)
+    if (!fs.statSync(file).isFile()) return `${file} is not a regular file`;
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return `${file} cannot be read`;
+  }
+  const keys: string[] = [];
+  for (const raw of text.split(/[\r\n]+/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith(";") || line.startsWith("#")) continue;
+    if (line.startsWith("[")) return `${file} holds a section (${line.slice(0, 40)})`;
+    const key = line.split("=")[0].trim();
+    if (!/^[A-Za-z0-9_@\/:.-]+(\[\])?$/.test(key)) return `${file} holds a line the check cannot read as npm does (${line.slice(0, 40)})`;
+    keys.push(key.replace(/\[\]$/, ""));
+  }
+  return keys;
+}
 function tempPython(name: string, args: string[], scope: Scope): Verdict | undefined {
   // (Project review 7, round 183, Opus: npm, pnpm and yarn run a script from the package's root, just a
   // recipe from the justfile's, not from where the call stands, `cd src && npm test ../outside/x`: a
@@ -5961,21 +5989,23 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     // (Round 189, Opus: npm's workspace may come from its config, a project `.npmrc` with `workspace=a`,
     // or the environment: any workspace key in an npmrc from where the call stands up to `/`, or an
     // `npm_config_workspace*` variable, counts as moved.)
+    // (Round 190, Opus: read as npm does, with npmrcKeys, the strict reader guard.ts's config walk uses:
+    // a quoted, escaped key, `"work\u0073pace"=a`, and an npmrc naming another, `userconfig=ws.rc`,
+    // count; so does a line it cannot read as npm does, or a file that is not regular.)
     const npmrcWorkspace = (): boolean => {
       if (name !== "npm") return false;
-      if (Object.keys(process.env).some((k) => /^npm_config_workspace/i.test(k))) return true;
+      if (Object.keys(process.env).some((k) => /^npm_config_(workspace|userconfig|globalconfig)/i.test(k))) return true;
+      const named = (k: string) => /workspace|userconfig|globalconfig|\$/i.test(k.replace(/_/g, "-"));
+      const files = [path.join(os.homedir(), ".npmrc")];
       for (let d = scope.cwd, k = 0; d && k < 64; k++) {
-        // (A FIFO would hold the read: only a regular file is read, and one that is not counts.)
-        try {
-          const rc = path.join(d, ".npmrc");
-          if (!fs.statSync(rc).isFile() || /^\s*["']?workspace/im.test(fs.readFileSync(rc, "utf8"))) return true;
-        } catch {
-          // No npmrc here.
-        }
+        files.push(path.join(d, ".npmrc"));
         if (path.dirname(d) === d) break;
         d = path.dirname(d);
       }
-      return false;
+      return files.some((f) => {
+        const keys = npmrcKeys(f);
+        return typeof keys === "string" || !!keys?.some(named);
+      });
     };
     const moved = !scope.cwd || (!holds(scope.cwd) && above) || selected || npmrcWorkspace();
     if (moved) {

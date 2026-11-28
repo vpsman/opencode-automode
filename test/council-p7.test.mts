@@ -2430,3 +2430,23 @@ test("round 189 (Opus): an unquoted variable the call assigns, and a workspace c
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 190 (Opus): a project npmrc read as npm reads it, an escaped workspace key or one naming another npmrc, moves the script", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r190o-"));
+  fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["packages/*"],"scripts":{"test":"node --test"}}');
+  fs.mkdirSync(path.join(repo, "packages", "a"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "packages", "a", "package.json"), '{"name":"a","scripts":{"test":"node --test"}}');
+  fs.symlinkSync(outside, path.join(repo, "packages", "a", "lnk"));
+  fs.writeFileSync(path.join(repo, "ws.rc"), "workspace=packages/a\n");
+  try {
+    for (const rc of ['"work\\u0073pace"=packages/a\n', "userconfig=ws.rc\n", "globalconfig=ws.rc\n"]) {
+      fs.writeFileSync(path.join(repo, ".npmrc"), rc);
+      for (const c of ["npm test t.test.js", "npm test lnk/x.test.js"]) assert.notEqual(await decide(c), "allow", JSON.stringify(rc) + " " + c);
+    }
+    fs.writeFileSync(path.join(repo, ".npmrc"), "save-exact=true\n");
+    assert.equal(await decide("npm test t.test.js"), "allow");
+  } finally {
+    for (const f of ["package.json", ".npmrc", "ws.rc", "packages"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
