@@ -758,6 +758,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `nox -f projlink/noxfile.py`): read in any cluster, attached or `=` form, as the long ones are. These name a
   place, not an interpreter, so they are read for a temp directory only (round 167 had put them among
   the interpreter options, which sent an in-project `tox -c tox.ini` to the decider).
+- Round 170 (Neon 8, after Opus 10 and Sol 10 in round 169): uv's config file, find-links and indexes name a
+  place it resolves and builds from (`uv lock --config-file /tmp/x/uv.toml`, `-f /tmp/x`, `-i file:///tmp/x`),
+  and `uv pip compile` its files: read as place options (a `name=` and `file://` taken off), for a temp
+  directory.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

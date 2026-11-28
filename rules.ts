@@ -5904,8 +5904,10 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   const shorts = name === "nox" ? ["-P"] : name === "tox" ? [] : ["-p"];
   // (Round 168, Sol, Opus: and the short spellings, tox's `-c` for `--conf`, nox's `-f` for
   // `--noxfile`. These name a place, not an interpreter: read for a temp directory only.)
-  const placeLongs = name === "tox" ? ["--root", "--workdir", "--conf"] : name === "nox" ? ["--envdir", "--noxfile"] : [];
-  const placeShorts = name === "tox" ? ["-c"] : name === "nox" ? ["-f"] : [];
+  // (Round 170, Neon: uv's config file, find-links and indexes name a place it builds from, `uv lock
+  // --config-file /tmp/x/uv.toml`, `--find-links /tmp/x`, `-i file:///tmp/x`.)
+  const placeLongs = name === "tox" ? ["--root", "--workdir", "--conf"] : name === "nox" ? ["--envdir", "--noxfile"] : /^uvx?$/.test(name) ? ["--config-file", "--find-links", "--index-url", "--extra-index-url", "--default-index", "--index"] : [];
+  const placeShorts = name === "tox" ? ["-c"] : name === "nox" ? ["-f"] : /^uvx?$/.test(name) ? ["-f", "-i"] : [];
   const many = name === "tox" || name === "nox";
   // (Round 13, Sol: argparse takes any unambiguous prefix, `--di`, `--in`; an ambiguous one is an
   // error, so asking on it costs nothing.)
@@ -5933,7 +5935,11 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     });
   };
   const named = valuesOf(longs, shorts);
-  const placed = valuesOf(placeLongs, placeShorts);
+  // (A `name=` before an index, `--index name=file:///tmp/x`, and a `file://` URL are taken off; so
+  // are `uv pip compile`'s files and `-e` values.)
+  const compileAt = /^uvx?$/.test(name) ? args.findIndex((a, k) => a === "compile" && args[k - 1] === "pip") : -1;
+  const compiled = compileAt < 0 ? [] : args.slice(compileAt + 1).flatMap((a) => (a.startsWith("-") ? (/^--?[\w-]+=/.test(a) ? [a.slice(a.indexOf("=") + 1)] : []) : [a]));
+  const placed = [...valuesOf(placeLongs, placeShorts), ...compiled].map((v) => v.replace(/^[\w-]+=(?=\w+:)/, "").replace(/^file:\/\//, ""));
   // (Round 14, Sol: a value bash builds when the command runs, `for p in /tmp/x; do nox -P
   // "$p"; done`, is a place the check cannot tell: the decider's.)
   const built = [...named, ...placed].find((v) => /[$`]/.test(v));

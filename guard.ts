@@ -4300,7 +4300,7 @@ const TOX_OPTIONS: Getopt = {
   values: "cefmpx",
   long: {
     conf: "value", env: "value", factor: "value", labels: "value",
-    override: "value", parallel: "optional", "work-dir": "value",
+    override: "value", parallel: "optional", "workdir": "value",
     root: "value", "result-json": "value", color: "value",
     help: "flag", version: "flag", verbose: "flag", quiet: "flag",
     recreate: "flag", "list-envs": "flag", "skip-missing-interpreters": "optional",

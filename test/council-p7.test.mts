@@ -2195,3 +2195,15 @@ test("round 168 (Sol, Opus): tox's -c and nox's -f, in any cluster or attached s
     fs.rmSync(x, { recursive: true, force: true });
   }
 });
+
+test("round 170 (Neon): uv's config file, find-links, indexes and pip compile files in a temp directory go to the decider", async () => {
+  const x = fs.mkdtempSync(path.join(os.tmpdir(), "r170-"));
+  fs.writeFileSync(path.join(x, "uv.toml"), "");
+  fs.writeFileSync(path.join(x, "req.in"), "");
+  try {
+    for (const c of [`uv lock --config-file ${x}/uv.toml`, `uv lock --config-file=${x}/uv.toml`, `uv tree --config-file ${x}/uv.toml`, `uv venv --config-file ${x}/uv.toml`, `uv lock --find-links ${x}`, `uv lock -f ${x}`, `uv export -f ${x}`, `uv lock --index-url file://${x}`, `uv lock -i file://${x}`, `uv lock --extra-index-url file://${x}`, `uv lock --default-index file://${x}`, `uv lock --index file://${x}`, `uv lock --index local=file://${x}`, `uv pip compile ${x}/req.in`, `uv pip compile -e ${x}`, `uv pip compile --find-links ${x} requirements.in`, `uv pip compile --upgrade ${x}/req.in`, `uv pip compile --editable=${x}`]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["uv lock", "uv tree", "uv export"]);
+  } finally {
+    fs.rmSync(x, { recursive: true, force: true });
+  }
+});
