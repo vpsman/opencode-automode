@@ -5948,7 +5948,8 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     if (!/^file:/i.test(w)) return w;
     const rest = w.replace(/^file:(\/\/)?/i, "");
     // (Round 176, Sol: uv decodes a file URL's `%`s, `file:///x/local%20packages/p`: one is not placed.)
-    return rest.startsWith("/") && !rest.includes("%") ? rest : "$file-url";
+    // (Round 177, Sol: and a query or fragment, `file:///x/pkg#egg=demo`, which uv takes off.)
+    return rest.startsWith("/") && !/[%?#]/.test(rest) ? rest : "$file-url";
   };
   const uvWords = /^uvx?$/.test(name)
     ? args.flatMap((a) => {
@@ -5969,6 +5970,9 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // (Round 175, Opus: uv's `--directory` after the subcommand moves where it resolves its relative
   // paths, `uv pip compile --directory .. -e ../pkg`, which the rules read from where the call
   // stands: in any position, it is the decider's, as `uv run --directory` is.)
+  // (Round 177, Opus: `uv run -mpip ...` is `-m -p ip` to uv: a cluster holding `m` names a program the
+  // rules do not read as uv runs it.)
+  if (/^uvx?$/.test(name) && args.includes("run") && args.some((a) => /^-[A-Za-z]*m[A-Za-z0-9.]|^-[A-Za-z]+m$/.test(a))) return classify(`${name} run with a cluster of options holding -m, which names its module differently`);
   if (/^uvx?$/.test(name) && args.some((a) => /^--dir(e(c(t(o(r(y)?)?)?)?)?)?(=|$)/.test(a))) return classify(`${name} --directory moves where it reads the paths it is given`);
   const built = [...named, ...placed].find((v) => /[$`]/.test(v));
   if (built !== undefined) return classify(`${name} names its python or package with ${built}, a word built when the command runs`);
