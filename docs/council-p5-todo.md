@@ -882,6 +882,14 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   (main allows both): a prefix of three letters or more counts as the option in `rootedRunner`, and nox
   joins it, moved by `-f`, a cluster holding `f`, a prefix of `--noxfile`, a linked `noxfile.py` where the
   call stands, or an unknown directory; the words after `--` are then the decider's.
+- Round 201 (Opus 8, Sol 10): cargo starts each test or bench binary in its package's manifest directory and
+  go test each test binary in its package's directory, `cd src && cargo test --test golden -- lnk/config`,
+  `cargo test -p a -- lnk/config`, `go test ./pkg -args lnk/config` (main allows them too): closed bluntly in
+  `rootedRunner`. cargo is moved by a package selector (`-p`, `--package`, `--manifest-path`, `--workspace`,
+  `--all`, `--exclude`, `-C`), a call's directory without a regular Cargo.toml or with a workspace one, or an
+  unknown directory; go by any package but `.`. The words handed to the binary (cargo's test-name words and
+  those after `--`; go's after `-args`, and an unknown `-x=value`) but a plain flag, a numeric `--x=N` or a
+  run-time word are then the decider's (an over-ask for a test name at a workspace root, accepted).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

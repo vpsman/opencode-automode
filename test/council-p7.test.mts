@@ -2634,3 +2634,20 @@ test("round 200 (Opus): tox's --root/--conf by a prefix, and nox moved by its no
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 201 (Opus): cargo test/bench and go test run their binaries from the package's directory, so the words they hand on are read from there", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r201o-"));
+  for (const [f, c] of [["Cargo.toml", '[package]\nname = "x"\nversion = "0.1.0"\n'], ["src/lib.rs", ""], ["go.mod", "module g\n"], ["pkg/p_test.go", "package p\n"], ["ws/Cargo.toml", '[workspace]\nmembers = ["a"]\n']]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  fs.symlinkSync(outside, path.join(repo, "pkg", "lnk"));
+  try {
+    for (const c of ["cd src && cargo test --test golden -- lnk/config", "cd src && cargo test lnk/config", "cargo test -p a --test golden -- lnk/config", "cargo bench -p a -- lnk/config", "cd ws && cargo test -- lnk/config", "go test ./pkg -args lnk/config", "go test ./... -args -in lnk/config", "go test ./pkg -in=lnk/config"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cargo test", "cargo test foo", "cargo test -- --nocapture --test-threads=1", "cd src && cargo test -- --nocapture", "cargo test -p a", "go test ./...", "go test ./... -run TestX -v", "go test . -args -v", "go test ./pkg -update"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["Cargo.toml", "src", "go.mod", "pkg", "ws", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

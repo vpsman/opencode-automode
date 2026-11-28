@@ -5959,6 +5959,71 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     return w.length >= 3 && w.startsWith("--") && opts.some((o) => o.startsWith(w));
   };
   const words = (from: number) => args.slice(from).find((a) => a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !/[$`]/.test(expandVars(a, scope)));
+  // (Round 201, Opus, closed bluntly: cargo starts each test or bench binary in its package's manifest
+  // directory, and go test each test binary in its package's source directory, `cd src && cargo test --test
+  // golden -- lnk/config`, `cargo test -p a -- lnk/config`, `go test ./pkg -args lnk/config`. cargo counts as
+  // moved where a selector picks the package (`-p`, `--package`, `--manifest-path`, `--workspace`, `--all`,
+  // `--exclude`, `-C`), where the call stands without a regular Cargo.toml or with a workspace one, or where
+  // the directory is not known; every word it hands the binary (its test-name words and those after `--`)
+  // but a plain flag, a numeric `--x=N` or a run-time word is then the decider's. go counts as moved for any
+  // package but `.`, or an unknown directory; its words after `-args`, and an unknown `-x=value` flag, are then
+  // the decider's.)
+  const plainHanded = (a: string) => a === "--" || /^--?[A-Za-z][\w-]*$/.test(a) || /^--?[A-Za-z][\w-]*=\d+$/.test(a) || /[$`]/.test(expandVars(a, scope));
+  if (name === "cargo") {
+    const GLOBAL_VAL = ["-C", "--config", "-Z", "--color"];
+    let i = 0;
+    for (; i < args.length; i++) {
+      if (GLOBAL_VAL.includes(args[i])) i++;
+      else if (!args[i].startsWith("-") && !args[i].startsWith("+")) break;
+    }
+    if (!/^(test|t|bench)$/.test(args[i] ?? "")) return undefined;
+    const end = args.indexOf("--", i);
+    const pre = end < 0 ? args.length : end;
+    const own = args.slice(0, pre);
+    const selector = own.some((a) => /^(-p|--package|--manifest-path|--workspace|--all|--exclude|-C)(=|$)/.test(a) || /^-p./.test(a) || /^-C./.test(a));
+    const here = (): boolean => {
+      if (!scope.cwd) return false;
+      try {
+        const f = path.join(scope.cwd, "Cargo.toml");
+        return fs.statSync(f).isFile() && !/^[ \t]*\[workspace[\].]/m.test(fs.readFileSync(f, "utf8"));
+      } catch {
+        return false;
+      }
+    };
+    if (!selector && here()) return undefined;
+    const VAL = ["-p", "--package", "--test", "--bench", "--example", "--bin", "--features", "-F", "--target", "--target-dir", "--manifest-path", "--message-format", "--color", "--profile", "-j", "--jobs", "-Z", "--config", "--exclude", "--lockfile-path", "-C"];
+    const handed: string[] = [];
+    for (let k = i + 1; k < pre; k++) {
+      if (VAL.includes(own[k])) k++;
+      else if (!own[k].startsWith("-")) handed.push(own[k]);
+    }
+    if (end >= 0) handed.push(...args.slice(end + 1));
+    const w = handed.find((a) => !plainHanded(a));
+    return w === undefined ? undefined : classify(`cargo ${args[i]} runs its binaries from the package's directory, not where the call stands, where it reads ${w}`);
+  }
+  if (name === "go") {
+    if (args[0] !== "test") return undefined;
+    const ae = args.indexOf("-args");
+    const ae2 = args.indexOf("--args");
+    const end = ae < 0 ? ae2 : ae2 < 0 ? ae : Math.min(ae, ae2);
+    const pre = end < 0 ? args.length : end;
+    const VAL = ["-run", "-bench", "-count", "-cpu", "-parallel", "-timeout", "-skip", "-tags", "-p", "-o", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir", "-covermode", "-coverpkg", "-benchtime", "-list", "-shuffle", "-fuzz", "-fuzztime", "-fuzzminimizetime", "-exec", "-gcflags", "-ldflags", "-asmflags", "-mod", "-modfile", "-overlay", "-pkgdir", "-toolexec", "-C", "-vet", "-memprofilerate", "-blockprofilerate", "-mutexprofilefraction", "-benchmem", "-failfast", "-json", "-v", "-cover", "-race", "-short", "-x", "-n", "-a", "-work", "-trimpath", "-buildvcs", "-installsuffix", "-linkshared", "-msan", "-asan", "-compiler", "-gccgoflags", "-buildmode", "-pgo", "-covermode"];
+    const valued = new Set(VAL.slice(0, VAL.indexOf("-memprofilerate") + 3));
+    const pkgs: string[] = [];
+    let unknown: string | undefined;
+    for (let k = 1; k < pre; k++) {
+      const a = args[k];
+      const flag = a.replace(/^--?/, "-").split("=")[0];
+      if (a.startsWith("-")) {
+        if (!VAL.includes(flag) && !VAL.includes("-test." + flag.slice(1)) && !/^-test\./.test(flag) && a.includes("=")) unknown ??= a;
+        if (valued.has(flag) && !a.includes("=")) k++;
+      } else pkgs.push(a);
+    }
+    const moved = !scope.cwd || pkgs.some((p) => p !== ".");
+    if (!moved) return undefined;
+    const w = (end < 0 ? [] : args.slice(end + 1)).find((a) => !plainHanded(a)) ?? unknown;
+    return w === undefined ? undefined : classify(`go test runs each test binary from its package's directory, not where the call stands, where it reads ${w}`);
+  }
   // (Round 200, Opus: nox changes to its noxfile's real directory before any session runs, `cd src && nox
   // -f ../noxfile.py -- lnk/x.py`: a noxfile option (`-f`, a cluster holding `f`, a prefix of `--noxfile`), a
   // noxfile.py where the call stands that is a link, or a call's directory not known, sends every word after
