@@ -4846,6 +4846,15 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
         if (verdict.action === "ask") return verdict;
       }
       const inner = args.slice(k);
+      // (Round 178, Sol, Opus: uv's `-m X`/`--module X` runs `python -m X`, from where it stands, and
+      // `-s X`/`--script X` runs the file X as python, whatever its name: judged as python is, not as
+      // the program X. A cluster of uv's flags holding `m` or `s` counts; `-p` takes the rest.)
+      const runOwn = args.slice(from, k);
+      const letters = (w: string) => (/^-[^-]/.test(w) ? w.slice(1).split("p")[0] : "");
+      const asModule = name === "uv" && runOwn.some((w) => /^--module$/.test(w) || letters(w).includes("m"));
+      const asScript = name === "uv" && runOwn.some((w) => /^--script$/.test(w) || letters(w).includes("s"));
+      if (asModule && inner.length) return worst(verdict, simple(tail(["python3", "-m", ...inner]), scope, depth + 1));
+      if (asScript && inner.length) return worst(verdict, simple(tail(["python3", ...inner]), scope, depth + 1));
       return worst(verdict, inner.length ? simple(tail(inner), scope, depth + 1) : ALLOW);
     }
   }
@@ -5961,7 +5970,9 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
         const slash = a.indexOf("/");
         if (slash > 0 && !/^\w+:\/\//.test(a)) out.add(a.slice(slash));
         if (/^-[A-Za-z]/.test(a)) for (let k = 2; k < Math.min(a.length, 24) && /^[A-Za-z]+$/.test(a.slice(1, k)); k++) out.add(a.slice(k).replace(/^=/, ""));
-        return [...out].filter((w) => w !== "" && !(w.startsWith("-") && !w.includes("/") && !w.includes("="))).map(fileOff);
+        // (Round 178, Opus: uv cuts a fragment off a plain path too, `./pkg#egg=demo`: a word holding `#`
+        // is one the check cannot place.)
+        return [...out].filter((w) => w !== "" && !(w.startsWith("-") && !w.includes("/") && !w.includes("="))).map((w) => (w.includes("#") ? "$file-url" : fileOff(w)));
       })
     : [];
   const placed = [...valuesOf(placeLongs, placeShorts).map(fileOff), ...uvWords];

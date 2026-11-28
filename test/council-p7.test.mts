@@ -2287,3 +2287,15 @@ test("round 177 (Sol, Opus): a file URL with a query or fragment for uv is not p
     fs.rmSync(x, { recursive: true, force: true });
   }
 });
+
+test("round 178 (Sol, Opus): uv run -m/--module and -s/--script are judged as python runs them; a uv word holding # is not placed", async () => {
+  const x = fs.mkdtempSync(path.join(os.tmpdir(), "r178-"));
+  fs.symlinkSync(x, path.join(repo, "pkg"));
+  try {
+    for (const c of ["uv run -m test", "uv run --module test -v", "uv run --no-sync -m test", "uv run -m cat x", "uv run -m echo hi", "uv run --script ls", "uv run -s ls", "uv run --script test", "uv run -s test", "uv pip compile -e ./pkg#egg=demo", "uv pip compile -e pkg#egg=demo", `uv pip compile -e ${repo}/pkg#egg=demo`, "uv lock --find-links ./pkg#x"]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["uv run -m pytest", "uv run pytest", "uv run --no-sync -m pytest -x", "uv run -m unittest"]);
+  } finally {
+    fs.rmSync(path.join(repo, "pkg"), { force: true });
+    fs.rmSync(x, { recursive: true, force: true });
+  }
+});
