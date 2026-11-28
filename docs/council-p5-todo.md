@@ -801,6 +801,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   strips extras (`-e ./pkg[dev]`); `uv pip compile -` reads stdin: the re-check's classify (or no verdict)
   is kept as a classify rule, a selector that is a link is not placed, a uv word holding `[` is not
   placed, and a uv call with `-` is the decider's.
+- Round 183 (Opus 8, Sol 10): uv reads standard input through an option's value `-` too (`--override=-`,
+  `-c-`); and npm, pnpm and yarn run a script from the package's root, just a recipe from the justfile's
+  (`cd src && npm test ../outside/x` ran outside code, reproduced with npm 11.19.1): a uv word whose value
+  is `-` is the decider's, and so is an npm-family or just word with a `..` part.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

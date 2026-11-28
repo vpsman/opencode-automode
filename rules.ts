@@ -5907,6 +5907,10 @@ function globNamesProtected(spellings: string[]): boolean {
 // directory, which counts as the project's for writes, but where any program may have put one.
 // A python named by its path there goes to the decider unless the session wrote it.)
 function tempPython(name: string, args: string[], scope: Scope): Verdict | undefined {
+  // (Project review 7, round 183, Opus: npm, pnpm and yarn run a script from the package's root, just a
+  // recipe from the justfile's, not from where the call stands, `cd src && npm test ../outside/x`: a
+  // word of theirs with a `..` part names a place the check does not read from there.)
+  if (/^(npm|pnpm|yarn|bun|just)$/.test(name) && args.some((a) => /(^|[=/])\.\.(\/|$)/.test(a))) return classify(`${name} reads ${args.find((a) => /(^|[=/])\.\.(\/|$)/.test(a))} from its package's root, not from where the call stands`);
   if (!/^(uv|uvx|pip3?|pipx|virtualenv|poetry|pdm|hatch|pipenv|tox|nox)$/.test(name)) return undefined;
   // (Round 12, Opus: tox's `--discover` and `--installpkg`, nox's `-P`/`--force-python(s)` and
   // `--extra-python(s)`.)
@@ -5991,7 +5995,8 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // rules do not read as uv runs it.)
   if (/^uvx?$/.test(name) && args.includes("run") && args.some((a) => /^-[A-Za-z]*m[A-Za-z0-9.]|^-[A-Za-z]+m$/.test(a))) return classify(`${name} run with a cluster of options holding -m, which names its module differently`);
   // (Round 182, Neon: `uv pip compile -` reads its requirements from standard input, unseen here.)
-  if (/^uvx?$/.test(name) && args.includes("-")) return classify(`${name} reads what it builds from standard input`);
+  // (Round 183, Opus: and an option's value `-`, `--override=-`, `-c-`, `-c=-`.)
+  if (/^uvx?$/.test(name) && args.some((a) => a === "-" || /=-$/.test(a) || /^-[A-Za-z]+-$/.test(a))) return classify(`${name} reads what it builds from standard input`);
   if (/^uvx?$/.test(name) && args.some((a) => /^--dir(e(c(t(o(r(y)?)?)?)?)?)?(=|$)/.test(a))) return classify(`${name} --directory moves where it reads the paths it is given`);
   const built = [...named, ...placed].find((v) => /[$`]/.test(v));
   if (built !== undefined) return classify(`${name} names its python or package with ${built}, a word built when the command runs`);

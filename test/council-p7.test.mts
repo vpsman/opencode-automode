@@ -2327,3 +2327,8 @@ test("round 182 (Neon): the global-options re-check keeps the model's verdict; a
     fs.rmSync(x, { recursive: true, force: true });
   }
 });
+
+test("round 183 (Opus): uv's attached '-' reads standard input; an npm-family script's or just recipe's word with a '..' part goes to the decider", async () => {
+  for (const c of ["echo 'x @ file:///tmp/evil' | uv pip compile requirements.in --override=-", "uv pip compile requirements.in --constraint=-", "uv pip compile requirements.in -c-", "uv pip compile requirements.in -c=-", "uv pip compile requirements.in --build-constraint=-", "cd src && npm test ../outside/x", "cd src && npm run test -- ../outside/x.test.js", "cd src && npm t ../x", "cd src && pnpm test ../outside/x", "cd src && yarn test ../outside/x", "cd src && just test ../outside/x", "pnpm -F b test ../../../outside/x"]) assert.notEqual(await decide(c), "allow", c);
+  await all("allow", ["npm test", "npm run build", "just test", "npm test -- src/a.test.js"]);
+});
