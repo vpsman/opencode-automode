@@ -2107,3 +2107,27 @@ test("round 157 (Opus): a ~// prefix (npm reads the rest as absolute) is not pla
     for (const f of [path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 159 (Neon): a directory option starting with ~ is not placed; duplicate packages keys in workspaces; a FIFO package.json; a prefix key with no prefix= line", async () => {
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  try {
+    for (const c of ["make -C ~/proj/sub -f ../../out/Makefile", "ninja -C ~/proj/sub -f ../../out/build.ninja", "go -C ~/proj/sub fmt ../../out/a.go", "cargo -C ~/proj/sub build --manifest-path ../../out/Cargo.toml", "ctest --test-dir ~/proj/sub --tests-from-file ../../out/t.txt"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm test --prefix ~/proj/sub", "npm test --prefix=~/proj/sub", "npm test --prefix='~/proj/sub'", "npm --prefix=~/proj/sub test", "pnpm --dir ~/proj/sub test", "pnpm -C ~/proj/sub test", "yarn --cwd ~/proj/sub test", "npm test -w ~/proj/sub"]) assert.notEqual(await decide(c), "allow", c);
+    for (const pj of ['{"name":"proj","scripts":{"test":""},"workspaces":{"packages":["../sib"],"packages":["sub"]}}', '{"name":"proj","scripts":{"test":""},"workspaces":{"packages":["../sib"],"packag\\u0065s":["sub"]}}']) {
+      fs.writeFileSync(path.join(repo, "package.json"), pj);
+      for (const c of ["bun run --filter=sib test", "npm test --workspaces"]) assert.notEqual(await decide(c), "allow", c);
+    }
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"proj","scripts":{"test":""},"workspaces":{"packages":["sub"]}}');
+    assert.equal(await decide("npm test --workspaces"), "allow");
+    fs.writeFileSync(path.join(repo, ".npmrc"), "prefix[]=/x\n");
+    assert.equal(await decide("npm test"), "allow");
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"proj","scripts":{"test":""},"workspaces":["../sib"]}');
+    assert.notEqual(await decide("npm test"), "allow");
+    fs.rmSync(path.join(repo, ".npmrc"));
+    fs.rmSync(path.join(repo, "package.json"));
+    execFileSync("mkfifo", [path.join(repo, "package.json")]);
+    assert.notEqual(await decide("npm test --workspaces"), "allow");
+  } finally {
+    for (const f of [path.join(repo, "sub"), path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});

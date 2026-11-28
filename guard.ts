@@ -8342,12 +8342,15 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         const m = /^(--prefix|-C|--dir|--cwd)(=(.*))?$/.exec(a) ?? (/^-C./.test(a) ? [a, "-C", "=", a.slice(2)] : null);
         if (!m) continue;
         const v = m[2] ? m[3] : fa[k + 1];
-        starts.push(v === undefined || /[$`]/.test(v) || cwd === undefined ? undefined : path.resolve(cwd, v));
+        // (Round 159, Neon: `~` is the home directory, which bash or npm expands: one starting with
+        // `~` is a directory the check cannot place.)
+        starts.push(v === undefined || /[$`]|^~/.test(v) || cwd === undefined ? undefined : path.resolve(cwd, v));
       }
       for (const [k, a] of fa.entries()) {
         const m = /^(-w|--workspace)(=(.*))?$/.exec(a);
         const v = m ? (m[2] ? m[3] : fa[k + 1]) : undefined;
-        if (v !== undefined && cwd !== undefined && !/[$`]/.test(v) && v.includes("/")) starts.push(path.resolve(cwd, v));
+        if (v !== undefined && /^~/.test(v)) starts.push(undefined);
+        else if (v !== undefined && cwd !== undefined && !/[$`]/.test(v) && v.includes("/")) starts.push(path.resolve(cwd, v));
       }
       // (Round 151, Opus: npm enters workspace mode from its config too, `.npmrc` `workspaces=true`,
       // `npm_config_workspaces`: a workspace key in any npmrc from a start directory up to `/` or
@@ -8423,7 +8426,10 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
             } catch {
               return true;
             }
-            for (const m of text.matchAll(/^\s*prefix\s*=\s*(.*?)\s*$/gim)) if (!prefixAt(m[1], path.dirname(f))) return true;
+            const lines = [...text.matchAll(/^\s*prefix\s*=\s*(.*?)\s*$/gim)];
+            // (Round 159, Neon: a `prefix` key with no `prefix=` line, `prefix[]=`, is not placed.)
+            if (!lines.length) return true;
+            for (const m of lines) if (!prefixAt(m[1], path.dirname(f))) return true;
           }
           return false;
         };
@@ -8493,18 +8499,24 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
           try {
             const pj = path.join(dir, "package.json");
             if (fs.existsSync(pj)) {
+              // (Round 159, Neon: a FIFO would hold the read: only a regular file is read.)
+              if (!fs.statSync(pj).isFile()) return false;
               const text = fs.readFileSync(pj, "utf8");
               // (Round 149, Opus: a parser that keeps the first of two keys reads another list.)
               // (Round 150, Sol: in any spelling, `"workspac\u0065s"`: every key is decoded.)
+              // (Round 159, Neon: and `"packages"` in the object form, `{"packages":[..],"packages":[..]}`.)
               let named = 0;
+              let packages = 0;
               for (const m of text.matchAll(/"((?:[^"\\]|\\.)*)"\s*:/g)) {
                 try {
-                  if (JSON.parse(`"${m[1]}"`) === "workspaces") named++;
+                  const key = JSON.parse(`"${m[1]}"`);
+                  if (key === "workspaces") named++;
+                  if (key === "packages") packages++;
                 } catch {
                   return false;
                 }
               }
-              if (named > 1) return false;
+              if (named > 1 || packages > 1) return false;
               const ws = (JSON.parse(text) as { workspaces?: unknown }).workspaces;
               if (ws !== undefined && outsideRoot(dir)) return false;
               const list = Array.isArray(ws) ? ws : ws && typeof ws === "object" ? (ws as { packages?: unknown }).packages ?? [] : ws === undefined ? [] : null;
@@ -8512,7 +8524,7 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
             }
             const py = path.join(dir, "pnpm-workspace.yaml");
             if (fs.existsSync(py)) {
-              if (outsideRoot(dir)) return false;
+              if (outsideRoot(dir) || !fs.statSync(py).isFile()) return false;
               // (Round 150, Opus: YAML breaks a line at a lone CR, `name: x\rpackages:\r  - ../sib`:
               // past CRLF, any character but a tab, LF or printable ASCII is the decider's.)
               const raw = fs.readFileSync(py, "utf8").replace(/\r\n/g, "\n");

@@ -5591,7 +5591,8 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
           const attached = /^-C(.+)$/.exec(removed[i]);
           const value = m ? (m[3] ?? removed[i + 1]) : attached?.[1];
           if (value === undefined) continue;
-          if (/[$`]/.test(value) || where === undefined) placeUnknown = true;
+          // (Round 159, Neon: a directory starting with `~` is not placed, `go -C ~/proj/sub fmt ...`.)
+          if (/[$`]/.test(value) || /^~/.test(value) || where === undefined) placeUnknown = true;
           else where = path.resolve(where, m?.[1] === "--manifest-path" ? path.dirname(value) : value);
         }
         const v = where === undefined || placeUnknown ? undefined : bashVerdict(words, scopeFor(guard, session, where, plain));

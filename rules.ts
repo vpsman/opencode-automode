@@ -6054,7 +6054,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       if (!makeLike && moves++ > 0) return classify(`${name} names its directory twice`);
       dirWords.add(at);
       if (sep) dirWords.add(k);
-      if (/[$`]/.test(value) || dyn(at)) return classify(`${name} moves to ${value}, a directory named at run time, before it reads its other paths`);
+      // (Round 159, Neon: `~` is the home directory to bash and to the tools, not a directory here,
+      // `make -C ~/proj/sub -f ../../out/Makefile`: a directory starting with `~` is not placed.)
+      if (/[$`]/.test(value) || /^~/.test(value) || dyn(at)) return classify(`${name} moves to ${value}, a directory named at run time, before it reads its other paths`);
       // The directory itself is a path as before, read from where the call stands.
       const own = projectToolPlaces(name, [value], { ...scope, cwd }, () => false);
       if (own && own.action !== "allow") return own;

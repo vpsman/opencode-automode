@@ -723,6 +723,13 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   config; PATH entries that are not absolute are not looked through.
 - Round 157 (Opus 9, Sol 10): npm resolves a `~/` prefix's rest from home, so `~//abs` is `/abs`
   (reproduced with npm 11.19.1): a `~/` whose rest is absolute is not placed and starts the walk.
+- Round 159 (Neon 7, after Opus 10 and Sol 10 in round 158): a directory option starting with `~` was
+  placed under the call's directory (`make -C ~/proj/sub -f ../../out/Makefile` ran an outside Makefile;
+  `npm test --prefix=~/proj/sub` ran a planted `.bin/node`), and two `"packages"` keys in the object form
+  of `workspaces` hid a list: a directory starting with `~` is not placed (the decider's) in the build
+  tools' directory scan, the global-options re-check and the npm walk, two decoded `packages` keys
+  are the decider's, the workspace lists are read only from regular files, and an npmrc `prefix` key
+  with no `prefix=` line starts the walk.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
