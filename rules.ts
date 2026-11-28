@@ -5953,8 +5953,22 @@ export function npmrcKeys(file: string): string[] | string | undefined {
 // plain flag or a word built at run time is the decider's.)
 function rootedRunner(name: string, args: string[], scope: Scope): Verdict | undefined {
   if (name !== "tox" && name !== "hatch") return undefined;
-  const conf = name === "tox" ? ["tox.ini", "tox.toml", "setup.cfg", "pyproject.toml"] : ["pyproject.toml", "hatch.toml"];
+  const conf = name === "tox" ? ["tox.ini", "tox.toml", "setup.cfg", "pyproject.toml"] : ["pyproject.toml", "setup.py", "hatch.toml"];
   const holds = (d: string) => conf.some((m) => fs.existsSync(path.join(d, m)));
+  // (Round 199, Sol, Opus: tox passes over a setup.cfg without `[tox:tox]` and a pyproject.toml without
+  // `[tool.tox]`, a package's own in a monorepo, and hatch over a lone hatch.toml: where the call stands
+  // counts as the root only for a tox.ini with a `[tox]` section (tox), a pyproject.toml or setup.py
+  // (hatch); any of the files counts above.)
+  const holdsHere = (d: string) => {
+    if (name === "hatch") return ["pyproject.toml", "setup.py"].some((m) => fs.existsSync(path.join(d, m)));
+    try {
+      const f = path.join(d, "tox.ini");
+      // (A FIFO would hang the read, round 189: only a regular file is read.)
+      return fs.statSync(f).isFile() && /^[ \t]*\[tox\][ \t]*$/m.test(fs.readFileSync(f, "utf8"));
+    } catch {
+      return false;
+    }
+  };
   let above = false;
   if (scope.cwd) for (let d = path.dirname(scope.cwd), k = 0; k < 64 && !above; k++) {
     above = holds(d);
@@ -5964,7 +5978,7 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
   const end = args.indexOf("--");
   const pre = end < 0 ? args.length : end;
   const confOpt = args.slice(0, pre).some((a) => (name === "tox" ? /^(--conf|--root)(=|$)|^-[^-]*c/ : /^(--project|--config)(=|$)|^-[^-]*p/).test(a));
-  const moved = !scope.cwd || (!holds(scope.cwd) && above) || confOpt;
+  const moved = !scope.cwd || (!holdsHere(scope.cwd) && above) || confOpt;
   if (!moved) return undefined;
   let words: string[];
   if (name === "tox") words = end < 0 ? [] : args.slice(end + 1);

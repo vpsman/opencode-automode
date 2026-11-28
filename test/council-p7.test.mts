@@ -2599,3 +2599,21 @@ test("round 198 (Opus): tox and hatch run from the config's directory above, so 
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 199 (Sol, Opus): a package's own setup.cfg or pyproject.toml, or a lone hatch.toml, does not make the call's directory tox's or hatch's root", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r199o-"));
+  fs.writeFileSync(path.join(repo, "tox.ini"), "[tox]\n[testenv]\ncommands = pytest {posargs}\n");
+  fs.writeFileSync(path.join(repo, "pyproject.toml"), "[project]\nname = 'r'\n");
+  for (const [f, c] of [["src/setup.cfg", "[metadata]\nname = a\n"], ["pkg/a/pyproject.toml", "[project]\nname = 'a'\n"], ["docs/hatch.toml", ""], ["sub/tox.ini", "[tox]\n"]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ["cd src && tox -- lnk/x.py", "cd pkg/a && tox -e py -- lnk/conftest.py", 'p=lnk/x.py; cd src && tox -- "$p"', "cd docs && hatch run pytest lnk/x.py"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cd sub && tox -- tests", "cd src && tox", "cd pkg/a && hatch run pytest tests"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["src", "pkg", "docs", "sub", "lnk", "tox.ini", "pyproject.toml"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

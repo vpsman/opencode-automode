@@ -873,6 +873,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   of the tool's own but one above does, where it is not known, or where an option names the config or
   project, every word handed on (tox's after `--`, hatch's after its subcommand and `run`'s script) but a
   plain flag or a run-time word is the decider's.
+- Round 199 (Opus 8, Sol 8): tox passes over a `setup.cfg` without `[tox:tox]` and a `pyproject.toml` without
+  `[tool.tox]` (a package's own in a monorepo, `cd pkg/a && tox -- lnk/x.py`), and hatch over a lone
+  `hatch.toml`: where the call stands counts as the root only for a regular `tox.ini` with a `[tox]` section
+  (tox) or a `pyproject.toml`/`setup.py` (hatch); any config file counts above (over-asks accepted).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
