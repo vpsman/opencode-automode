@@ -714,6 +714,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   the walk); `<dir>/etc/npmrc` is read for every start directory (`--prefix`, `-C`, `--dir`, `--cwd`
   included; one the check cannot place starts the walk); and the global npmrc beside each node on the
   PATH is read, as opencode's own program is not the node npm runs under.
+- Round 155 (Opus 9, Sol 8): npm's global prefix is `PREFIX` where the environment sets it, and `DESTDIR`
+  goes in front of the default one: an inherited `PREFIX` is placed as a prefix is, an inherited
+  `DESTDIR` starts the walk, and npm's builtin config (`npmrc` in its package directory) is read too.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

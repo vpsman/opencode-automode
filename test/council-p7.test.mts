@@ -2048,3 +2048,24 @@ test("round 154 (Opus, Sol): a prefix that names itself does not hang; a relativ
     for (const f of [path.join(repo, ".npmrc"), path.join(repo, "app"), path.join(base, "selfpfx"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 155 (Sol, Opus): an inherited PREFIX is read as npm's global prefix, and an inherited DESTDIR starts the walk", async () => {
+  const was = { PREFIX: process.env.PREFIX, DESTDIR: process.env.DESTDIR };
+  const pfx = path.join(base, "envpfx");
+  try {
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","workspaces":["../sib"],"scripts":{"test":"echo root"}}');
+    fs.mkdirSync(path.join(pfx, "etc"), { recursive: true });
+    process.env.PREFIX = pfx;
+    assert.equal(await decide("npm test"), "allow");
+    fs.writeFileSync(path.join(pfx, "etc", "npmrc"), "workspaces=true\n");
+    assert.notEqual(await decide("npm test"), "allow");
+    process.env.PREFIX = "rel/x";
+    assert.notEqual(await decide("npm test"), "allow");
+    delete process.env.PREFIX;
+    process.env.DESTDIR = pfx;
+    assert.notEqual(await decide("npm test"), "allow");
+  } finally {
+    for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    for (const f of [pfx, path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});

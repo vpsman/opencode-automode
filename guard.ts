@@ -8369,6 +8369,10 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         };
         for (const [n, v] of Object.entries(process.env)) if (/^npm_config_/i.test(n) && v && named(n.slice(11))) return true;
         for (const [n, v] of Object.entries(process.env)) if (/^npm_config_prefix$/i.test(n) && v && !prefixAt(v, cwd ?? os.homedir())) return true;
+        // (Round 155, Sol, Opus: npm's global prefix is `PREFIX` where it is set, and `DESTDIR` goes in
+        // front of the default one: `PREFIX` is placed as a prefix is, and a `DESTDIR` starts the walk.)
+        if (process.env.PREFIX && !prefixAt(process.env.PREFIX, cwd ?? os.homedir())) return true;
+        if (process.env.DESTDIR) return true;
         if (ctx.allAssigned && [...ctx.allAssigned.keys()].some((n) => /^npm_config_/i.test(n) && named(n.slice(11)))) return true;
         if (cmd.argv.some((w) => /^npm_config_[^=]*workspace/i.test(w))) return true;
         // (Round 154, Sol, Opus: a command-line prefix moves the global npmrc to `<prefix>/etc/npmrc`:
@@ -8393,6 +8397,13 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
             files.add(path.resolve(path.dirname(node), "..", "etc", "npmrc"));
           } catch {
             // No node there.
+          }
+          // (Round 155, Opus: and npm's builtin config, `npmrc` in its own package directory.)
+          try {
+            const npm = fs.realpathSync(path.join(dir, "npm"));
+            files.add(path.resolve(path.dirname(npm), "..", "npmrc"));
+          } catch {
+            // No npm there.
           }
         }
         for (const [n, v] of Object.entries(process.env)) if (/^npm_config_userconfig$/i.test(n) && v) files.add(path.resolve(cwd ?? os.homedir(), v));
