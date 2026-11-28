@@ -5942,19 +5942,27 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     // just picks another justfile with `-f`, `-d` or a recipe path, `just packages/a/test`.)
     const end = args.indexOf("--");
     const pre = end < 0 ? args.length : end;
-    const VAL: Record<string, string[]> = { npm: ["-w", "--workspace", "--prefix"], pnpm: ["-C", "--dir", "-F", "--filter", "--filter-prod"], yarn: ["--cwd"], bun: ["--cwd", "--filter", "-F"], just: ["-f", "--justfile", "-d", "--working-directory"] };
+    const VAL: Record<string, string[]> = { npm: ["-w", "--workspace", "--prefix", "-C"], pnpm: ["-C", "--dir", "-F", "--filter", "--filter-prod"], yarn: ["--cwd"], bun: ["--cwd", "--filter", "-F"], just: ["-f", "--justfile", "-d", "--working-directory"] };
     const ALONE: Record<string, string[]> = { npm: ["-ws", "--workspaces", "-iwr", "--include-workspace-root"], pnpm: ["-w", "--workspace-root", "-r", "--recursive", "--parallel", "--sequential"], yarn: ["-T", "--top-level"], bun: [], just: [] };
     const takesValue = (a: string) => VAL[name].includes(a);
-    const withValue = (a: string) => VAL[name].some((o) => a.startsWith(o + "=")) || (name === "pnpm" && /^-[CF]./.test(a)) || (name === "just" && /^-[fd]./.test(a));
+    const withValue = (a: string) => VAL[name].some((o) => a.startsWith(o + "=")) || (/^(npm|pnpm)$/.test(name) && /^-C./.test(a)) || (name === "pnpm" && /^-F./.test(a)) || (name === "just" && /^-[fd]./.test(a));
     const alone = (a: string) => ALONE[name].includes(a);
+    // (Round 188, Sol, Opus, closed bluntly as the reading circled: pnpm and yarn give the script every
+    // option after its name, so their selectors count only before the first operand; npm's `-C` is
+    // `--prefix`; a yarn script named with `:` may run in the workspace that defines it; and just runs a
+    // module's recipe from the module's directory, which the check cannot tell from the call: every
+    // just call counts as moved.)
     const firstPos = args.findIndex((a, k) => k < pre && !a.startsWith("-"));
-    const justMoved = name === "just" && (args.slice(0, pre).some((a) => /^(-f|--justfile|-d|--working-directory)(=|$)|^-[fd]./.test(a)) || (firstPos >= 0 && args[firstPos].includes("/")));
-    const selected = justMoved || args.slice(0, pre).some((a) => takesValue(a) || withValue(a) || alone(a));
+    const selEnd = /^(pnpm|yarn)$/.test(name) && firstPos >= 0 ? firstPos : pre;
+    const yarnColon = name === "yarn" && args.some((a, k) => k < pre && !a.startsWith("-") && a.includes(":"));
+    // (A selector anywhere before `--` may move the script; only those before the first operand are the
+    // manager's own words, set aside below.)
+    const selected = name === "just" || yarnColon || args.slice(0, pre).some((a) => takesValue(a) || withValue(a) || alone(a));
     const moved = !scope.cwd || (!holds(scope.cwd) && above) || selected;
     if (moved) {
       const used = new Set<number>();
       args.forEach((a, i) => {
-        if (i >= pre) return;
+        if (i >= (name === "just" ? pre : selEnd)) return;
         if (takesValue(a)) {
           used.add(i);
           used.add(i + 1);

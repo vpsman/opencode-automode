@@ -2392,3 +2392,21 @@ test("round 187 (Sol, Opus): selectors only before --, by manager: pnpm's -w/--w
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 188 (Sol, Opus): pnpm/yarn script options after the name, npm -C, yarn colon scripts, and just recipes' arguments go to the decider", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r188o-"));
+  fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["packages/*"],"scripts":{"test":"node t.js"}}');
+  fs.writeFileSync(path.join(repo, "justfile"), "mod foo\ntest:\n\techo t\n");
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "packages", "b"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "packages", "b", "package.json"), '{"name":"b","scripts":{"test":"node t.js","test:unit":"node t.js"}}');
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  fs.symlinkSync(outside, path.join(repo, "packages", "b", "lnk"));
+  try {
+    for (const c of ["cd src && pnpm run test --filter lnk/filter.js", "cd src && pnpm test --filter=lnk/x", "just -- packages/a/test lnk2/x", "just --color auto packages/a/test lnk2/x", "npm test -C packages/b lnk/x", "npm run test -C packages/b lnk/x", "npm t -C packages/b lnk/x", "just foo::test lnk/x", "just foo test lnk/x", "yarn run test:unit lnk/x"]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["npm test", "just test", "just", "pnpm test", "yarn test", "npm run build -ws", "npm test -w b"]);
+  } finally {
+    for (const f of ["package.json", "justfile", "src", "packages", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

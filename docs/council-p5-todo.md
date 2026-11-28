@@ -823,6 +823,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `--workspace-root` (no value; the root) were read as npm's `-w <name>`, just's `-f`/`--justfile`/recipe path
   and yarn's `run -T` move the script too: selectors are read only before `--`, by each manager's own
   table, and just with another justfile or a recipe path counts as moved.
+- Round 188 (Opus 7, Sol 7), closed bluntly as the package-root reading circled: pnpm and yarn give the script
+  every option after its name (`pnpm run test --filter lnk/x`), npm's `-C` is `--prefix` (reproduced), a
+  yarn script named with `:` may run in the workspace that defines it, and just runs a module's recipe from
+  the module's directory (`just foo::test lnk/x`): pnpm's and yarn's selectors count only before the first
+  operand, npm's `-C` is a selector, a yarn `:` script counts as moved, and every just call counts as
+  moved (a recipe's arguments, but plain flags and run-time words, are the decider's; an accepted over-ask).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
