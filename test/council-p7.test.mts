@@ -2769,3 +2769,21 @@ test("round 209 (Opus): a moved nox reads --envdir from the noxfile's directory"
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 211 (Neon): --no-workspaces with a value word, a --prefix whose etc/npmrc picks a workspace, and just's options after the recipe", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r211o-"));
+  for (const [f, c] of [["package.json", '{"name":"r","workspaces":["packages/*"]}'], ["packages/a/package.json", '{"name":"a"}'], ["sub/package.json", '{"name":"sub","workspaces":["packages/*"]}'], ["sub/etc/npmrc", "workspace=packages/a\n"], ["sub/packages/a/package.json", '{"name":"a"}'], ["justfile", "test *args:\n\techo {{args}}\n"], ["src/.k", ""]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "packages", "a", "lnk2"));
+  fs.symlinkSync(outside, path.join(repo, "sub", "packages", "a", "lnk2"));
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ["npm test --no-workspaces false lnk2/x.test.js", "npm --prefix sub test lnk2/x.test.js", "cd src && just test -d lnk/x", "cd src && just test --working-directory=lnk/x"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm test --no-workspaces", "npm version patch --no-workspaces", "npm test --no-workspaces --silent"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "packages", "sub", "justfile", "src", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

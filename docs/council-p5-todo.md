@@ -927,6 +927,13 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 209 (Opus 8, Sol 10): a moved nox reads a relative `--envdir` from the noxfile's directory and reuses
   the virtualenv there (`nox -f sub/noxfile.py -r --envdir envs`; main allows it too): once nox is moved, any
   `--envdir` (a prefix too) is the decider's.
+- Round 210 (Opus 10, Sol 10): nothing blocking; to the Neon gate.
+- Round 211 (Neon 7): nopt takes a word after `--no-workspaces` as its value (`npm test --no-workspaces false
+  lnk2/x`, workspaces on); npm reads `<prefix>/etc/npmrc`, which the moved check did not read at the prefix the
+  re-check judges at (`npm --prefix sub test lnk2/x` with `sub/etc/npmrc` naming a workspace); just hands options
+  after the recipe to the recipe (`cd src && just test -d lnk/x`). All three also allow on main. The off
+  spelling holds only where the next word is not `true`, `false`, `null` or `undefined` (any case) nor a run-time word; the call's own `etc/npmrc` is read;
+  just's own options count only before the recipe, as pnpm's, yarn's and bun's do.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

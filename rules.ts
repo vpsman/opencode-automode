@@ -6210,7 +6210,9 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     // module's recipe from the module's directory, which the check cannot tell from the call: every
     // just call counts as moved.)
     const firstPos = args.findIndex((a, k) => k < pre && !a.startsWith("-"));
-    const selEnd = /^(pnpm|yarn|bun)$/.test(name) && firstPos >= 0 ? firstPos : pre;
+    // (Round 211, Neon: just's own options too come only before the recipe, `just test -d lnk/x` hands
+    // `-d lnk/x` to the recipe.)
+    const selEnd = /^(pnpm|yarn|bun|just)$/.test(name) && firstPos >= 0 ? firstPos : pre;
     const yarnColon = name === "yarn" && args.some((a, k) => k < pre && !a.startsWith("-") && a.includes(":"));
     // (A selector anywhere before `--` may move the script; only those before the first operand are the
     // manager's own words, set aside below.)
@@ -6220,12 +6222,17 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     // three letters or more, of a selector's name counts as moved, but round 135's one off spelling,
     // `--no-workspaces` or `--workspaces=false`.)
     const SELECTOR_NAMES = ["workspace", "workspaces", "include-workspace-root", "prefix", "dir", "cwd", "filter", "filter-prod", "recursive", "workspace-root", "parallel", "sequential"];
-    const folds = (a: string) => {
-      if (/^(--no-workspaces|--workspaces=false)$/.test(a)) return false;
+    // (Round 211, Neon: nopt takes `true`, `false` (and, round 163, `null`, `undefined`) after a boolean flag
+    // as its value, `--no-workspaces false` is workspaces on: the off spelling holds only where the next word
+    // is none of those, in any case, nor built at run time.)
+    const folds = (a: string, k: number) => {
+      if (a === "--workspaces=false") return false;
+      const next = args[k + 1] ?? "";
+      if (a === "--no-workspaces" && !/^(true|false|null|undefined)$/i.test(next) && !/[$`]/.test(next)) return false;
       const w = a.replace(/^-+/, "").split("=")[0].toLowerCase().replace(/_/g, "-").replace(/^(no-)+/, "");
       return w.length >= 3 && SELECTOR_NAMES.some((n) => n.startsWith(w));
     };
-    const nopt = (name === "npm" || name === "pnpm") && args.slice(0, selEnd).some((a) => a.startsWith("-") && folds(a));
+    const nopt = (name === "npm" || name === "pnpm") && args.slice(0, selEnd).some((a, k) => a.startsWith("-") && folds(a, k));
     const selected = name === "just" || yarnColon || nopt || args.slice(0, pre).some((a) => takesValue(a) || withValue(a) || alone(a));
     // (Round 189, Opus: npm's workspace may come from its config, a project `.npmrc` with `workspace=a`,
     // or the environment: any workspace key in an npmrc from where the call stands up to `/`, or an
@@ -6247,6 +6254,9 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       // an npmrc `prefix=`, beside each node on the PATH, and npm's builtin one, as guard.ts's walk reads
       // them: a prefix the check cannot place, a `DESTDIR`, or a second chain past sixteen counts as moved.)
       if (process.env.DESTDIR) return true;
+      // (Round 211, Neon: a `--prefix` moves npm's global config to `<prefix>/etc/npmrc`, and the re-check
+      // judges at the prefix: the call's own directory's `etc/npmrc` is read too.)
+      if (scope.cwd) files.push(path.join(scope.cwd, "etc", "npmrc"));
       const prefixes: string[] = [];
       const place = (v: string): boolean => {
         if (!/^(\/|~\/(?!\/))[A-Za-z0-9_@./~-]*$/.test(v)) return false;
@@ -6361,7 +6371,7 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     if (moved) {
       const used = new Set<number>();
       args.forEach((a, i) => {
-        if (i >= (name === "just" ? pre : selEnd)) return;
+        if (i >= selEnd) return;
         if (takesValue(a)) {
           used.add(i);
           used.add(i + 1);
