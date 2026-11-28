@@ -754,6 +754,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   /tmp/x/Cargo.toml`) allow, as isLocal counts a temp directory as the session's own.
 - Round 167 (Opus 8, Sol 10): tox's own directory options (`--root`, `--workdir`, `--conf`) and nox's
   (`--envdir`, `--noxfile`) point them at a temp project as `cd` did: they are read as uv's `--project` is.
+- Round 168 (Opus 8, Sol 8): and their short spellings, tox's `-c` and nox's `-f` (`tox -rc /tmp/x/tox.ini`,
+  `nox -f projlink/noxfile.py`): read in any cluster, attached or `=` form, as the long ones are. These name a
+  place, not an interpreter, so they are read for a temp directory only (round 167 had put them among
+  the interpreter options, which sent an in-project `tox -c tox.ini` to the decider).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

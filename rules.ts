@@ -5900,41 +5900,50 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // (Round 15, Opus notes: uv's project, directory and env file in a temp directory too.)
   // (Project review 7, round 167, Opus: and their own directory options, tox's `--root`, `--workdir`,
   // `--conf`, nox's `--envdir`, `--noxfile`, as uv's `--project`.)
-  const longs = name === "tox" ? ["--discover", "--installpkg", "--root", "--workdir", "--conf"] : name === "nox" ? ["--force-python", "--force-pythons", "--extra-python", "--extra-pythons", "--envdir", "--noxfile"] : /^uvx?$/.test(name) ? ["--python", "--interpreter", "--project", "--directory", "--env-file"] : ["--python", "--interpreter"];
-  const short = name === "nox" ? "-P" : name === "tox" ? undefined : "-p";
+  const longs = name === "tox" ? ["--discover", "--installpkg"] : name === "nox" ? ["--force-python", "--force-pythons", "--extra-python", "--extra-pythons"] : /^uvx?$/.test(name) ? ["--python", "--interpreter", "--project", "--directory", "--env-file"] : ["--python", "--interpreter"];
+  const shorts = name === "nox" ? ["-P"] : name === "tox" ? [] : ["-p"];
+  // (Round 168, Sol, Opus: and the short spellings, tox's `-c` for `--conf`, nox's `-f` for
+  // `--noxfile`. These name a place, not an interpreter: read for a temp directory only.)
+  const placeLongs = name === "tox" ? ["--root", "--workdir", "--conf"] : name === "nox" ? ["--envdir", "--noxfile"] : [];
+  const placeShorts = name === "tox" ? ["-c"] : name === "nox" ? ["-f"] : [];
   const many = name === "tox" || name === "nox";
   // (Round 13, Sol: argparse takes any unambiguous prefix, `--di`, `--in`; an ambiguous one is an
   // error, so asking on it costs nothing.)
-  const isLong = (head: string) => head.startsWith("--") && head.length >= 3 && longs.some((o) => o.startsWith(head));
-  const named = args.flatMap((a, k) => {
-    const head = a.split("=")[0];
-    if (a === short || (isLong(a) && !a.includes("="))) {
-      const values: string[] = [];
-      for (let j = k + 1; j < args.length && (values.length === 0 || (many && !args[j].startsWith("-"))); j++) values.push(args[j]);
-      return values.length ? values : [""];
-    }
-    if (isLong(head) && a.includes("=")) return [a.slice(a.indexOf("=") + 1)];
-    // (Round 14, Opus: the letter anywhere in a cluster of the tool's flags, `nox -rP /tmp/x`,
-    // `uv venv -qp/tmp/x`: the rest of the word, or the next word(s).)
-    if (short !== undefined && /^(uv|uvx|virtualenv|nox)$/.test(name) && /^-[A-Za-z]/.test(a) && a.slice(1).includes(short[1])) {
-      const rest = a.slice(a.indexOf(short[1]) + 1).replace(/^=/, "");
-      if (rest) return [rest];
-      const values: string[] = [];
-      for (let j = k + 1; j < args.length && (values.length === 0 || (many && !args[j].startsWith("-"))); j++) values.push(args[j]);
-      return values.length ? values : [""];
-    }
-    return [];
-  });
+  const valuesOf = (longs: string[], shorts: string[]) => {
+    const isLong = (head: string) => head.startsWith("--") && head.length >= 3 && longs.some((o) => o.startsWith(head));
+    return args.flatMap((a, k) => {
+      const head = a.split("=")[0];
+      if (shorts.includes(a) || (isLong(a) && !a.includes("="))) {
+        const values: string[] = [];
+        for (let j = k + 1; j < args.length && (values.length === 0 || (many && !args[j].startsWith("-"))); j++) values.push(args[j]);
+        return values.length ? values : [""];
+      }
+      if (isLong(head) && a.includes("=")) return [a.slice(a.indexOf("=") + 1)];
+      // (Round 14, Opus: the letter anywhere in a cluster of the tool's flags, `nox -rP /tmp/x`,
+      // `uv venv -qp/tmp/x`: the rest of the word, or the next word(s).)
+      const letter = shorts.map((o) => o[1]).find((l) => /^(uv|uvx|virtualenv|nox|tox)$/.test(name) && /^-[A-Za-z]/.test(a) && a.slice(1).includes(l));
+      if (letter !== undefined) {
+        const rest = a.slice(a.indexOf(letter) + 1).replace(/^=/, "");
+        if (rest) return [rest];
+        const values: string[] = [];
+        for (let j = k + 1; j < args.length && (values.length === 0 || (many && !args[j].startsWith("-"))); j++) values.push(args[j]);
+        return values.length ? values : [""];
+      }
+      return [];
+    });
+  };
+  const named = valuesOf(longs, shorts);
+  const placed = valuesOf(placeLongs, placeShorts);
   // (Round 14, Sol: a value bash builds when the command runs, `for p in /tmp/x; do nox -P
   // "$p"; done`, is a place the check cannot tell: the decider's.)
-  const built = named.find((v) => /[$`]/.test(v));
+  const built = [...named, ...placed].find((v) => /[$`]/.test(v));
   if (built !== undefined) return classify(`${name} names its python or package with ${built}, a word built when the command runs`);
   // (Project review 7, round 166, Opus: uv, poetry, pdm, hatch, pipenv, tox and nox find the project
   // and its environment from where they run, `cd /tmp/x && uv run pytest`: a working directory in a
   // temp directory outside the project is the decider's, as `--project` there is.)
   if (/^(uvx?|poetry|pdm|hatch|pipenv|tox|nox)$/.test(name) && scope.cwd && inTmp(scope.cwd) && !(scope.root && within(scope.cwd, scope.root)) && originOf(scope.cwd, scope) === undefined) return classify(`${name} runs the python of the project where it runs, ${scope.cwd}, in a temp directory, which another program may have put there`);
   // (Round 37, Neon: a bare name is a path too, `uv run --project projlink`, a link into /tmp.)
-  for (const v of named) {
+  for (const v of [...named, ...placed]) {
     const p = resolveWord(v, scope);
     if (p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined) return classify(`${name} runs the python or installs the package at ${v}, in a temp directory, which another program may have put there`);
   }

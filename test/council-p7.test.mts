@@ -2176,3 +2176,22 @@ test("round 167 (Opus): tox's --root/--workdir/--conf and nox's --envdir/--noxfi
     fs.rmSync(x, { recursive: true, force: true });
   }
 });
+
+test("round 168 (Sol, Opus): tox's -c and nox's -f, in any cluster or attached spelling, are read as their long forms", async () => {
+  const x = fs.mkdtempSync(path.join(os.tmpdir(), "r168-"));
+  fs.writeFileSync(path.join(x, "tox.ini"), "[tox]\n");
+  fs.writeFileSync(path.join(x, "noxfile.py"), "\n");
+  fs.symlinkSync(x, path.join(repo, "projlink"));
+  try {
+    for (const c of [`tox -c ${x}/tox.ini`, `tox -c=${x}/tox.ini`, `tox -c${x}/tox.ini`, `tox -rc ${x}/tox.ini`, `tox -rc${x}/tox.ini`, `tox -e py -c ${x}/tox.ini`, `nox -f ${x}/noxfile.py`, `nox -rf ${x}/noxfile.py`, `nox -rf${x}/noxfile.py`, "tox -c projlink/tox.ini", "nox -f projlink/noxfile.py"]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["tox -e py", "nox -s tests", "tox -r -e py", "tox --root ."]);
+    fs.writeFileSync(path.join(repo, "tox.ini"), "[tox]\n");
+    fs.writeFileSync(path.join(repo, "noxfile.py"), "\n");
+    await new Promise((r) => setTimeout(r, 20));
+    await all("allow", ["tox -c tox.ini", "tox --conf tox.ini", "nox -f noxfile.py", "nox --noxfile noxfile.py"]);
+  } finally {
+    for (const f of ["tox.ini", "noxfile.py"]) fs.rmSync(path.join(repo, f), { force: true });
+    fs.rmSync(path.join(repo, "projlink"), { force: true });
+    fs.rmSync(x, { recursive: true, force: true });
+  }
+});
