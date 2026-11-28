@@ -890,6 +890,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   unknown directory; go by any package but `.`. The words handed to the binary (cargo's test-name words and
   those after `--`; go's after `-args`, and an unknown `-x=value`) but a plain flag, a numeric `--x=N` or a
   run-time word are then the decider's (an over-ask for a test name at a workspace root, accepted).
+- Round 202 (Opus 8, Sol 7): go's own parser hands the binary more than `-args` gives (`--` and all after it,
+  an unknown flag and all after it, `./pkg -config lnk/config`, and a word after a flag that follows the
+  package list, `./pkg -v lnk/config`); TOML allows `[ workspace ]` and dotted keys; cargo takes `-qp other`.
+  go's words are read as its parser splits them; any `workspace` outside a comment in the call's Cargo.toml,
+  and any short cluster holding `p` or `C`, count as moved.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

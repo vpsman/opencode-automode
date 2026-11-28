@@ -2651,3 +2651,20 @@ test("round 201 (Opus): cargo test/bench and go test run their binaries from the
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 202 (Sol, Opus): go hands the binary words past --, an unknown flag or a flag after the packages; cargo's workspace by any spelling and a selector in a cluster", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r202o-"));
+  for (const [f, c] of [["go.mod", "module g\n"], ["pkg/p_test.go", "package p\n"], ["ws/Cargo.toml", '[ workspace ]\nmembers = ["m"]\n'], ["ws/m/Cargo.toml", '[package]\nname = "m"\nversion = "0.1.0"\n'], ["cr/Cargo.toml", '[package]\nname = "cr"\nversion = "0.1.0"\n']]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "pkg", "lnk"));
+  fs.symlinkSync(outside, path.join(repo, "ws", "m", "lnk"));
+  try {
+    for (const c of ["go test ./pkg -config lnk/config", "go test ./pkg -- lnk/config", "go test ./pkg -v lnk/config", "go test ./pkg -count=1 lnk/config", "go test ./pkg -run TestX -v lnk/config", "cd ws && cargo test --test golden -- lnk/config", "cd cr && cargo test -qp other -- lnk/config"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["go test ./...", "go test ./pkg -v", "go test -v ./pkg", "go test ./... -run TestX -v", "go test ./pkg -update", "go test -timeout 30s ./pkg", "cd cr && cargo test -q -- --nocapture", "cd cr && cargo test foo"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["go.mod", "pkg", "ws", "cr"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

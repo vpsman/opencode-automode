@@ -5980,12 +5980,15 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     const end = args.indexOf("--", i);
     const pre = end < 0 ? args.length : end;
     const own = args.slice(0, pre);
-    const selector = own.some((a) => /^(-p|--package|--manifest-path|--workspace|--all|--exclude|-C)(=|$)/.test(a) || /^-p./.test(a) || /^-C./.test(a));
+    // (Round 202, Sol, Opus: and a selector in a cluster, `-qp other`: any short cluster holding `p` or `C`.)
+    const selector = own.some((a) => /^(-p|--package|--manifest-path|--workspace|--all|--exclude|-C)(=|$)/.test(a) || /^-[^-]*[pC]/.test(a));
     const here = (): boolean => {
       if (!scope.cwd) return false;
       try {
         const f = path.join(scope.cwd, "Cargo.toml");
-        return fs.statSync(f).isFile() && !/^[ \t]*\[workspace[\].]/m.test(fs.readFileSync(f, "utf8"));
+        // (Round 202, Sol: TOML allows `[ workspace ]`, a quoted or dotted key, `workspace.members = ...`:
+        // any `workspace` outside a comment counts.)
+        return fs.statSync(f).isFile() && !/^[^#\n]*workspace/im.test(fs.readFileSync(f, "utf8"));
       } catch {
         return false;
       }
@@ -6009,19 +6012,36 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     const pre = end < 0 ? args.length : end;
     const VAL = ["-run", "-bench", "-count", "-cpu", "-parallel", "-timeout", "-skip", "-tags", "-p", "-o", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir", "-covermode", "-coverpkg", "-benchtime", "-list", "-shuffle", "-fuzz", "-fuzztime", "-fuzzminimizetime", "-exec", "-gcflags", "-ldflags", "-asmflags", "-mod", "-modfile", "-overlay", "-pkgdir", "-toolexec", "-C", "-vet", "-memprofilerate", "-blockprofilerate", "-mutexprofilefraction", "-benchmem", "-failfast", "-json", "-v", "-cover", "-race", "-short", "-x", "-n", "-a", "-work", "-trimpath", "-buildvcs", "-installsuffix", "-linkshared", "-msan", "-asan", "-compiler", "-gccgoflags", "-buildmode", "-pgo", "-covermode"];
     const valued = new Set(VAL.slice(0, VAL.indexOf("-memprofilerate") + 3));
+    // (Round 202, Sol, Opus: go's own parser hands the binary more than `-args` gives: `--` and all after
+    // it, an unknown flag and all after it, `-config lnk/config`, and a word after a flag that follows the
+    // package list, `./pkg -v lnk/config`, with all after it.)
     const pkgs: string[] = [];
-    let unknown: string | undefined;
+    const handed: string[] = [];
+    let afterFlag = false;
     for (let k = 1; k < pre; k++) {
       const a = args[k];
       const flag = a.replace(/^--?/, "-").split("=")[0];
+      if (a === "--") {
+        handed.push(...args.slice(k + 1, pre));
+        break;
+      }
       if (a.startsWith("-")) {
-        if (!VAL.includes(flag) && !VAL.includes("-test." + flag.slice(1)) && !/^-test\./.test(flag) && a.includes("=")) unknown ??= a;
+        const known = VAL.includes(flag) || /^-test\./.test(flag);
+        if (!known) {
+          handed.push(...args.slice(k, pre));
+          break;
+        }
         if (valued.has(flag) && !a.includes("=")) k++;
+        if (pkgs.length) afterFlag = true;
+      } else if (pkgs.length && afterFlag) {
+        handed.push(...args.slice(k, pre));
+        break;
       } else pkgs.push(a);
     }
     const moved = !scope.cwd || pkgs.some((p) => p !== ".");
     if (!moved) return undefined;
-    const w = (end < 0 ? [] : args.slice(end + 1)).find((a) => !plainHanded(a)) ?? unknown;
+    if (end >= 0) handed.push(...args.slice(end + 1));
+    const w = handed.find((a) => !plainHanded(a));
     return w === undefined ? undefined : classify(`go test runs each test binary from its package's directory, not where the call stands, where it reads ${w}`);
   }
   // (Round 200, Opus: nox changes to its noxfile's real directory before any session runs, `cd src && nox
