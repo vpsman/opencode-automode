@@ -2532,3 +2532,8 @@ test("round 193 (Opus): a yarn rc key in any place on its line, and ~/.config/ya
     for (const f2 of ["package.json", ".yarnrc", "packages"]) fs.rmSync(path.join(repo, f2), { recursive: true, force: true });
   }
 });
+
+test("round 194 (Opus): yarn's --use-yarnrc in any place asks", async () => {
+  await all("ask", ["yarn test --use-yarnrc ci.rc lnk/passwd", "yarn test -- --use-yarnrc /tmp/e.rc", "yarn test --use-yarnrc=/tmp/e.rc", "yarn run test --use-yarnrc ci.rc", "yarn build --use-yarnrc ./ci.rc"]);
+  await all("allow", ["yarn test"]);
+});

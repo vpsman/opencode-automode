@@ -5941,6 +5941,10 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // (Round 184, Opus, Sol: a `..` anywhere in the word, `-r../outside/h.js`, `x:../y`, and in what the
   // call assigns a variable it names, `p=../x; npm test -- "$p"`.)
   const upward = (a: string) => /\.\./.test(a) || /\.\./.test(expandVars(a, scope));
+  // (Round 194, Opus: yarn loads the rc file `--use-yarnrc` names from any place in the call, past `--`
+  // too, and its `yarn-path` runs a program, its `--cwd` moves the script: it asks, as npm's
+  // `--userconfig` does.)
+  if (name === "yarn" && args.some((a) => /^--use-yarnrc(=|$)/.test(a))) return ask("yarn --use-yarnrc loads a config file that may name the program yarn runs or where it runs");
   if (/^(npm|pnpm|yarn|bun|just)$/.test(name) && args.some(upward)) return classify(`${name} reads ${args.find(upward)} from its package's root, not from where the call stands`);
   // (Round 185, Sol, Opus: and any relative word, `cd src && npm test lnk/x.test.js` with a link at the
   // root: where the call stands holds no package.json (justfile), the tool runs from a directory above,
