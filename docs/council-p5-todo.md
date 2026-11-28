@@ -857,6 +857,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   pnpm's root found by `package.yaml`, `package.json5` or `pnpm-workspace.yaml`: yarn's words are read
   expanded and a yarn word still built at run time asks (yarn reads every word for that option); pnpm's
   root check counts its other manifests and its workspace file.
+- Round 196 (Opus 9, Sol 8): `pnpm exec -r pytest t.py` (and `--recursive`, `--filter`, `-w`, `--parallel`
+  among exec's own words) runs the command in each package it picks, where the checks did not read its
+  words (main allows it too); and npm passes over a `package.json` that is not a regular file (a directory,
+  a FIFO, a dangling link), `cd src && npm test lnk/x.test.js` with `src/package.json/`: a pnpm exec with a
+  selector is the decider's (closed bluntly), a selector also ends the runs-here relief for `exec`/`dlx` in
+  the moved check, and a non-regular `package.json` from where the call stands up to `/` counts as moved.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

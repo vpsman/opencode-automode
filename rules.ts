@@ -4832,6 +4832,11 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
       const from = lead + 1;
       const k = leadingOptions(args, RUNNER_OPTIONS[name] ?? {}, from);
       if (k < 0) return worst(verdict, classify(`${name} ${RUNNERS[name]} with an option the rules do not model`));
+      // (Round 196, Sol, closed bluntly: a selector, `pnpm exec -r pytest t.py`, `pnpm -w exec`, `--filter`,
+      // runs the command in each package it picks, where its words name other files than the checks
+      // read: the decider's.)
+      const pnpmSel = (w: string) => /^-[^-]*[rwF]/.test(w) || /^--(recursive|parallel|sequential|workspace-root|filter|filter-prod)(=|$)/.test(w);
+      if (name === "pnpm" && args.slice(0, k).some(pnpmSel)) return worst(verdict, classify(`pnpm ${RUNNERS[name]} with a selector runs the command in other packages, where the checks do not read its words`));
       // (Project review 6, Opus: the runner's own words, before the command it runs, name places
       // too, `uv run --project .. pytest`, `uv run -p ../venv/bin/python pytest`.)
       if (PROJECT_TOOLS.has(name)) {
@@ -6056,7 +6061,30 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
         }
       });
     };
-    const moved = !scope.cwd || (!holds(scope.cwd) && above) || selected || npmrcWorkspace() || yarnrcMoves();
+    // (Round 196, Opus: npm stops its walk only at a package.json that is a regular file; one that is a
+    // directory, a FIFO or a dangling link, from where the call stands up to `/`, counts as moved.)
+    const oddManifest = (): boolean => {
+      if (!/^(npm|yarn|bun)$/.test(name)) return false;
+      for (let d = scope.cwd, k = 0; d && k < 64; k++) {
+        const f = path.join(d, "package.json");
+        let there = false;
+        try {
+          fs.lstatSync(f);
+          there = true;
+        } catch {}
+        if (there) {
+          try {
+            if (!fs.statSync(f).isFile()) return true;
+          } catch {
+            return true;
+          }
+        }
+        if (path.dirname(d) === d) break;
+        d = path.dirname(d);
+      }
+      return false;
+    };
+    const moved = !scope.cwd || (!holds(scope.cwd) && above) || selected || npmrcWorkspace() || yarnrcMoves() || oddManifest();
     if (moved) {
       const used = new Set<number>();
       args.forEach((a, i) => {
@@ -6068,7 +6096,9 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       });
       const pos = args.flatMap((a, i) => (a.startsWith("-") || used.has(i) ? [] : [i]));
       const first = args[pos[0] ?? -1] ?? "";
-      const runsHere = name !== "just" && (/^(exec|x|dlx|create|init)$/.test(first) || (name === "bun" && first === "test"));
+      // (Round 196, Sol: a selector sends `exec` too to each package it picks, `pnpm exec -r pytest t.py`,
+      // `npm exec -ws`, `pnpm --filter web exec`: only an unselected call runs where it stands.)
+      const runsHere = name !== "just" && !selected && (/^(exec|x|dlx|create|init)$/.test(first) || (name === "bun" && first === "test"));
       const skip = name !== "just" && /^(run|run-script|rum|urn)$/.test(first) ? 2 : 1;
       const own = new Set(pos.slice(0, skip));
       // (A word built at run time is the program's own argument, `npm test -- "$x"`, by design.)

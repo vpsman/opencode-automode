@@ -2554,3 +2554,19 @@ test("round 195 (Sol, Opus): yarn's --use-yarnrc held by a variable or a run-tim
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 196 (Sol, Opus): pnpm exec with a selector runs in other packages; a package.json that is not a regular file moves npm's root", async () => {
+  await all("ask", ["pnpm exec --recursive pytest test_empty.py", "pnpm exec -r prettier --write cfg/a.json", "pnpm exec --parallel tsc", "pnpm exec --filter=web pytest t.py"]);
+  await all("allow", ["pnpm exec tsc"]);
+  const outside = fs.mkdtempSync(path.join(base, "r196o-"));
+  fs.writeFileSync(path.join(repo, "package.json"), '{"scripts":{"test":"node t.js"}}');
+  fs.mkdirSync(path.join(repo, "src", "package.json"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ["cd src && npm test lnk/x.test.js", "cd src && npm test -- --config lnk/c.js"]) assert.notEqual(await decide(c), "allow", c);
+    assert.equal(await decide("cd src && npm test"), "allow");
+  } finally {
+    for (const f of ["src", "lnk", "package.json"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
