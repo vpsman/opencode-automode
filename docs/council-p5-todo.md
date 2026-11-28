@@ -839,6 +839,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   npm): the package-root check reads npmrc files with npmrcKeys (moved into rules.ts, guard.ts and
   decide.ts import it), counting a workspace, userconfig, globalconfig or `$` key, an unreadable line or a
   file that is not regular, from where the call stands up to `/` and the user's own.
+- Round 191 (Opus 8, Sol 10): yarn classic's `.yarnrc` takes `--cwd packages/a`, which moves the script as npm's
+  npmrc workspace does: a `.yarnrc` from where the call stands up to `/`, or the user's, holding `cwd` or
+  not a regular file, counts as moved.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -6007,7 +6007,31 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
         return typeof keys === "string" || !!keys?.some(named);
       });
     };
-    const moved = !scope.cwd || (!holds(scope.cwd) && above) || selected || npmrcWorkspace();
+    // (Round 191, Opus: yarn classic's `.yarnrc` takes `--cwd`, which starts it again from that directory:
+    // a `.yarnrc` from where the call stands up to `/`, or the user's, holding `cwd`, or not a regular
+    // file, counts as moved.)
+    const yarnrcMoves = (): boolean => {
+      if (name !== "yarn") return false;
+      const files = [path.join(os.homedir(), ".yarnrc")];
+      for (let d = scope.cwd, k = 0; d && k < 64; k++) {
+        files.push(path.join(d, ".yarnrc"));
+        if (path.dirname(d) === d) break;
+        d = path.dirname(d);
+      }
+      return files.some((f) => {
+        try {
+          fs.lstatSync(f);
+        } catch {
+          return false;
+        }
+        try {
+          return !fs.statSync(f).isFile() || /cwd/i.test(fs.readFileSync(f, "utf8"));
+        } catch {
+          return true;
+        }
+      });
+    };
+    const moved = !scope.cwd || (!holds(scope.cwd) && above) || selected || npmrcWorkspace() || yarnrcMoves();
     if (moved) {
       const used = new Set<number>();
       args.forEach((a, i) => {

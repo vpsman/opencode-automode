@@ -2450,3 +2450,21 @@ test("round 190 (Opus): a project npmrc read as npm reads it, an escaped workspa
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 191 (Opus): a .yarnrc that sets --cwd moves yarn's script", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r191o-"));
+  fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["packages/*"],"scripts":{"test":"node --test"}}');
+  fs.mkdirSync(path.join(repo, "packages", "a"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "packages", "a", "package.json"), '{"name":"a","scripts":{"test":"node --test"}}');
+  fs.symlinkSync(outside, path.join(repo, "packages", "a", "lnk"));
+  fs.writeFileSync(path.join(repo, ".yarnrc"), "--cwd packages/a\n");
+  try {
+    for (const c of ["yarn test lnk/x.test.js", "yarn run test lnk/x.test.js", "yarn test t.test.js"]) assert.notEqual(await decide(c), "allow", c);
+    assert.equal(await decide("yarn test"), "allow");
+    fs.writeFileSync(path.join(repo, ".yarnrc"), "registry \"https://registry.yarnpkg.com\"\n");
+    assert.equal(await decide("yarn test t.test.js"), "allow");
+  } finally {
+    for (const f of ["package.json", ".yarnrc", "packages"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
