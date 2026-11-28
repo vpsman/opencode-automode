@@ -2069,3 +2069,21 @@ test("round 155 (Sol, Opus): an inherited PREFIX is read as npm's global prefix,
     for (const f of [pfx, path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 156 (Opus): a bare ~ prefix is not the home directory (npm expands ~/ only), so it starts the walk", async () => {
+  const was = { PREFIX: process.env.PREFIX, npm_config_prefix: process.env.npm_config_prefix };
+  try {
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","workspaces":["../sib"],"scripts":{"test":"echo root"}}');
+    fs.writeFileSync(path.join(repo, ".npmrc"), "prefix=~\n");
+    assert.notEqual(await decide("npm test"), "allow");
+    fs.rmSync(path.join(repo, ".npmrc"));
+    process.env.PREFIX = "~";
+    assert.notEqual(await decide("npm test"), "allow");
+    delete process.env.PREFIX;
+    process.env.npm_config_prefix = "~";
+    assert.notEqual(await decide("npm run test"), "allow");
+  } finally {
+    for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    for (const f of [path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});

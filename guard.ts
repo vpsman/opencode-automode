@@ -8362,8 +8362,9 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         // it runs, and a prefix may name itself: only an absolute (or `~/`) prefix of plain
         // characters is placed, and each is read once; any other starts the walk.)
         const prefixAt = (value: string, _base: string) => {
-          if (!/^(\/|~\/|~$)[A-Za-z0-9_@./~-]*$/.test(value)) return false;
-          const at = path.resolve(value.replace(/^~(?=\/|$)/, os.homedir()));
+          // (Round 156, Opus: npm expands `~/` only; a bare `~` is a directory named `~` where it runs.)
+          if (!/^(\/|~\/)[A-Za-z0-9_@./~-]*$/.test(value)) return false;
+          const at = path.resolve(value.replace(/^~(?=\/)/, os.homedir()));
           if (!prefixes.includes(at)) prefixes.push(at);
           return true;
         };

@@ -717,6 +717,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 155 (Opus 9, Sol 8): npm's global prefix is `PREFIX` where the environment sets it, and `DESTDIR`
   goes in front of the default one: an inherited `PREFIX` is placed as a prefix is, an inherited
   `DESTDIR` starts the walk, and npm's builtin config (`npmrc` in its package directory) is read too.
+- Round 156 (Opus 9, Sol 10): npm expands `~/` only, so a bare `~` prefix is a directory named `~` where it
+  runs (reproduced with npm 11.19.1): only `/...` and `~/...` are placed; a bare `~` starts the walk.
+  Known and accepted: corepack's and other wrappers' npm resolve to the wrapper, not npm's own builtin
+  config; PATH entries that are not absolute are not looked through.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
