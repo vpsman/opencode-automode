@@ -2352,3 +2352,23 @@ test("round 185 (Sol, Opus): from a directory without package.json (justfile), a
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 186 (Opus, Sol): an unknown directory, a workspace or directory selector, a justfile in any case, and attached short values send an npm-family or just call's other words to the decider", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r186o-"));
+  fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["packages/*"],"scripts":{"test":"node t.js","build":"node b.js"}}');
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "packages", "a"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "packages", "a", "package.json"), '{"name":"a","scripts":{"test":"node t.js"}}');
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  fs.symlinkSync(outside, path.join(repo, "packages", "a", "lnk2"));
+  try {
+    for (const c of ["(cd src; npm test lnk/x.test.js)", "(cd src && npm test lnk/x.test.js)", "cd src && (npm test lnk/x.test.js)", "(cd src; pnpm test lnk/x)", "npm test -w packages/a lnk2/x.test.js", "npm test --workspace packages/a -- lnk2/x", "npm run test --workspace a -- lnk2/x", "npm test -ws lnk2/x", "npm test --workspaces lnk2/x", "npm test --prefix packages/a lnk2/x", "npm test --prefix=packages/a lnk2/x", "pnpm test -C packages/a lnk2/x", "pnpm -F a test lnk2/x", "pnpm -r test lnk2/x", "yarn test --cwd packages/a lnk2/x", "cd src && npm test -- -cconfig --collect-only"]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["npm test", "npm run build -ws", "npm test -w a", "cd src && npm test -- --silent", "cd src && npm test -- -s", "npm test -- src/a.test.js"]);
+    fs.rmSync(path.join(repo, "package.json"));
+    fs.writeFileSync(path.join(repo, "JustFile"), "test:\n\techo t\n");
+    assert.notEqual(await decide("cd src && just test lnk/x"), "allow");
+  } finally {
+    for (const f of ["package.json", "JustFile", "src", "packages", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

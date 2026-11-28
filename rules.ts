@@ -5918,23 +5918,46 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // root: where the call stands holds no package.json (justfile), the tool runs from a directory above,
   // and every word but its subcommand, its script and plain flags is read from a place the check does
   // not: the decider's. `exec`, `dlx` and bun's own `bun test` run where the call stands.)
-  if (/^(npm|pnpm|yarn|bun|just)$/.test(name) && scope.cwd) {
-    const marks = name === "just" ? ["justfile", "Justfile", ".justfile", "JUSTFILE"] : ["package.json"];
-    const holds = (d: string) => marks.some((m) => fs.existsSync(path.join(d, m)));
+  // (Round 186, Opus, Sol: and where the call's directory is not known, `(cd src; npm test lnk/x)`; where a
+  // selector moves the script, `npm test -w packages/a lnk2/x`, `--prefix`, `pnpm -C`, `-F`, `-r`; a
+  // justfile named in any case, `JustFile`; and only `--word` and a one-letter `-x` count as plain flags,
+  // `-cconfig` holds a value.)
+  if (/^(npm|pnpm|yarn|bun|just)$/.test(name)) {
+    const holds = (d: string) => {
+      if (name !== "just") return fs.existsSync(path.join(d, "package.json"));
+      try {
+        return fs.readdirSync(d).some((e) => /^\.?justfile$/i.test(e));
+      } catch {
+        return false;
+      }
+    };
     let above = false;
-    for (let d = path.dirname(scope.cwd), k = 0; k < 64 && !above; k++) {
+    if (scope.cwd) for (let d = path.dirname(scope.cwd), k = 0; k < 64 && !above; k++) {
       above = holds(d);
       if (path.dirname(d) === d) break;
       d = path.dirname(d);
     }
-    if (!holds(scope.cwd) && above) {
-      const pos = args.flatMap((a, i) => (a.startsWith("-") ? [] : [i]));
+    const SELECT = /^(-w|--workspace|--prefix|-C|--dir|--cwd|--filter|--filter-prod|-F)$/;
+    const SELECT_EQ = /^(--workspace|--prefix|--dir|--cwd|--filter|--filter-prod|-w|-C|-F)=/;
+    const SELECT_ALONE = /^(-ws|--workspaces|-r|--recursive|--include-workspace-root|-iwr)$/;
+    const selected = name !== "just" && args.some((a) => SELECT.test(a) || SELECT_EQ.test(a) || SELECT_ALONE.test(a) || /^-C./.test(a));
+    const moved = !scope.cwd || (!holds(scope.cwd) && above) || selected;
+    if (moved) {
+      const used = new Set<number>();
+      args.forEach((a, i) => {
+        if (SELECT.test(a)) {
+          used.add(i);
+          used.add(i + 1);
+        } else if (SELECT_EQ.test(a) || SELECT_ALONE.test(a) || /^-C./.test(a)) used.add(i);
+      });
+      const pos = args.flatMap((a, i) => (a.startsWith("-") || used.has(i) ? [] : [i]));
       const first = args[pos[0] ?? -1] ?? "";
       const runsHere = name !== "just" && (/^(exec|x|dlx|create|init)$/.test(first) || (name === "bun" && first === "test"));
       const skip = name !== "just" && /^(run|run-script|rum|urn)$/.test(first) ? 2 : 1;
       const own = new Set(pos.slice(0, skip));
-      const rest = args.filter((a, i) => !own.has(i) && a !== "--" && !/^--?[A-Za-z][\w-]*$/.test(a));
-      if (!runsHere && rest.length) return classify(`${name} runs from the directory above that holds its ${marks[0]}, where it reads ${rest[0]}`);
+      // (A word built at run time is the program's own argument, `npm test -- "$x"`, by design.)
+      const rest = args.filter((a, i) => !own.has(i) && !used.has(i) && a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !/[$`]/.test(a));
+      if (!runsHere && rest.length) return classify(`${name} runs from another directory than the call stands in, where it reads ${rest[0]}`);
     }
   }
   if (!/^(uv|uvx|pip3?|pipx|virtualenv|poetry|pdm|hatch|pipenv|tox|nox)$/.test(name)) return undefined;

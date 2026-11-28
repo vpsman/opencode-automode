@@ -814,6 +814,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   place (`cd src && npm test lnk/x.test.js` through a root link; reproduced with npm): where the call
   stands holds no package.json (justfile), every word but the subcommand, the script and plain flags is
   the decider's. `exec`, `dlx`, `create`, `init` and `bun test` run where the call stands.
+- Round 186 (Opus 7, Sol 8): the root check skipped an unknown directory (`(cd src; npm test lnk/x)`, reproduced),
+  a selector after the subcommand (`npm test -w packages/a lnk2/x`, `-ws`, `--prefix`, `pnpm -C`, `-F`, `-r`,
+  reproduced), a justfile named in another case (`JustFile`), and attached short values (`-cconfig`): it
+  now applies where the directory is unknown or a selector moves the script too, finds a justfile in any
+  case, and counts only `--word` and a one-letter `-x` as plain flags (the selector and its value aside).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

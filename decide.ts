@@ -5575,7 +5575,11 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
         const rest = withoutGlobals(name, cmd.argv.slice(p + 1));
         if (!rest) continue;
         const own = cmd.argv.slice(p).join(" ");
-        const words = [cmd.argv[p], ...rest].map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(" ");
+        // (Round 186, Opus: a workspace selector before the subcommand moves the script too, `pnpm -F a
+        // test lnk2/x`: it is kept, after the rest, so the rules see the call is moved.)
+        const removedEarly = cmd.argv.slice(p + 1, cmd.argv.length - rest.length);
+        const selWords = removedEarly.flatMap((w, i) => (/^(-w|--workspace|-F|--filter|--filter-prod)$/.test(w) ? [w, removedEarly[i + 1] ?? ""] : /^(-w|--workspace|-F|--filter|--filter-prod)=|^(-ws|--workspaces|-r|--recursive)$/.test(w) ? [w] : []));
+        const words = [cmd.argv[p], ...rest, ...selWords].map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(" ");
         // (Project review 7, round 81, Sol: a global option that changes the directory, `go -C sub`,
         // `pnpm --dir web`, `npm --prefix x`, moves where the operands are read from: judged there,
         // and no allow where the place is built at run time.)
