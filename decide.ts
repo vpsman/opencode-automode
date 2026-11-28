@@ -5578,7 +5578,8 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
         // (Round 186, Opus: a workspace selector before the subcommand moves the script too, `pnpm -F a
         // test lnk2/x`: it is kept, after the rest, so the rules see the call is moved.)
         const removedEarly = cmd.argv.slice(p + 1, cmd.argv.length - rest.length);
-        const selWords = removedEarly.flatMap((w, i) => (/^(-w|--workspace|-F|--filter|--filter-prod)$/.test(w) ? [w, removedEarly[i + 1] ?? ""] : /^(-w|--workspace|-F|--filter|--filter-prod)=|^(-ws|--workspaces|-r|--recursive)$/.test(w) ? [w] : []));
+        // (Round 187: pnpm's `-w` is `--workspace-root`, with no value.)
+        const selWords = removedEarly.flatMap((w, i) => (name === "pnpm" && /^(-w|--workspace-root)$/.test(w) ? [w] : /^(-w|--workspace|-F|--filter|--filter-prod)$/.test(w) ? [w, removedEarly[i + 1] ?? ""] : /^(-w|--workspace|-F|--filter|--filter-prod)=|^(-ws|--workspaces|-r|--recursive|--workspace-root)$/.test(w) ? [w] : []));
         const words = [cmd.argv[p], ...rest, ...selWords].map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(" ");
         // (Project review 7, round 81, Sol: a global option that changes the directory, `go -C sub`,
         // `pnpm --dir web`, `npm --prefix x`, moves where the operands are read from: judged there,

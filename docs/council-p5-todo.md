@@ -819,6 +819,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   reproduced), a justfile named in another case (`JustFile`), and attached short values (`-cconfig`): it
   now applies where the directory is unknown or a selector moves the script too, finds a justfile in any
   case, and counts only `--word` and a one-letter `-x` as plain flags (the selector and its value aside).
+- Round 187 (Opus 7, Sol 8): a script's own `--filter lnk/x` after `--` was taken for a selector, pnpm's `-w` and
+  `--workspace-root` (no value; the root) were read as npm's `-w <name>`, just's `-f`/`--justfile`/recipe path
+  and yarn's `run -T` move the script too: selectors are read only before `--`, by each manager's own
+  table, and just with another justfile or a recipe path counts as moved.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

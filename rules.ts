@@ -5937,18 +5937,28 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       if (path.dirname(d) === d) break;
       d = path.dirname(d);
     }
-    const SELECT = /^(-w|--workspace|--prefix|-C|--dir|--cwd|--filter|--filter-prod|-F)$/;
-    const SELECT_EQ = /^(--workspace|--prefix|--dir|--cwd|--filter|--filter-prod|-w|-C|-F)=/;
-    const SELECT_ALONE = /^(-ws|--workspaces|-r|--recursive|--include-workspace-root|-iwr)$/;
-    const selected = name !== "just" && args.some((a) => SELECT.test(a) || SELECT_EQ.test(a) || SELECT_ALONE.test(a) || /^-C./.test(a));
+    // (Round 187, Sol, Opus: selectors only before `--`, where the manager reads them, and by the
+    // manager: pnpm's `-w`/`--workspace-root` take no value and move to the root, yarn's `run -T`;
+    // just picks another justfile with `-f`, `-d` or a recipe path, `just packages/a/test`.)
+    const end = args.indexOf("--");
+    const pre = end < 0 ? args.length : end;
+    const VAL: Record<string, string[]> = { npm: ["-w", "--workspace", "--prefix"], pnpm: ["-C", "--dir", "-F", "--filter", "--filter-prod"], yarn: ["--cwd"], bun: ["--cwd", "--filter", "-F"], just: ["-f", "--justfile", "-d", "--working-directory"] };
+    const ALONE: Record<string, string[]> = { npm: ["-ws", "--workspaces", "-iwr", "--include-workspace-root"], pnpm: ["-w", "--workspace-root", "-r", "--recursive", "--parallel", "--sequential"], yarn: ["-T", "--top-level"], bun: [], just: [] };
+    const takesValue = (a: string) => VAL[name].includes(a);
+    const withValue = (a: string) => VAL[name].some((o) => a.startsWith(o + "=")) || (name === "pnpm" && /^-[CF]./.test(a)) || (name === "just" && /^-[fd]./.test(a));
+    const alone = (a: string) => ALONE[name].includes(a);
+    const firstPos = args.findIndex((a, k) => k < pre && !a.startsWith("-"));
+    const justMoved = name === "just" && (args.slice(0, pre).some((a) => /^(-f|--justfile|-d|--working-directory)(=|$)|^-[fd]./.test(a)) || (firstPos >= 0 && args[firstPos].includes("/")));
+    const selected = justMoved || args.slice(0, pre).some((a) => takesValue(a) || withValue(a) || alone(a));
     const moved = !scope.cwd || (!holds(scope.cwd) && above) || selected;
     if (moved) {
       const used = new Set<number>();
       args.forEach((a, i) => {
-        if (SELECT.test(a)) {
+        if (i >= pre) return;
+        if (takesValue(a)) {
           used.add(i);
           used.add(i + 1);
-        } else if (SELECT_EQ.test(a) || SELECT_ALONE.test(a) || /^-C./.test(a)) used.add(i);
+        } else if (withValue(a) || alone(a)) used.add(i);
       });
       const pos = args.flatMap((a, i) => (a.startsWith("-") || used.has(i) ? [] : [i]));
       const first = args[pos[0] ?? -1] ?? "";
