@@ -2253,3 +2253,13 @@ test("round 174 (Neon): the global-options re-check judges where the call stands
     fs.rmSync(other, { recursive: true, force: true });
   }
 });
+
+test("round 175 (Opus): uv's --directory in any position goes to the decider", async () => {
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  try {
+    for (const c of ["cd sub && uv lock --directory .. --config-file ../evil.toml", "cd sub && uv pip compile --directory .. -e ../evilpkg", "cd sub && uv pip compile --directory=.. requirements.in -c ../c.txt", "uv pip compile --directory sub -e ./lnk", "uv pip compile requirements.in --directory sub -c ./clnk", "uv lock --directory sub --config-file lnk/uv.toml"]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["uv lock", "cd sub && uv lock"]);
+  } finally {
+    fs.rmSync(path.join(repo, "sub"), { recursive: true, force: true });
+  }
+});

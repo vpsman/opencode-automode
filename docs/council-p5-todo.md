@@ -776,6 +776,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   second directory option is no allow from it, and the words are judged where the call stands too, the
   stricter verdict holding; and uv's attached short values with a relative or bare link (`-e./lnk`,
   `-elnk`) are read as every suffix after the option letters.
+- Round 175 (Opus 8, Sol 10): uv's `--directory` after the subcommand moves where it resolves relative paths
+  (`cd sub && uv pip compile --directory .. -e ../evilpkg` built a package outside the project), which the
+  rules read from where the call stands: a uv call with `--directory` in any position is the decider's.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

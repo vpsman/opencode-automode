@@ -5965,6 +5965,10 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   const placed = [...valuesOf(placeLongs, placeShorts).map(fileOff), ...uvWords];
   // (Round 14, Sol: a value bash builds when the command runs, `for p in /tmp/x; do nox -P
   // "$p"; done`, is a place the check cannot tell: the decider's.)
+  // (Round 175, Opus: uv's `--directory` after the subcommand moves where it resolves its relative
+  // paths, `uv pip compile --directory .. -e ../pkg`, which the rules read from where the call
+  // stands: in any position, it is the decider's, as `uv run --directory` is.)
+  if (/^uvx?$/.test(name) && args.some((a) => /^--directory(=|$)/.test(a))) return classify(`${name} --directory moves where it reads the paths it is given`);
   const built = [...named, ...placed].find((v) => /[$`]/.test(v));
   if (built !== undefined) return classify(`${name} names its python or package with ${built}, a word built when the command runs`);
   // (Project review 7, round 166, Opus: uv, poetry, pdm, hatch, pipenv, tox and nox find the project
