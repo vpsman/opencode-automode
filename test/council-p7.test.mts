@@ -2570,3 +2570,17 @@ test("round 196 (Sol, Opus): pnpm exec with a selector runs in other packages; a
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 197 (Opus): pnpm exec runs from the package root it finds, so its words are read from there", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r197o-"));
+  fs.writeFileSync(path.join(repo, "package.json"), "{}");
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ["cd src && pnpm exec vitest run lnk/x.test.ts", "cd src && pnpm exec jest lnk", "cd src && pnpm exec tsc -p lnk", "cd src && pnpm exec pytest lnk/x.py"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cd src && pnpm exec tsc", "cd src && pnpm exec tsc --noEmit", "pnpm exec tsc"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["src", "lnk", "package.json"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

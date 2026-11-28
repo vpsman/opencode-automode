@@ -4846,7 +4846,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
         if (built !== undefined) verdict = worst(verdict, classify(`${name} ${RUNNERS[name]} ${built}: a word built at run time, which may name the program or the project it runs`));
         const own = projectToolPlaces(name, args.slice(0, k), scope, dyn);
         if (own) verdict = worst(verdict, own);
-        const py = tempPython(name, args.slice(0, k), scope);
+        // (Round 197, Opus: pnpm's exec runs from the package root it finds, not where the call stands:
+        // its whole line goes to the moved check, as `pnpm test`'s does.)
+        const py = tempPython(name, name === "pnpm" ? args : args.slice(0, k), scope);
         if (py) verdict = worst(verdict, py);
         if (verdict.action === "ask") return verdict;
       }
@@ -6098,8 +6100,10 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       const first = args[pos[0] ?? -1] ?? "";
       // (Round 196, Sol: a selector sends `exec` too to each package it picks, `pnpm exec -r pytest t.py`,
       // `npm exec -ws`, `pnpm --filter web exec`: only an unselected call runs where it stands.)
-      const runsHere = name !== "just" && !selected && (/^(exec|x|dlx|create|init)$/.test(first) || (name === "bun" && first === "test"));
-      const skip = name !== "just" && /^(run|run-script|rum|urn)$/.test(first) ? 2 : 1;
+      // (Round 197, Opus: but pnpm's exec changes to the root first, `cd src && pnpm exec vitest run
+      // lnk/x.test.ts`: its words after the program are read from there.)
+      const runsHere = name !== "just" && !selected && ((/^(exec|x|dlx|create|init)$/.test(first) && !(name === "pnpm" && first === "exec")) || (name === "bun" && first === "test"));
+      const skip = name !== "just" && (/^(run|run-script|rum|urn)$/.test(first) || (name === "pnpm" && first === "exec")) ? 2 : 1;
       const own = new Set(pos.slice(0, skip));
       // (A word built at run time is the program's own argument, `npm test -- "$x"`, by design.)
       // (Round 189, Opus: a variable the call assigns is expanded first, `p=lnk/x; npm test -- $p`; only a
