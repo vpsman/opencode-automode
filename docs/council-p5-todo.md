@@ -853,6 +853,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 194 (Opus 8, Sol 10): yarn loads the rc file `--use-yarnrc` names from any place in the call, past `--`
   too, whose `yarn-path` runs a program and whose `--cwd` moves the script: `--use-yarnrc` in any place asks,
   as npm's `--userconfig` does.
+- Round 195 (Opus 8, Sol 8): a variable holding `--use-yarnrc` (`x=--use-yarnrc; yarn test -- "$x" f`), and
+  pnpm's root found by `package.yaml`, `package.json5` or `pnpm-workspace.yaml`: yarn's words are read
+  expanded and a yarn word still built at run time asks (yarn reads every word for that option); pnpm's
+  root check counts its other manifests and its workspace file.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

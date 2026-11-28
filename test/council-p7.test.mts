@@ -2537,3 +2537,20 @@ test("round 194 (Opus): yarn's --use-yarnrc in any place asks", async () => {
   await all("ask", ["yarn test --use-yarnrc ci.rc lnk/passwd", "yarn test -- --use-yarnrc /tmp/e.rc", "yarn test --use-yarnrc=/tmp/e.rc", "yarn run test --use-yarnrc ci.rc", "yarn build --use-yarnrc ./ci.rc"]);
   await all("allow", ["yarn test"]);
 });
+
+test("round 195 (Sol, Opus): yarn's --use-yarnrc held by a variable or a run-time word asks; pnpm's root by package.yaml or package.json5 moves the script", async () => {
+  await all("ask", ['x=--use-yarnrc; yarn test -- "$x" settings.rc', 'x=--use-yarnrc=settings.rc; yarn test -- "$x"', 'yarn test -- "$x"']);
+  const outside = fs.mkdtempSync(path.join(base, "r195o-"));
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const m of ["package.yaml", "package.json5"]) {
+      fs.writeFileSync(path.join(repo, m), "scripts: {test: node --test}\n");
+      assert.notEqual(await decide("cd src && pnpm test lnk/x.test.js"), "allow", m);
+      fs.rmSync(path.join(repo, m));
+    }
+  } finally {
+    for (const f of ["src", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
