@@ -6087,6 +6087,10 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     } catch {}
     const moved = !scope.cwd || linked || args.slice(0, pre).some((a) => /^-[^-]*f/.test(a) || prefixOf(a, ["--noxfile"]));
     if (!moved) return undefined;
+    // (Round 209, Opus: a moved nox reads a relative `--envdir` from the noxfile's directory and reuses the
+    // virtualenv there: any `--envdir` (a prefix too) is the decider's once nox is moved.)
+    const envdir = args.slice(0, pre).find((a) => /^--envdir(=|$)/.test(a) || prefixOf(a, ["--envdir"]));
+    if (envdir) return classify(`nox runs its sessions from its noxfile's directory, where it reads ${envdir}`);
     const NOXVAL = ["-f", "--noxfile", "--envdir"];
     const handedNox: string[] = [];
     for (let k = 0; k < args.length; k++) {

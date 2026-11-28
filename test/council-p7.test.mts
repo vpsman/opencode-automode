@@ -2753,3 +2753,19 @@ test("round 208 (Neon): pnpm --parallel, hatch's handed options, go's -C after t
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 209 (Opus): a moved nox reads --envdir from the noxfile's directory", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r209o-"));
+  for (const [f, c] of [["sub/noxfile.py", "import nox\n"], ["noxfile.py", "import nox\n"]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "sub", "envs"));
+  try {
+    for (const c of ["nox -f sub/noxfile.py -r --envdir envs", "nox -f sub/noxfile.py -R --envdir=envs/x"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["nox -r --envdir .nox2", "nox -r"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["sub", "noxfile.py"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

@@ -924,6 +924,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   name counts as moved (but `--no-workspaces`/`--workspaces=false`), and the moved check reads
   npm's global config as guard.ts's walk does; nox, once moved, hands every word but its place options'
   values (session names over-ask, accepted).
+- Round 209 (Opus 8, Sol 10): a moved nox reads a relative `--envdir` from the noxfile's directory and reuses
+  the virtualenv there (`nox -f sub/noxfile.py -r --envdir envs`; main allows it too): once nox is moved, any
+  `--envdir` (a prefix too) is the decider's.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
