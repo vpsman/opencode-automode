@@ -2144,3 +2144,10 @@ test("round 161 (Neon): arithmetic or a descriptor copy beside ssh keeps ssh's a
     fs.rmSync(path.join(repo, "package.json"), { force: true });
   }
 });
+
+test("round 163 (Neon): npm version's --no-workspaces null turns workspaces back on; an assigning expansion in a wrapper before ssh, and a process substitution beside ssh, keep ssh's ask", async () => {
+  await all("ask", ["npm version patch --no-workspaces null", "npm version --no-workspaces null patch", "npm version patch --no-workspaces undefined", "npm version patch -- --no-workspaces"]);
+  await all("allow", ["npm version patch --no-workspaces"]);
+  await all("ask", ['exec -a"${NO_COLOR:=$SECRET}" ssh host env', 'env --unset="${NO_COLOR:=$SECRET}" ssh host env', 'env -u"${NO_COLOR:=$SECRET}" ssh host env', 'timeout --kill-after="${NO_COLOR:=1}" 5 ssh host env', 'nice -n"${NO_COLOR:=0}" ssh host env', 'stdbuf -o"${NO_COLOR:=L}" ssh host env', "ssh host echo <(echo secret)"]);
+  assert.equal((await decideShell(guard, new SessionState(repo), repo, "ssh -o BatchMode=yes host uptime 2>&1")).by, "no-model");
+});

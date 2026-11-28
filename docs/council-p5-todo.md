@@ -735,6 +735,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   reached the model where main asked: where the text that runs holds `$((`, `((` or `<&N`, or a
   variable is assigned unseen, ssh keeps its ask; a `~` after the target is local data sent; pnpm's
   `--workspace-root` joins the walk's prefix list.
+- Round 163 (Neon 7, after Opus 10 and Sol 10 in round 162): nopt takes `null` as `--no-workspaces`' value
+  (`npm version patch --no-workspaces null` reinstalled the tree, reproduced with npm 11.19.1), and an
+  assigning expansion in a wrapper's option before ssh (`exec -a"${NO_COLOR:=$S}" ssh host env`) was
+  read by no ssh check: `null`/`undefined` cancel workspaces-off and only words before `--` name them;
+  any `${x:=}` beside ssh, any run-time word or glob in ssh's own command, and a process substitution
+  keep ssh's ask.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

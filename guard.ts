@@ -4076,8 +4076,12 @@ function installProblem(manager: string, managerArgs: string[], placeOk?: (dir: 
   const verAt = managerArgs.indexOf("version");
   // (Round 135, Opus, Sol: off only where it is the one word that names workspaces, in any spelling,
   // and no value word follows it: `--no-workspaces false`, `--no-no-workspaces`, `---workspaces`.)
-  const namesWorkspaces = managerArgs.filter((a) => /workspace/i.test(a));
-  const workspacesOff = namesWorkspaces.length === 1 && (namesWorkspaces[0] === "--workspaces=false" || (namesWorkspaces[0] === "--no-workspaces" && !/^(true|false|0|1|yes|no)$/i.test(managerArgs[managerArgs.indexOf("--no-workspaces") + 1] ?? "")));
+  // (Round 163, Neon: nopt takes `null` after it as the value, `--no-workspaces null`, which turns
+  // npm's own workspace search back on; and only words before `--` name workspaces.)
+  const verEnd = managerArgs.indexOf("--");
+  const verOwn = verEnd < 0 ? managerArgs : managerArgs.slice(0, verEnd);
+  const namesWorkspaces = verOwn.filter((a) => /workspace/i.test(a));
+  const workspacesOff = namesWorkspaces.length === 1 && (namesWorkspaces[0] === "--workspaces=false" || (namesWorkspaces[0] === "--no-workspaces" && !/^(true|false|0|1|yes|no|null|undefined)$/i.test(verOwn[verOwn.indexOf("--no-workspaces") + 1] ?? "")));
   if ((manager === "npm" || manager === "pnpm") && verAt >= 0 && (managerArgs.some((a) => /^-(w|ws)$|^--w/i.test(a.split("=")[0])) || (managerArgs.slice(verAt + 1).some((a) => !a.startsWith("-")) && !workspacesOff))) return `${manager} version may run in workspace mode, which installs the tree and runs install scripts`;
   // (Round 134, Sol: nopt strips every leading dash, `-script-shell=./x`, `-workspaces`: a single-dash
   // word of three letters or more is a long option npm reads, outside its own shorthands.)

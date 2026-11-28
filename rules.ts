@@ -4788,7 +4788,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // `<<< "$KEY"`, a here-document; `< /dev/null` sends nothing.)
   // (Round 138, Neon: a glob after the target is expanded here, `ssh host echo *`: local names sent.)
   // (Round 161, Neon: and a `~` there, which bash expands here, `ssh host echo ~root`.)
-  const sshSends = !!cmd.heredoc || (cmd.in ?? []).some((f) => f !== "/dev/null") || (cmd.dyn ?? []).slice(offset + 1).some(Boolean) || (cmd.glob ?? []).slice(offset + 1).some(Boolean) || args.some((w) => /^~|[=:]~/.test(w));
+  const sshSends = !!cmd.heredoc || (cmd.in ?? []).some((f) => f !== "/dev/null") || (cmd.dyn ?? []).some(Boolean) || (cmd.glob ?? []).some(Boolean) || args.some((w) => /^~|[=:]~/.test(w));
   if (name === "ssh" && cmd.next !== "|" && !cmd.nested && !scope.inCode && !sshSends && sshForModel(args, (k) => !!cmd.dyn?.[offset + 1 + k] || !!cmd.glob?.[offset + 1 + k])) return worst(verdict, classify("ssh runs a command on a remote host"));
   if (ALWAYS_ASK[name]) return worst(verdict, (name === "su" || name === "pkexec" ? criticalAsk : ask)(`${name} ${ALWAYS_ASK[name]}`));
   // (Round 3, Opus: git's credential helpers run as programs print stored passwords too.)
@@ -5513,6 +5513,9 @@ function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
   // env`, and a descriptor copy is dropped, `ssh host id <&3`: where the text that runs holds either,
   // or a variable is assigned where the judged text does not show it, ssh keeps its ask.)
   if (verdict.action === "classify" && (scope.unjudged || scope.reassigned?.size) && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call whose arithmetic or descriptor copies the rules do not see"));
+  // (Round 163, Neon: an expansion that assigns in ssh's own command, a wrapper's option,
+  // `exec -a"${NO_COLOR:=$S}" ssh host env`, sets a variable it forwards: in any command, it asks.)
+  if (verdict.action === "classify" && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh")) && parsed.cmds.some((c) => c.argv.some((w) => /\$\{[^}]*:?=/.test(w)))) return worst(verdict, ask("ssh runs on a remote host, in a call that sets a variable it may forward"));
   // (Round 125, Opus, closed bluntly as ssh's siblings circled: `printf -v TERM`, `for TERM in`,
   // `builtin export`, `eval`, `getopts`, `mapfile` set a variable it forwards. ssh reaches the
   // model only beside commands that set and run nothing: echo, printf with no -v, true, false, :,
