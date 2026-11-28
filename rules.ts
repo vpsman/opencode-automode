@@ -5952,6 +5952,28 @@ export function npmrcKeys(file: string): string[] | string | undefined {
 // every word handed on (tox's after `--`; hatch's after its subcommand, and after `run`'s script) but a
 // plain flag or a word built at run time is the decider's.)
 function rootedRunner(name: string, args: string[], scope: Scope): Verdict | undefined {
+  // (Round 200, Opus: argparse takes any prefix of a long option, `--roo ..`, `--con ../tox.ini`: a word
+  // before `--` that is a prefix of the option, three letters or more, counts as it.)
+  const prefixOf = (a: string, opts: string[]) => {
+    const w = a.split("=")[0];
+    return w.length >= 3 && w.startsWith("--") && opts.some((o) => o.startsWith(w));
+  };
+  const words = (from: number) => args.slice(from).find((a) => a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !/[$`]/.test(expandVars(a, scope)));
+  // (Round 200, Opus: nox changes to its noxfile's real directory before any session runs, `cd src && nox
+  // -f ../noxfile.py -- lnk/x.py`: a noxfile option (`-f`, a cluster holding `f`, a prefix of `--noxfile`), a
+  // noxfile.py where the call stands that is a link, or a call's directory not known, sends every word after
+  // `--` but a plain flag or a run-time word to the decider.)
+  if (name === "nox") {
+    const end = args.indexOf("--");
+    if (end < 0) return undefined;
+    let linked = false;
+    try {
+      linked = !!scope.cwd && fs.lstatSync(path.join(scope.cwd, "noxfile.py")).isSymbolicLink();
+    } catch {}
+    const moved = !scope.cwd || linked || args.slice(0, end).some((a) => /^-[^-]*f/.test(a) || prefixOf(a, ["--noxfile"]));
+    const w = moved ? words(end + 1) : undefined;
+    return w === undefined ? undefined : classify(`nox runs its sessions from its noxfile's directory, not where the call stands, where it reads ${w}`);
+  }
   if (name !== "tox" && name !== "hatch") return undefined;
   const conf = name === "tox" ? ["tox.ini", "tox.toml", "setup.cfg", "pyproject.toml"] : ["pyproject.toml", "setup.py", "hatch.toml"];
   const holds = (d: string) => conf.some((m) => fs.existsSync(path.join(d, m)));
@@ -5977,11 +5999,11 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
   }
   const end = args.indexOf("--");
   const pre = end < 0 ? args.length : end;
-  const confOpt = args.slice(0, pre).some((a) => (name === "tox" ? /^(--conf|--root)(=|$)|^-[^-]*c/ : /^(--project|--config)(=|$)|^-[^-]*p/).test(a));
+  const confOpt = args.slice(0, pre).some((a) => (name === "tox" ? /^(--conf|--root)(=|$)|^-[^-]*c/ : /^(--project|--config)(=|$)|^-[^-]*p/).test(a) || prefixOf(a, name === "tox" ? ["--root", "--conf"] : ["--project", "--config"]));
   const moved = !scope.cwd || (!holdsHere(scope.cwd) && above) || confOpt;
   if (!moved) return undefined;
-  let words: string[];
-  if (name === "tox") words = end < 0 ? [] : args.slice(end + 1);
+  let handed: string[];
+  if (name === "tox") handed = end < 0 ? [] : args.slice(end + 1);
   else {
     const VAL = ["-e", "--env", "-p", "--project", "--data-dir", "--cache-dir", "--config"];
     const pos: number[] = [];
@@ -5990,9 +6012,9 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
       else if (!args[i].startsWith("-")) pos.push(i);
     }
     const skip = args[pos[0] ?? -1] === "run" ? 2 : 1;
-    words = pos.length > skip ? args.slice(pos[skip - 1] + 1) : [];
+    handed = pos.length > skip ? args.slice(pos[skip - 1] + 1) : [];
   }
-  const w = words.find((a) => a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !/[$`]/.test(expandVars(a, scope)));
+  const w = handed.find((a) => a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !/[$`]/.test(expandVars(a, scope)));
   return w === undefined ? undefined : classify(`${name} runs its commands from the directory of the config it finds, not where the call stands, where it reads ${w}`);
 }
 

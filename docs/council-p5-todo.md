@@ -877,6 +877,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `[tool.tox]` (a package's own in a monorepo, `cd pkg/a && tox -- lnk/x.py`), and hatch over a lone
   `hatch.toml`: where the call stands counts as the root only for a regular `tox.ini` with a `[tox]` section
   (tox) or a `pyproject.toml`/`setup.py` (hatch); any config file counts above (over-asks accepted).
+- Round 200 (Opus 8, Sol 10): argparse takes a prefix of tox's `--root`/`--conf`, `cd src && tox --roo .. --
+  lnk/x.py`; and nox changes to its noxfile's real directory, `cd src && nox -f ../noxfile.py -- lnk/x.py`
+  (main allows both): a prefix of three letters or more counts as the option in `rootedRunner`, and nox
+  joins it, moved by `-f`, a cluster holding `f`, a prefix of `--noxfile`, a linked `noxfile.py` where the
+  call stands, or an unknown directory; the words after `--` are then the decider's.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

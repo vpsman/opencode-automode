@@ -2617,3 +2617,20 @@ test("round 199 (Sol, Opus): a package's own setup.cfg or pyproject.toml, or a l
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 200 (Opus): tox's --root/--conf by a prefix, and nox moved by its noxfile option or a linked noxfile, send the words after -- to the decider", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r200o-"));
+  for (const [f, c] of [["tox.ini", "[tox]\n[testenv]\ncommands = pytest {posargs}\n"], ["noxfile.py", "import nox\n"], ["src/tox.ini", "[tox]\n"], ["src/lnk/x.py", ""], ["ns/noxfile.py", "import nox\n"], ["lk/x", ""]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync("../noxfile.py", path.join(repo, "lk", "noxfile.py"));
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ["cd src && tox --roo .. -- lnk/x.py", "cd src && tox run --ro=.. -- lnk/x.py", "cd src && tox --con ../tox.ini -- lnk/x.py", "cd src && nox -f ../noxfile.py -- lnk/x.py", "cd src && nox --noxfile ../noxfile.py -s tests -- lnk/x.py", "cd lk && nox -- x"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cd src && tox -- lnk/x.py", "nox -s tests -- src", "cd ns && nox -- x.py", "nox -r -s lint"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["tox.ini", "noxfile.py", "src", "ns", "lk", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
