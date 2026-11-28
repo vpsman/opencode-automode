@@ -766,6 +766,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   (`--index mine=/tmp/x`), an option between `pip` and `compile`, and an attached `-c`/`-b`: a `name=` and
   any `file:` are taken off (a file URL naming no absolute path is the decider's), `compile` is found
   past options, and an attached short option's value is read.
+- Round 172 (Opus 8, Sol 8), closed bluntly as the reading circled: a global option's value before `compile`
+  (`uv pip --color auto compile`), clusters (`-qe/tmp/x`) and dotted index names (`--index my.idx=/tmp/x`):
+  every word of a uv call is read for a temp place (the word, after its first and last `=`, from its first
+  `/`, any `file:` taken off).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

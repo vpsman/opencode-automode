@@ -2220,3 +2220,13 @@ test("round 171 (Sol, Opus): file: URLs with one slash, a named index's bare pat
     fs.rmSync(x, { recursive: true, force: true });
   }
 });
+
+test("round 172 (Sol, Opus): every word of a uv call is read for a temp place (global option values, clusters, dotted index names)", async () => {
+  const x = fs.mkdtempSync(path.join(os.tmpdir(), "r172-"));
+  try {
+    for (const c of [`uv pip --color auto compile -e ${x}/pkg`, `uv pip compile -qe${x}/pkg`, `uv pip compile requirements.in -qc${x}/c.txt`, `uv lock --index my.idx=${x}`, `uv lock --default-index pypi.local=${x}`, `uv export --index my.idx=${x}`, `uv lock --index my.idx=file://${x}`, `uv pip --color never compile ${x}/pyproject.toml`, `uv pip --cache-dir .cache compile ${x}/requirements.in`]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["uv lock", "uv pip compile requirements.in -o requirements.txt", "uv run pytest"]);
+  } finally {
+    fs.rmSync(x, { recursive: true, force: true });
+  }
+});
