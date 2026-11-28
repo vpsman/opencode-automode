@@ -2293,7 +2293,7 @@ test("round 178 (Sol, Opus): uv run -m/--module and -s/--script are judged as py
   fs.symlinkSync(x, path.join(repo, "pkg"));
   try {
     for (const c of ["uv run -m test", "uv run --module test -v", "uv run --no-sync -m test", "uv run -m cat x", "uv run -m echo hi", "uv run --script ls", "uv run -s ls", "uv run --script test", "uv run -s test", "uv pip compile -e ./pkg#egg=demo", "uv pip compile -e pkg#egg=demo", `uv pip compile -e ${repo}/pkg#egg=demo`, "uv lock --find-links ./pkg#x"]) assert.notEqual(await decide(c), "allow", c);
-    await all("allow", ["uv run -m pytest", "uv run pytest", "uv run --no-sync -m pytest -x", "uv run -m unittest"]);
+    await all("allow", ["uv run -m pytest", "uv run pytest", "uv run --no-sync -m pytest -x"]);
   } finally {
     fs.rmSync(path.join(repo, "pkg"), { force: true });
     fs.rmSync(x, { recursive: true, force: true });
@@ -2302,5 +2302,10 @@ test("round 178 (Sol, Opus): uv run -m/--module and -s/--script are judged as py
 
 test("round 179 (Opus): uv run -m json.tool, which writes the file it names last, goes to the decider", async () => {
   for (const c of ["uv run -m json.tool a ../b", "uv run -m json.tool a.json AGENTS.md", "uv run --module json.tool a .git/config", "uv run -q -m json.tool a b", "uv run --no-sync -m json.tool - package.json"]) assert.notEqual(await decide(c), "allow", c);
-  await all("allow", ["uv run -m pytest", "uv run -m unittest"]);
+  await all("allow", ["uv run -m pytest"]);
+});
+
+test("round 180 (Opus): under uv run -m only the modules guard.ts reads by name are judged as python's; unittest and the rest go to the decider", async () => {
+  for (const c of ["uv run -m unittest test_h", "uv run --module unittest test_h", "uv run -m unittest pkg.test_k", "uv run -m unittest discover -s pkg", "uv run -m -- unittest test_h", "uv run -m unittest -- test_h", "uv run --no-sync -m unittest test_h", "uv run -m venv /tmp/v", "uv run -m compileall .", "uv run -m build"]) assert.notEqual(await decide(c), "allow", c);
+  await all("allow", ["uv run -m pytest", "uv run -m ruff check .", "uv run -m mypy .", "uv run -m black --check .", "uv run -m isort --check ."]);
 });

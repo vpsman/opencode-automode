@@ -791,6 +791,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 179 (Opus 7, Sol 10): round 178 judged `uv run -m json.tool IN OUT` as python's, which allows, but
   guard.ts reads json.tool's output only for a python program, so OUT went unchecked (`- package.json` then
   `npm test` ran a planted script): `uv run -m json.tool` is the decider's.
+- Round 180 (Opus 8, Sol 10), closed bluntly: unittest's module names are read for a change time only for a
+  python program too (`uv run -m unittest test_h` ran a changed test file; main asked): under `uv run -m`
+  only pytest, ruff, mypy, black and isort, which guard.ts reads by their own name, are judged as python's;
+  any other module is the decider's.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

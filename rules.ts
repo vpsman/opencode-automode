@@ -4855,7 +4855,10 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
       const asScript = name === "uv" && runOwn.some((w) => /^--script$/.test(w) || letters(w).includes("s"));
       // (Round 179, Opus: json.tool writes the file it names last, which guard.ts reads only for a
       // python program: through uv, `uv run -m json.tool a package.json`, it is the decider's.)
-      if (asModule && inner[0] === "json.tool") return worst(verdict, classify("uv run -m json.tool writes the file it names, which the checks read only for python"));
+      // (Round 180, Opus, closed bluntly: and unittest's module names, read for a change time only for
+      // a python program, `uv run -m unittest test_h`: only the modules guard.ts reads under their
+      // own name (pytest, ruff, mypy, black, isort) are judged as python's; any other is the decider's.)
+      if (asModule && !/^(pytest|ruff|mypy|black|isort)$/.test(inner[0] ?? "")) return worst(verdict, classify(`uv run -m ${inner[0] ?? ""}: a module whose files the checks read only for python`));
       if (asModule && inner.length) return worst(verdict, simple(tail(["python3", "-m", ...inner]), scope, depth + 1));
       if (asScript && inner.length) return worst(verdict, simple(tail(["python3", ...inner]), scope, depth + 1));
       return worst(verdict, inner.length ? simple(tail(inner), scope, depth + 1) : ALLOW);
