@@ -2717,3 +2717,19 @@ test("round 205 (Opus): meson test's -C inside a short cluster, -vC build, moves
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 206 (Sol): an escaped TOML key in the call's Cargo.toml, [\"\\u0077orkspace\"], does not keep cargo's runs-here relief", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r206o-"));
+  for (const [f, c] of [["ws/Cargo.toml", '["\\u0077orkspace"]\nmembers = ["m"]\n'], ["ws/m/Cargo.toml", '[package]\nname = "m"\nversion = "0.1.0"\n']]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "ws", "m", "lnk"));
+  try {
+    for (const c of ["cd ws && cargo test -- lnk/config", "cd ws && cargo bench -- lnk/config"]) assert.notEqual(await decide(c), "allow", c);
+    assert.equal(await decide("cd ws && cargo test"), "allow");
+  } finally {
+    fs.rmSync(path.join(repo, "ws"), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

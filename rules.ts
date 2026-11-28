@@ -5988,7 +5988,8 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
         const f = path.join(scope.cwd, "Cargo.toml");
         // (Round 202, Sol: TOML allows `[ workspace ]`, a quoted or dotted key, `workspace.members = ...`:
         // any `workspace` outside a comment counts.)
-        return fs.statSync(f).isFile() && !/^[^#\n]*workspace/im.test(fs.readFileSync(f, "utf8"));
+        // (Round 206, Sol: and an escaped key, `["\u0077orkspace"]`: any `\` outside a comment counts too.)
+        return fs.statSync(f).isFile() && !/^[^#\n]*(workspace|\\)/im.test(fs.readFileSync(f, "utf8"));
       } catch {
         return false;
       }
