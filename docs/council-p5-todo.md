@@ -746,6 +746,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   with npm 11.19.1): workspaces count as off only where every other option word is one of npm version's
   flags that take none; and the `--env-file` exemption holds only for a dotenv file in the project
   (`../.env`, `~/.env` stay credential reads).
+- Round 166 (Opus 8, Sol 10): uv and the other python project managers find the project and its
+  environment from where they run, so `cd /tmp/x && uv run pytest` ran a temp `.venv` that `--project
+  /tmp/x` asked about: uv, poetry, pdm, hatch, pipenv, tox and nox run in a temp directory outside the
+  project go to the decider. Open, the maintainer's to decide: other runners in a temp subdirectory
+  (`make -C /tmp/x`, `pytest /tmp/x`, `npm test --prefix /tmp/x`, `cargo test --manifest-path
+  /tmp/x/Cargo.toml`) allow, as isLocal counts a temp directory as the session's own.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

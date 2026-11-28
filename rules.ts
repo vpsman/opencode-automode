@@ -5927,6 +5927,10 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // "$p"; done`, is a place the check cannot tell: the decider's.)
   const built = named.find((v) => /[$`]/.test(v));
   if (built !== undefined) return classify(`${name} names its python or package with ${built}, a word built when the command runs`);
+  // (Project review 7, round 166, Opus: uv, poetry, pdm, hatch, pipenv, tox and nox find the project
+  // and its environment from where they run, `cd /tmp/x && uv run pytest`: a working directory in a
+  // temp directory outside the project is the decider's, as `--project` there is.)
+  if (/^(uvx?|poetry|pdm|hatch|pipenv|tox|nox)$/.test(name) && scope.cwd && inTmp(scope.cwd) && !(scope.root && within(scope.cwd, scope.root)) && originOf(scope.cwd, scope) === undefined) return classify(`${name} runs the python of the project where it runs, ${scope.cwd}, in a temp directory, which another program may have put there`);
   // (Round 37, Neon: a bare name is a path too, `uv run --project projlink`, a link into /tmp.)
   for (const v of named) {
     const p = resolveWord(v, scope);

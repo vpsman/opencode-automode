@@ -2156,3 +2156,13 @@ test("round 165 (Neon): an option that takes a value before --no-workspaces take
   await all("ask", ["npm --loglevel --no-workspaces version patch", "npm version patch --loglevel --no-workspaces", "npm version patch --cache --no-workspaces", "npm version patch --registry --no-workspaces", "uv run --env-file ../.env pytest", "bun test --env-file=../.env", "uv run --env-file ~/.env pytest"]);
   await all("allow", ["npm version patch --no-workspaces", "npm version patch --no-workspaces --no-git-tag-version", "npm version --no-git-tag-version --no-workspaces minor", "uv run --env-file .env pytest"]);
 });
+
+test("round 166 (Opus): a python project manager run in a temp directory outside the project goes to the decider", async () => {
+  const x = fs.mkdtempSync(path.join(os.tmpdir(), "r166-"));
+  try {
+    for (const c of ["uv run pytest", "uv run python -m pytest", "poetry run pytest", "pipenv run pytest", "pdm run pytest", "tox", "nox"]) assert.notEqual(await decide(`cd ${x} && ${c}`), "allow", c);
+    await all("allow", ["uv run pytest"]);
+  } finally {
+    fs.rmSync(x, { recursive: true, force: true });
+  }
+});
