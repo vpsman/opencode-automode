@@ -5968,7 +5968,11 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
   // but a plain flag, a numeric `--x=N` or a run-time word is then the decider's. go counts as moved for any
   // package but `.`, or an unknown directory; its words after `-args`, and an unknown `-x=value` flag, are then
   // the decider's.)
-  const plainHanded = (a: string) => a === "--" || /^--?[A-Za-z][\w-]*$/.test(a) || /^--?[A-Za-z][\w-]*=\d+$/.test(a) || /[$`]/.test(expandVars(a, scope));
+  // (Round 208, Neon: a single-dash word of more than one letter may hold a value, `-clnkfile`: only `--word`,
+  // `--word=N` and a one-letter `-x` are plain, as in the other moved checks.)
+  // (go's flag package reads a single-dash word as one flag name, `-update`, not a letter and its value:
+  // for go such a word stays plain.)
+  const plainHanded = (a: string) => a === "--" || /^--[A-Za-z][\w-]*$/.test(a) || /^-[A-Za-z]$/.test(a) || (name === "go" && /^-[A-Za-z][\w-]*$/.test(a)) || /^--[A-Za-z][\w-]*=\d+$/.test(a) || /[$`]/.test(expandVars(a, scope));
   if (name === "cargo") {
     const GLOBAL_VAL = ["-C", "--config", "-Z", "--color"];
     let i = 0;
@@ -6015,11 +6019,13 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     // flag is known only where `-X` is: `-test.config=lnk/config` is the binary's. A flag outside them
     // stops go's own reading too, `go test -fullpath ./pkg -- lnk/config` before `-fullpath` was listed:
     // where an unknown flag ends the walk, the call counts as moved.)
-    const VALUED = ["-run", "-bench", "-count", "-cpu", "-parallel", "-timeout", "-skip", "-tags", "-p", "-o", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir", "-covermode", "-coverpkg", "-benchtime", "-list", "-shuffle", "-fuzz", "-fuzztime", "-fuzzminimizetime", "-exec", "-gcflags", "-ldflags", "-asmflags", "-mod", "-modfile", "-overlay", "-pkgdir", "-toolexec", "-C", "-vet", "-memprofilerate", "-blockprofilerate", "-mutexprofilefraction", "-pgo", "-buildmode", "-compiler", "-gccgoflags", "-installsuffix"];
+    const VALUED = ["-run", "-bench", "-count", "-cpu", "-parallel", "-timeout", "-skip", "-tags", "-p", "-o", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir", "-covermode", "-coverpkg", "-benchtime", "-list", "-shuffle", "-fuzz", "-fuzztime", "-fuzzminimizetime", "-exec", "-gcflags", "-ldflags", "-asmflags", "-mod", "-modfile", "-overlay", "-pkgdir", "-toolexec", "-vet", "-memprofilerate", "-blockprofilerate", "-mutexprofilefraction", "-pgo", "-buildmode", "-compiler", "-gccgoflags", "-installsuffix"];
     const FLAGS = ["-benchmem", "-failfast", "-v", "-cover", "-race", "-short", "-x", "-n", "-a", "-work", "-trimpath", "-buildvcs", "-linkshared", "-msan", "-asan", "-fullpath", "-modcacherw", "-artifacts", "-i", "-c", "-json"];
     const VAL = [...VALUED, ...FLAGS];
     // (Round 204, Opus: go knows `-test.X` only for the flags it passes to the test binary.)
     const PASSED = ["-run", "-bench", "-count", "-cpu", "-parallel", "-timeout", "-skip", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir", "-benchtime", "-list", "-shuffle", "-fuzz", "-fuzztime", "-fuzzminimizetime", "-memprofilerate", "-blockprofilerate", "-mutexprofilefraction", "-benchmem", "-failfast", "-v", "-short", "-fullpath", "-artifacts"];
+    // (Round 208, Neon: go reads `-C` only as the first flag, before `test`'s own; after them it is the
+    // binary's, `go test ./pkg -C lnk2/config`: not in the tables, so it ends the walk as unknown.)
     const testName = (f: string) => (/^-test\./.test(f) ? (PASSED.includes("-" + f.slice(6)) ? "-" + f.slice(6) : f) : f);
     const valued = new Set(VALUED);
     // (Round 202, Sol, Opus: go's own parser hands the binary more than `-args` gives: `--` and all after
@@ -6041,6 +6047,11 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
         break;
       }
       if (a.startsWith("-")) {
+        // (`-C` is go's own as the first flag only, `go test -C sub ./...`: the directory check reads it.)
+        if (k === 1 && flag === "-C") {
+          if (!a.includes("=")) k++;
+          continue;
+        }
         const known = VAL.includes(testName(flag));
         if (!known) {
           stopped = true;
@@ -6064,15 +6075,26 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
   // -f ../noxfile.py -- lnk/x.py`: a noxfile option (`-f`, a cluster holding `f`, a prefix of `--noxfile`), a
   // noxfile.py where the call stands that is a link, or a call's directory not known, sends every word after
   // `--` but a plain flag or a run-time word to the decider.)
+  // (Round 208, Neon: nox's argparse takes positional words as posargs without `--` too, `nox -f
+  // ../noxfile.py lnk/x.py`: where nox is moved, every word but the values of its place options, a plain
+  // flag or a run-time word is the decider's, session names included (an over-ask).)
   if (name === "nox") {
     const end = args.indexOf("--");
-    if (end < 0) return undefined;
+    const pre = end < 0 ? args.length : end;
     let linked = false;
     try {
       linked = !!scope.cwd && fs.lstatSync(path.join(scope.cwd, "noxfile.py")).isSymbolicLink();
     } catch {}
-    const moved = !scope.cwd || linked || args.slice(0, end).some((a) => /^-[^-]*f/.test(a) || prefixOf(a, ["--noxfile"]));
-    const w = moved ? words(end + 1) : undefined;
+    const moved = !scope.cwd || linked || args.slice(0, pre).some((a) => /^-[^-]*f/.test(a) || prefixOf(a, ["--noxfile"]));
+    if (!moved) return undefined;
+    const NOXVAL = ["-f", "--noxfile", "--envdir"];
+    const handedNox: string[] = [];
+    for (let k = 0; k < args.length; k++) {
+      if (k < pre && (NOXVAL.includes(args[k]) || prefixOf(args[k], ["--noxfile", "--envdir"])) && !args[k].includes("=")) k++;
+      else if (k < pre && (/^-f./.test(args[k]) || /^--(noxfile|envdir)=/.test(args[k]) || prefixOf(args[k], ["--noxfile", "--envdir"]))) continue;
+      else handedNox.push(args[k]);
+    }
+    const w = handedNox.find((a) => !plainHanded(a));
     return w === undefined ? undefined : classify(`nox runs its sessions from its noxfile's directory, not where the call stands, where it reads ${w}`);
   }
   if (name !== "tox" && name !== "hatch") return undefined;
@@ -6083,7 +6105,8 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
   // counts as the root only for a tox.ini with a `[tox]` section (tox), a pyproject.toml or setup.py
   // (hatch); any of the files counts above.)
   const holdsHere = (d: string) => {
-    if (name === "hatch") return ["pyproject.toml", "setup.py"].some((m) => fs.existsSync(path.join(d, m)));
+    // (Round 208, Neon: hatch passes over a manifest that is not a regular file, `pyproject.toml/`.)
+    if (name === "hatch") return ["pyproject.toml", "setup.py"].some((m) => { try { return fs.statSync(path.join(d, m)).isFile(); } catch { return false; } });
     try {
       const f = path.join(d, "tox.ini");
       // (A FIFO would hang the read, round 189: only a regular file is read.)
@@ -6106,16 +6129,25 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
   let handed: string[];
   if (name === "tox") handed = end < 0 ? [] : args.slice(end + 1);
   else {
+    // (Round 208, Neon: hatch's own options come only before its subcommand; after it, and after `run`'s
+    // script, every word is handed on, `hatch run pytest --rootdir=lnk`, `-p lnk/p.py`.)
     const VAL = ["-e", "--env", "-p", "--project", "--data-dir", "--cache-dir", "--config"];
-    const pos: number[] = [];
+    let sub = -1;
     for (let i = 0; i < args.length; i++) {
       if (VAL.includes(args[i])) i++;
-      else if (!args[i].startsWith("-")) pos.push(i);
+      else if (!args[i].startsWith("-")) {
+        sub = i;
+        break;
+      }
     }
-    const skip = args[pos[0] ?? -1] === "run" ? 2 : 1;
-    handed = pos.length > skip ? args.slice(pos[skip - 1] + 1) : [];
+    let from = sub < 0 ? args.length : sub + 1;
+    if (args[sub] === "run") {
+      while (from < args.length && args[from].startsWith("-")) from++;
+      from++;
+    }
+    handed = args.slice(from);
   }
-  const w = handed.find((a) => a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !/[$`]/.test(expandVars(a, scope)));
+  const w = handed.find((a) => !plainHanded(a));
   return w === undefined ? undefined : classify(`${name} runs its commands from the directory of the config it finds, not where the call stands, where it reads ${w}`);
 }
 
@@ -6178,7 +6210,19 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     const yarnColon = name === "yarn" && args.some((a, k) => k < pre && !a.startsWith("-") && a.includes(":"));
     // (A selector anywhere before `--` may move the script; only those before the first operand are the
     // manager's own words, set aside below.)
-    const selected = name === "just" || yarnColon || args.slice(0, pre).some((a) => takesValue(a) || withValue(a) || alone(a));
+    // (Round 208, Neon, closed bluntly: npm and pnpm read their options through nopt, which folds dashes,
+    // case, `_`, `no-` prefixes (`--no-no-workspaces`, `--no-workspace=a`) and abbreviations into a
+    // selector: an option word of theirs (npm's before `--`, pnpm's before the script) that folds to a prefix,
+    // three letters or more, of a selector's name counts as moved, but round 135's one off spelling,
+    // `--no-workspaces` or `--workspaces=false`.)
+    const SELECTOR_NAMES = ["workspace", "workspaces", "include-workspace-root", "prefix", "dir", "cwd", "filter", "filter-prod", "recursive", "workspace-root", "parallel", "sequential"];
+    const folds = (a: string) => {
+      if (/^(--no-workspaces|--workspaces=false)$/.test(a)) return false;
+      const w = a.replace(/^-+/, "").split("=")[0].toLowerCase().replace(/_/g, "-").replace(/^(no-)+/, "");
+      return w.length >= 3 && SELECTOR_NAMES.some((n) => n.startsWith(w));
+    };
+    const nopt = (name === "npm" || name === "pnpm") && args.slice(0, selEnd).some((a) => a.startsWith("-") && folds(a));
+    const selected = name === "just" || yarnColon || nopt || args.slice(0, pre).some((a) => takesValue(a) || withValue(a) || alone(a));
     // (Round 189, Opus: npm's workspace may come from its config, a project `.npmrc` with `workspace=a`,
     // or the environment: any workspace key in an npmrc from where the call stands up to `/`, or an
     // `npm_config_workspace*` variable, counts as moved.)
@@ -6195,10 +6239,51 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
         if (path.dirname(d) === d) break;
         d = path.dirname(d);
       }
-      return files.some((f) => {
+      // (Round 208, Neon: and npm's global config, `<prefix>/etc/npmrc` for `PREFIX`, `npm_config_prefix` or
+      // an npmrc `prefix=`, beside each node on the PATH, and npm's builtin one, as guard.ts's walk reads
+      // them: a prefix the check cannot place, a `DESTDIR`, or a second chain past sixteen counts as moved.)
+      if (process.env.DESTDIR) return true;
+      const prefixes: string[] = [];
+      const place = (v: string): boolean => {
+        if (!/^(\/|~\/(?!\/))[A-Za-z0-9_@./~-]*$/.test(v)) return false;
+        const at = path.resolve(v.replace(/^~(?=\/)/, os.homedir()));
+        if (!prefixes.includes(at)) prefixes.push(at);
+        return true;
+      };
+      for (const [n, v] of Object.entries(process.env)) if (/^npm_config_prefix$/i.test(n) && v && !place(v)) return true;
+      if (process.env.PREFIX && !place(process.env.PREFIX)) return true;
+      files.push(path.resolve(path.dirname(process.execPath), "..", "etc", "npmrc"));
+      for (const dir of (process.env.PATH ?? "").split(":")) {
+        if (!dir.startsWith("/")) continue;
+        try {
+          files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "node"))), "..", "etc", "npmrc"));
+        } catch {}
+        try {
+          files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "npm"))), "..", "npmrc"));
+        } catch {}
+      }
+      const readOne = (f: string): boolean => {
         const keys = npmrcKeys(f);
-        return typeof keys === "string" || !!keys?.some(named);
-      });
+        if (typeof keys === "string" || keys?.some(named)) return true;
+        if (keys?.some((k) => /^prefix$/i.test(k.replace(/_/g, "-")))) {
+          let text = "";
+          try {
+            text = fs.readFileSync(f, "utf8");
+          } catch {
+            return true;
+          }
+          const lines = [...text.matchAll(/^\s*prefix\s*=\s*(.*?)\s*$/gim)];
+          if (!lines.length) return true;
+          for (const m of lines) if (!place(m[1])) return true;
+        }
+        return false;
+      };
+      if ([...new Set(files)].some(readOne)) return true;
+      for (let k = 0; k < prefixes.length; k++) {
+        if (k > 16) return true;
+        if (readOne(path.join(prefixes[k], "etc", "npmrc"))) return true;
+      }
+      return false;
     };
     // (Round 191, Opus: yarn classic's `.yarnrc` takes `--cwd`, which starts it again from that directory:
     // a `.yarnrc` from where the call stands up to `/`, or the user's, holding `cwd`, or not a regular
@@ -6243,20 +6328,24 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     };
     // (Round 196, Opus: npm stops its walk only at a package.json that is a regular file; one that is a
     // directory, a FIFO or a dangling link, from where the call stands up to `/`, counts as moved.)
+    // (Round 208, Neon: and pnpm's, a `package.json/`, `package.yaml/` or `pnpm-workspace.yaml/` directory.)
     const oddManifest = (): boolean => {
-      if (!/^(npm|yarn|bun)$/.test(name)) return false;
+      if (!/^(npm|yarn|bun|pnpm)$/.test(name)) return false;
+      const manifests = name === "pnpm" ? ["package.json", "package.json5", "package.yaml", "pnpm-workspace.yaml"] : ["package.json"];
       for (let d = scope.cwd, k = 0; d && k < 64; k++) {
-        const f = path.join(d, "package.json");
-        let there = false;
-        try {
-          fs.lstatSync(f);
-          there = true;
-        } catch {}
-        if (there) {
+        for (const m of manifests) {
+          const f = path.join(d, m);
+          let there = false;
           try {
-            if (!fs.statSync(f).isFile()) return true;
-          } catch {
-            return true;
+            fs.lstatSync(f);
+            there = true;
+          } catch {}
+          if (there) {
+            try {
+              if (!fs.statSync(f).isFile()) return true;
+            } catch {
+              return true;
+            }
           }
         }
         if (path.dirname(d) === d) break;

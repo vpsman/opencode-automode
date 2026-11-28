@@ -2733,3 +2733,23 @@ test("round 206 (Sol): an escaped TOML key in the call's Cargo.toml, [\"\\u0077o
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 208 (Neon): pnpm --parallel, hatch's handed options, go's -C after the packages, -clnkfile, pnpm's non-regular manifests, npm's folded options, nox posargs", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r208o-"));
+  for (const [f, c] of [["package.json", '{"name":"r","workspaces":["packages/*"]}'], ["pnpm-workspace.yaml", "packages:\n  - packages/*\n"], ["packages/a/package.json", '{"name":"a"}'], ["go.mod", "module g\n"], ["pkg/p_test.go", "package p\n"], ["noxfile.py", "import nox\n"], ["pyproject.toml", "[project]\nname = 'x'\n"], ["psrc/.k", ""]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.mkdirSync(path.join(repo, "hsrc", "pyproject.toml"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "qsrc", "package.yaml"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "packages", "a", "lnk2"));
+  fs.symlinkSync(outside, path.join(repo, "pkg", "lnk2"));
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ["pnpm --parallel test lnk2/x.test.js", "cd psrc && hatch run pytest --rootdir=lnk", "cd psrc && hatch run pytest -p lnk/p.py", "cd hsrc && hatch run pytest lnk/x.py", "go test ./pkg -C lnk2/config", "cd psrc && hatch run pytest -clnk", "cd qsrc && pnpm test lnk/x.test.js", "npm test --no-no-workspaces lnk2/x.test.js", "npm test --no-workspace=packages/a lnk2/x.test.js", "cd psrc && nox -f ../noxfile.py lnk/x.py"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm test --silent", "npm run build --if-present", "pnpm --silent test", "go test -C pkg .", "go test -v -race ./...", "go test ./pkg -update", "npm version patch --no-workspaces", "npm uninstall lodash --dry-run", "hatch run pytest -x tests", "nox -s tests -- tests/a.py"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "pnpm-workspace.yaml", "packages", "go.mod", "pkg", "noxfile.py", "pyproject.toml", "psrc", "hsrc", "qsrc", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

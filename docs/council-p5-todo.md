@@ -909,6 +909,21 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   --test-args lnk/config`: any short cluster holding `C` counts as meson's directory option.
 - Round 206 (Opus 10, Sol 8): TOML reads an escaped key, `["\u0077orkspace"]`, as `workspace`: any `\` outside
   a comment in the call's Cargo.toml ends cargo's runs-here relief too.
+- Round 207 (Opus 10, Sol 10): nothing blocking; to the Neon gate.
+- Round 208 (Neon 6): seven holes in the moved-runner closes (main allows them too): decide.ts's re-check
+  dropped pnpm's `--parallel`/`--sequential` (and npm's `--include-workspace-root`) from the selectors it
+  keeps; hatch's handed words were read through its own value options and a `pyproject.toml/` directory held
+  the root; go's `-C` after the packages is the binary's; `-clnkfile` read as a plain flag; pnpm's manifests
+  as directories; npm's nopt folding (`--no-no-workspaces`, `--no-workspace=a`) and its global config
+  (`<prefix>/etc/npmrc`, the PATH's node and npm); nox's posargs without `--`. Closed bluntly: those
+  selectors are kept; hatch hands every word after its subcommand (and `run`'s script), and a manifest
+  holds the root only as a regular file; go's `-C` is its own only as the first flag; only `--word`,
+  `--word=N` and a one-letter `-x` are plain in `rootedRunner` (go's flag package reads `-clnkfile` as one flag
+  name, so a single-dash word stays plain for go); any non-regular pnpm manifest counts as moved; an npm or
+  pnpm option word that folds as nopt does (dashes, case, `_`, `no-` prefixes) to a prefix of a selector's
+  name counts as moved (but `--no-workspaces`/`--workspaces=false`), and the moved check reads
+  npm's global config as guard.ts's walk does; nox, once moved, hands every word but its place options'
+  values (session names over-ask, accepted).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
