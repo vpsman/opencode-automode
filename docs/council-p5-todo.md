@@ -809,6 +809,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   npm 11.19.1) or in a variable the call assigns (`p=../x; npm test -- "$p"`): a `..` anywhere in the word,
   or in it with the call's variables expanded, is the decider's. A word built at run time keeps its allow
   (a program's own arguments, by design).
+- Round 185 (Opus 8, Sol 8), closed at the root of the class: npm, pnpm and yarn run a script from the package
+  root and just a recipe from the justfile's, so every relative word, not only `..`, is read from another
+  place (`cd src && npm test lnk/x.test.js` through a root link; reproduced with npm): where the call
+  stands holds no package.json (justfile), every word but the subcommand, the script and plain flags is
+  the decider's. `exec`, `dlx`, `create`, `init` and `bun test` run where the call stands.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

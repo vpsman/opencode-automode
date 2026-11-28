@@ -2337,3 +2337,18 @@ test("round 184 (Opus, Sol): a '..' anywhere in an npm-family or just word, or i
   for (const c of ["cd src && npm test -- -r../outside/h.js", "cd src && npm run test -- -br../outside/h.js", "cd src && yarn test -r../outside/h.js", "npm test -- --reporter-option=x:../outside/h", "p=../outside/test.js; cd src && npm test -- \"$p\"", "p=../outside/helper.js; cd src && npm test -- --require=\"$p\"", "p=../x; pnpm test -- \"$p\""]) assert.notEqual(await decide(c), "allow", c);
   await all("allow", ["npm test", "npm test -- -r./h.js", "npm test -- \"$x\""]);
 });
+
+test("round 185 (Sol, Opus): from a directory without package.json (justfile), an npm-family or just call's other words go to the decider", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r185o-"));
+  fs.writeFileSync(path.join(repo, "package.json"), '{"scripts":{"test":"node t.js","build":"node b.js"}}');
+  fs.writeFileSync(path.join(repo, "justfile"), "test:\n\techo t\n");
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ["cd src && npm test lnk/x.test.js", "cd src && npm test -- lnk/x.test.js", "cd src && npm t lnk/x", "cd src && npm run-script test lnk/x", "cd src && npm run build -- --config lnk/c.js", "cd src && npm test -- --rootDir=lnk", "cd src && npm test -- -c=lnk/j.js", "cd src && pnpm test lnk/x.test.js", "cd src && yarn test lnk/x.test.js", "cd src && just test lnk/x", "cd src && just test ./lnk/x", "cd src && npm test -- ./lnk/x.test.js"]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["cd src && npm test", "cd src && npm run build", "cd src && npm test -- --silent", "cd src && just test", "npm test -- src/a.test.js"]);
+  } finally {
+    for (const f of ["package.json", "justfile", "src", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
