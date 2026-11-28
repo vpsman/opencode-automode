@@ -2309,3 +2309,21 @@ test("round 180 (Opus): under uv run -m only the modules guard.ts reads by name 
   for (const c of ["uv run -m unittest test_h", "uv run --module unittest test_h", "uv run -m unittest pkg.test_k", "uv run -m unittest discover -s pkg", "uv run -m -- unittest test_h", "uv run -m unittest -- test_h", "uv run --no-sync -m unittest test_h", "uv run -m venv /tmp/v", "uv run -m compileall .", "uv run -m build"]) assert.notEqual(await decide(c), "allow", c);
   await all("allow", ["uv run -m pytest", "uv run -m ruff check .", "uv run -m mypy .", "uv run -m black --check .", "uv run -m isort --check ."]);
 });
+
+test("round 182 (Neon): the global-options re-check keeps the model's verdict; a workspace selector that is a link; uv extras and stdin", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r182o-"));
+  fs.writeFileSync(path.join(outside, "package.json"), '{"name":"o","scripts":{"test":"echo o"}}');
+  const x = fs.mkdtempSync(path.join(os.tmpdir(), "r182-"));
+  fs.mkdirSync(path.join(repo, "q1", "q2"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "outlnk"));
+  fs.symlinkSync(x, path.join(repo, "pkg"));
+  try {
+    const o = path.basename(outside);
+    for (const c of [`cd q1/q2 && npm --prefix ../.. test ../${o}/x.test.js`, `cd q1/q2 && pnpm --dir ../.. test ../${o}/x.test.js`, `cd q1/q2 && yarn --cwd ../.. test ../${o}/x.test.js`, "npm -w outlnk test", "npm --workspace outlnk test", "pnpm -F outlnk test", "uv pip compile -e ./pkg[dev]", "uv pip compile -e pkg[dev]", "uv pip compile ./pkg[dev]", `uv pip compile -e file://${repo}/pkg[dev]`, "uv pip compile -", "uv pip compile - <<< '-e /tmp/evil'"]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["npm --prefix q1 run build", "npm -w web test", "uv pip compile requirements.in -o requirements.txt"]);
+  } finally {
+    for (const f of ["q1", "outlnk", "pkg"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+    fs.rmSync(x, { recursive: true, force: true });
+  }
+});

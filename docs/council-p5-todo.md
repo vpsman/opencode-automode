@@ -795,6 +795,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   python program too (`uv run -m unittest test_h` ran a changed test file; main asked): under `uv run -m`
   only pytest, ruff, mypy, black and isort, which guard.ts reads by their own name, are judged as python's;
   any other module is the decider's.
+- Round 182 (Neon 6, after Opus 10 and Sol 10 in round 181): the global-options re-check dropped the model's
+  verdict, so rules.ts's own allow of `cd a/b && npm --prefix ../.. test ../outside/x` stood; a workspace
+  selector that is a link (`npm -w outlnk test`) got the re-check's allow over the place check's ask; uv
+  strips extras (`-e ./pkg[dev]`); `uv pip compile -` reads stdin: the re-check's classify (or no verdict)
+  is kept as a classify rule, a selector that is a link is not placed, a uv word holding `[` is not
+  placed, and a uv call with `-` is the decider's.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

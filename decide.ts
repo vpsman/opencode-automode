@@ -5563,6 +5563,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // nothing that picks a program).
   const managerAllow = new Set<string>();
   const managerAsk: Matcher[] = [];
+  const managerClassify: string[] = [];
   const managerOther = new Set<string>();
   {
     const plain = rulesFor(guard, undefined, undefined, false);
@@ -5590,6 +5591,14 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
           const sel = /^(-w|--workspace|-F|--filter)(=(.*))?$/.exec(removed[i]);
           const selValue = sel ? (sel[3] ?? removed[i + 1]) : undefined;
           if (selValue !== undefined && /[\/$`{}]|\.\.|^\.git$|^\./.test(selValue)) placeUnknown = true;
+          // (Round 182, Neon: a bare name that is a link on disk, `npm -w outlnk test`, names a place too.)
+          if (selValue !== undefined && at !== undefined) {
+            try {
+              if (fs.lstatSync(path.resolve(at, selValue)).isSymbolicLink()) placeUnknown = true;
+            } catch {
+              // No such entry: a package name.
+            }
+          }
           const m = /^(-C|--C|--dir|--cwd|--prefix|--directory|--project|--manifest-path)(=(.*))?$/.exec(removed[i]);
           const attached = /^-C(.+)$/.exec(removed[i]);
           const value = m ? (m[3] ?? removed[i + 1]) : attached?.[1];
@@ -5616,6 +5625,10 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
         // The same text elsewhere in the call, where it does not get an allow, allows neither.
         else managerOther.add(own);
         if (v?.action === "ask" || v?.action === "deny") managerAsk.push({ source: `${name} without its global options: ${v.reason}`, test: (t) => t === own || t === cmd.argv.join(" ") });
+        // (Round 182, Neon: the model's verdict there, or none where the place is not known, is kept too,
+        // `cd a/b && npm --prefix ../.. test ../outside/x`: the rules' own reading of the call must not
+        // stand in its place.)
+        else if (v === undefined || v.action === "classify") managerClassify.push(`${name} without its global options: ${v?.reason ?? "a place the check cannot follow"}`);
       }
     }
   }
@@ -5634,7 +5647,10 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // (Project review 7, round 161, Neon: what the judged text does not show, for ssh's checks.)
   // (Round 163, Neon: and a process substitution, `ssh host echo <(...)`.)
   scope.unjudged = /\$\(\(|\(\(|<&\s*\d|[<>]\(/.test(run);
-  const verdict = bashVerdict(text, scope);
+  // (Round 182: kept after the whole reading, so a stricter ask of it stands: an allow becomes the
+  // model's where the re-check gave the model's verdict, or none.)
+  const judged = bashVerdict(text, scope);
+  const verdict: Verdict = judged.action === "allow" && managerClassify.length ? { action: "classify", reason: managerClassify[0] } : judged;
   if (verdict.action === "deny") return fromRules(verdict);
   const cwdKnown = !/(^|[\s;&|(])(cd|pushd|popd)(\s|$)/.test(text);
   const here = scope.cwd ?? cwd;

@@ -5964,7 +5964,7 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     const rest = w.replace(/^file:(\/\/)?/i, "");
     // (Round 176, Sol: uv decodes a file URL's `%`s, `file:///x/local%20packages/p`: one is not placed.)
     // (Round 177, Sol: and a query or fragment, `file:///x/pkg#egg=demo`, which uv takes off.)
-    return rest.startsWith("/") && !/[%?#]/.test(rest) ? rest : "$file-url";
+    return rest.startsWith("/") && !/[%?#[]/.test(rest) ? rest : "$file-url";
   };
   const uvWords = /^uvx?$/.test(name)
     ? args.flatMap((a) => {
@@ -5977,8 +5977,8 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
         if (slash > 0 && !/^\w+:\/\//.test(a)) out.add(a.slice(slash));
         if (/^-[A-Za-z]/.test(a)) for (let k = 2; k < Math.min(a.length, 24) && /^[A-Za-z]+$/.test(a.slice(1, k)); k++) out.add(a.slice(k).replace(/^=/, ""));
         // (Round 178, Opus: uv cuts a fragment off a plain path too, `./pkg#egg=demo`: a word holding `#`
-        // is one the check cannot place.)
-        return [...out].filter((w) => w !== "" && !(w.startsWith("-") && !w.includes("/") && !w.includes("="))).map((w) => (w.includes("#") ? "$file-url" : fileOff(w)));
+        // is one the check cannot place. Round 182, Neon: and extras, `./pkg[dev]`: or `[`.)
+        return [...out].filter((w) => w !== "" && !(w.startsWith("-") && !w.includes("/") && !w.includes("="))).map((w) => (/[#[]/.test(w) ? "$file-url" : fileOff(w)));
       })
     : [];
   const placed = [...valuesOf(placeLongs, placeShorts).map(fileOff), ...uvWords];
@@ -5990,6 +5990,8 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // (Round 177, Opus: `uv run -mpip ...` is `-m -p ip` to uv: a cluster holding `m` names a program the
   // rules do not read as uv runs it.)
   if (/^uvx?$/.test(name) && args.includes("run") && args.some((a) => /^-[A-Za-z]*m[A-Za-z0-9.]|^-[A-Za-z]+m$/.test(a))) return classify(`${name} run with a cluster of options holding -m, which names its module differently`);
+  // (Round 182, Neon: `uv pip compile -` reads its requirements from standard input, unseen here.)
+  if (/^uvx?$/.test(name) && args.includes("-")) return classify(`${name} reads what it builds from standard input`);
   if (/^uvx?$/.test(name) && args.some((a) => /^--dir(e(c(t(o(r(y)?)?)?)?)?)?(=|$)/.test(a))) return classify(`${name} --directory moves where it reads the paths it is given`);
   const built = [...named, ...placed].find((v) => /[$`]/.test(v));
   if (built !== undefined) return classify(`${name} names its python or package with ${built}, a word built when the command runs`);
