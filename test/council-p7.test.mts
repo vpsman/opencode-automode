@@ -2684,3 +2684,20 @@ test("round 203 (Sol, Opus): go's -test.X flags it does not know, and a flag out
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 204 (Sol, Opus): go's -args as a flag's value, -test.X only for passed flags, and meson test -C with --test-args", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r204o-"));
+  for (const [f, c] of [["go.mod", "module g\n"], ["pkg/p_test.go", "package p\n"], ["meson.build", "project('x')\n"], ["build/.keep", ""]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "pkg", "lnk"));
+  fs.symlinkSync(outside, path.join(repo, "build", "lnk"));
+  try {
+    for (const c of ["go test -skip -args ./pkg -args lnk/config", "go test -run -args ./pkg -v lnk/config", "go test ./pkg -test.o lnk/config", "meson test -C build --test-args lnk/config", "meson test --test-args lnk/config -C build"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["go test ./pkg -args -v", "go test -test.run TestX ./pkg", "meson test -C build", "meson test -C build --suite unit"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["go.mod", "pkg", "meson.build", "build"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

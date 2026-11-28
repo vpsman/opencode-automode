@@ -6006,10 +6006,10 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
   }
   if (name === "go") {
     if (args[0] !== "test") return undefined;
-    const ae = args.indexOf("-args");
-    const ae2 = args.indexOf("--args");
-    const end = ae < 0 ? ae2 : ae2 < 0 ? ae : Math.min(ae, ae2);
-    const pre = end < 0 ? args.length : end;
+    // (Round 204, Sol, Opus: `-args` may be a flag's value, `go test -skip -args ./pkg -args lnk/config`: it is
+    // found in the walk below, past the values the walk skips.)
+    let end = -1;
+    const pre = args.length;
     // (Round 203, Sol, Opus: the tables are go's own, a flag taking a value and one not, and a `-test.X`
     // flag is known only where `-X` is: `-test.config=lnk/config` is the binary's. A flag outside them
     // stops go's own reading too, `go test -fullpath ./pkg -- lnk/config` before `-fullpath` was listed:
@@ -6017,7 +6017,9 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     const VALUED = ["-run", "-bench", "-count", "-cpu", "-parallel", "-timeout", "-skip", "-tags", "-p", "-o", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir", "-covermode", "-coverpkg", "-benchtime", "-list", "-shuffle", "-fuzz", "-fuzztime", "-fuzzminimizetime", "-exec", "-gcflags", "-ldflags", "-asmflags", "-mod", "-modfile", "-overlay", "-pkgdir", "-toolexec", "-C", "-vet", "-memprofilerate", "-blockprofilerate", "-mutexprofilefraction", "-pgo", "-buildmode", "-compiler", "-gccgoflags", "-installsuffix"];
     const FLAGS = ["-benchmem", "-failfast", "-v", "-cover", "-race", "-short", "-x", "-n", "-a", "-work", "-trimpath", "-buildvcs", "-linkshared", "-msan", "-asan", "-fullpath", "-modcacherw", "-artifacts", "-i", "-c", "-json"];
     const VAL = [...VALUED, ...FLAGS];
-    const testName = (f: string) => (/^-test\./.test(f) ? "-" + f.slice(6) : f);
+    // (Round 204, Opus: go knows `-test.X` only for the flags it passes to the test binary.)
+    const PASSED = ["-run", "-bench", "-count", "-cpu", "-parallel", "-timeout", "-skip", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir", "-benchtime", "-list", "-shuffle", "-fuzz", "-fuzztime", "-fuzzminimizetime", "-memprofilerate", "-blockprofilerate", "-mutexprofilefraction", "-benchmem", "-failfast", "-v", "-short", "-fullpath", "-artifacts"];
+    const testName = (f: string) => (/^-test\./.test(f) ? (PASSED.includes("-" + f.slice(6)) ? "-" + f.slice(6) : f) : f);
     const valued = new Set(VALUED);
     // (Round 202, Sol, Opus: go's own parser hands the binary more than `-args` gives: `--` and all after
     // it, an unknown flag and all after it, `-config lnk/config`, and a word after a flag that follows the
@@ -6029,6 +6031,10 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     for (let k = 1; k < pre; k++) {
       const a = args[k];
       const flag = a.replace(/^--?/, "-").split("=")[0];
+      if (a === "-args" || a === "--args") {
+        end = k;
+        break;
+      }
       if (a === "--") {
         handed.push(...args.slice(k + 1, pre));
         break;
@@ -6465,6 +6471,10 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // directory, past ninja's own checks; just's `-d` moves it before it reads `--dotenv-path`,
   // and `--dotenv-filename` is looked for in every parent directory.)
   if (name === "meson" && args.some((a) => /^--(ninja|vs|xcode)-args(=|$)/.test(a) || (/^--[a-z]/.test(a) && ["--ninja-args", "--vs-args", "--xcode-args"].some((o) => o.startsWith(a.split("=")[0])) && a.split("=")[0].length >= 3))) return classify("meson hands its build tool arguments the rules do not read");
+  // (Round 204, Opus: `meson test -C build` changes to build before its tests run, so `--test-args`
+  // words are read from there, `meson test -C build --test-args lnk/config`: a directory option beside a
+  // `--test-args` word (an argparse prefix too) is the decider's.)
+  if (name === "meson" && args.some((a) => /^-C/.test(a) || /^--wd(=|$)/.test(a)) && args.some((a) => { const w = a.split("=")[0]; return w.length >= 4 && "--test-args".startsWith(w); })) return classify("meson in another directory hands its tests words read from there");
   const justDir = (a: string) => /^(-d|--working-directory)(=|$)/.test(a) || /^-d./.test(a);
   if (name === "just" && (args.some((a) => /^--dotenv-filename(=|$)/.test(a)) || (args.some(justDir) && args.some((a, k) => a.startsWith("-") && !justDir(a) && !(k > 0 && /^(-d|--working-directory)$/.test(args[k - 1])))))) return classify("just in another working directory, or with a dotenv file looked for in parent directories");
   if (COMPILERS.test(name) && args.some((a) => /^--?working-directory(=|$)/.test(a))) return classify(`${name} -working-directory moves it before it reads its other paths`);
