@@ -805,6 +805,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `-c-`); and npm, pnpm and yarn run a script from the package's root, just a recipe from the justfile's
   (`cd src && npm test ../outside/x` ran outside code, reproduced with npm 11.19.1): a uv word whose value
   is `-` is the decider's, and so is an npm-family or just word with a `..` part.
+- Round 184 (Opus 8, Sol 8): a `..` inside an attached value (`npm test -- -r../outside/h.js`, reproduced with
+  npm 11.19.1) or in a variable the call assigns (`p=../x; npm test -- "$p"`): a `..` anywhere in the word,
+  or in it with the call's variables expanded, is the decider's. A word built at run time keeps its allow
+  (a program's own arguments, by design).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

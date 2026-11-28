@@ -2332,3 +2332,8 @@ test("round 183 (Opus): uv's attached '-' reads standard input; an npm-family sc
   for (const c of ["echo 'x @ file:///tmp/evil' | uv pip compile requirements.in --override=-", "uv pip compile requirements.in --constraint=-", "uv pip compile requirements.in -c-", "uv pip compile requirements.in -c=-", "uv pip compile requirements.in --build-constraint=-", "cd src && npm test ../outside/x", "cd src && npm run test -- ../outside/x.test.js", "cd src && npm t ../x", "cd src && pnpm test ../outside/x", "cd src && yarn test ../outside/x", "cd src && just test ../outside/x", "pnpm -F b test ../../../outside/x"]) assert.notEqual(await decide(c), "allow", c);
   await all("allow", ["npm test", "npm run build", "just test", "npm test -- src/a.test.js"]);
 });
+
+test("round 184 (Opus, Sol): a '..' anywhere in an npm-family or just word, or in a variable the call assigns it, goes to the decider", async () => {
+  for (const c of ["cd src && npm test -- -r../outside/h.js", "cd src && npm run test -- -br../outside/h.js", "cd src && yarn test -r../outside/h.js", "npm test -- --reporter-option=x:../outside/h", "p=../outside/test.js; cd src && npm test -- \"$p\"", "p=../outside/helper.js; cd src && npm test -- --require=\"$p\"", "p=../x; pnpm test -- \"$p\""]) assert.notEqual(await decide(c), "allow", c);
+  await all("allow", ["npm test", "npm test -- -r./h.js", "npm test -- \"$x\""]);
+});

@@ -5910,7 +5910,10 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // (Project review 7, round 183, Opus: npm, pnpm and yarn run a script from the package's root, just a
   // recipe from the justfile's, not from where the call stands, `cd src && npm test ../outside/x`: a
   // word of theirs with a `..` part names a place the check does not read from there.)
-  if (/^(npm|pnpm|yarn|bun|just)$/.test(name) && args.some((a) => /(^|[=/])\.\.(\/|$)/.test(a))) return classify(`${name} reads ${args.find((a) => /(^|[=/])\.\.(\/|$)/.test(a))} from its package's root, not from where the call stands`);
+  // (Round 184, Opus, Sol: a `..` anywhere in the word, `-r../outside/h.js`, `x:../y`, and in what the
+  // call assigns a variable it names, `p=../x; npm test -- "$p"`.)
+  const upward = (a: string) => /\.\./.test(a) || /\.\./.test(expandVars(a, scope));
+  if (/^(npm|pnpm|yarn|bun|just)$/.test(name) && args.some(upward)) return classify(`${name} reads ${args.find(upward)} from its package's root, not from where the call stands`);
   if (!/^(uv|uvx|pip3?|pipx|virtualenv|poetry|pdm|hatch|pipenv|tox|nox)$/.test(name)) return undefined;
   // (Round 12, Opus: tox's `--discover` and `--installpkg`, nox's `-P`/`--force-python(s)` and
   // `--extra-python(s)`.)
