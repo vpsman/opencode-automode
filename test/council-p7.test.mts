@@ -2087,3 +2087,23 @@ test("round 156 (Opus): a bare ~ prefix is not the home directory (npm expands ~
     for (const f of [path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 157 (Opus): a ~// prefix (npm reads the rest as absolute) is not placed under home, so it starts the walk", async () => {
+  const was = { PREFIX: process.env.PREFIX, npm_config_prefix: process.env.npm_config_prefix };
+  try {
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","workspaces":["../sib"],"scripts":{"test":"echo root"}}');
+    fs.writeFileSync(path.join(repo, ".npmrc"), `prefix=~/${base}/gp\n`);
+    assert.notEqual(await decide("npm test"), "allow");
+    fs.rmSync(path.join(repo, ".npmrc"));
+    process.env.PREFIX = `~/${base}/gp`;
+    assert.notEqual(await decide("npm test"), "allow");
+    delete process.env.PREFIX;
+    process.env.npm_config_prefix = `~/${base}/gp`;
+    assert.notEqual(await decide("npm test"), "allow");
+    process.env.npm_config_prefix = "~/.local";
+    assert.equal(await decide("npm test"), "allow");
+  } finally {
+    for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    for (const f of [path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
+  }
+});

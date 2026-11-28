@@ -721,6 +721,8 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   runs (reproduced with npm 11.19.1): only `/...` and `~/...` are placed; a bare `~` starts the walk.
   Known and accepted: corepack's and other wrappers' npm resolve to the wrapper, not npm's own builtin
   config; PATH entries that are not absolute are not looked through.
+- Round 157 (Opus 9, Sol 10): npm resolves a `~/` prefix's rest from home, so `~//abs` is `/abs`
+  (reproduced with npm 11.19.1): a `~/` whose rest is absolute is not placed and starts the walk.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
