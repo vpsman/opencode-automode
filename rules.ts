@@ -191,6 +191,9 @@ export interface Scope {
   // arithmetic, which the caller's printer takes out (decide.ts; project review 3, round 5). And
   // those it may not assign for the same reason: behind arithmetic that can end the line (round 6).
   reassigned?: Set<string>;
+  // (Project review 7, round 161, Neon: the text that runs holds what the judged text does not show,
+  // arithmetic (`$((TERM=1))` judged as `0`) or a descriptor copy (`<&3`, dropped): decide.ts says so.)
+  unjudged?: boolean;
 }
 
 const expandHome = (p: string) => (p === "~" || p.startsWith("~/") ? HOME + p.slice(1) : p);
@@ -4784,7 +4787,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // time anywhere in its words, `ssh host ./deploy.sh "$TOKEN"`, or its input, `< notes.txt`,
   // `<<< "$KEY"`, a here-document; `< /dev/null` sends nothing.)
   // (Round 138, Neon: a glob after the target is expanded here, `ssh host echo *`: local names sent.)
-  const sshSends = !!cmd.heredoc || (cmd.in ?? []).some((f) => f !== "/dev/null") || (cmd.dyn ?? []).slice(offset + 1).some(Boolean) || (cmd.glob ?? []).slice(offset + 1).some(Boolean);
+  // (Round 161, Neon: and a `~` there, which bash expands here, `ssh host echo ~root`.)
+  const sshSends = !!cmd.heredoc || (cmd.in ?? []).some((f) => f !== "/dev/null") || (cmd.dyn ?? []).slice(offset + 1).some(Boolean) || (cmd.glob ?? []).slice(offset + 1).some(Boolean) || args.some((w) => /^~|[=:]~/.test(w));
   if (name === "ssh" && cmd.next !== "|" && !cmd.nested && !scope.inCode && !sshSends && sshForModel(args, (k) => !!cmd.dyn?.[offset + 1 + k] || !!cmd.glob?.[offset + 1 + k])) return worst(verdict, classify("ssh runs a command on a remote host"));
   if (ALWAYS_ASK[name]) return worst(verdict, (name === "su" || name === "pkexec" ? criticalAsk : ask)(`${name} ${ALWAYS_ASK[name]}`));
   // (Round 3, Opus: git's credential helpers run as programs print stored passwords too.)
@@ -5505,6 +5509,10 @@ function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
     return ["export", "declare", "typeset", "readonly", "local"].includes(c.argv[0] ?? "") || (c.argv.length > 0 && c.argv.every(assigns));
   });
   if (verdict.action === "classify" && envSet && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call that sets a variable it may forward"));
+  // (Round 161, Neon: arithmetic is judged as `0`, `: $((TERM=1)); ssh host env`, `ssh host $((-4))
+  // env`, and a descriptor copy is dropped, `ssh host id <&3`: where the text that runs holds either,
+  // or a variable is assigned where the judged text does not show it, ssh keeps its ask.)
+  if (verdict.action === "classify" && (scope.unjudged || scope.reassigned?.size) && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call whose arithmetic or descriptor copies the rules do not see"));
   // (Round 125, Opus, closed bluntly as ssh's siblings circled: `printf -v TERM`, `for TERM in`,
   // `builtin export`, `eval`, `getopts`, `mapfile` set a variable it forwards. ssh reaches the
   // model only beside commands that set and run nothing: echo, printf with no -v, true, false, :,

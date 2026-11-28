@@ -5619,6 +5619,8 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // (Round 6, Mythos: nor one assigned on a line that a failure before the assignment may end,
   // `: $((1/0)); x=foo⏎echo hi > AGENTS.md$x`: read off the text that runs, for the same reason.)
   scope.reassigned = new Set([...arithmeticSets, ...skippable(run).flatMap((c) => c.argv.flatMap((w) => /^([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=/.exec(w)?.[1] ?? []))]);
+  // (Project review 7, round 161, Neon: what the judged text does not show, for ssh's checks.)
+  scope.unjudged = /\$\(\(|\(\(|<&\s*\d/.test(run);
   const verdict = bashVerdict(text, scope);
   if (verdict.action === "deny") return fromRules(verdict);
   const cwdKnown = !/(^|[\s;&|(])(cd|pushd|popd)(\s|$)/.test(text);

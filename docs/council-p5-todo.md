@@ -730,6 +730,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   tools' directory scan, the global-options re-check and the npm walk, two decoded `packages` keys
   are the decider's, the workspace lists are read only from regular files, and an npmrc `prefix` key
   with no `prefix=` line starts the walk.
+- Round 161 (Neon 8, after Opus 10 and Sol 10 in round 160): the judged text shows arithmetic as `0` and
+  drops a descriptor copy, so `: $((TERM=1)); ssh host env`, `ssh host $((-4)) env` and `ssh host id <&3`
+  reached the model where main asked: where the text that runs holds `$((`, `((` or `<&N`, or a
+  variable is assigned unseen, ssh keeps its ask; a `~` after the target is local data sent; pnpm's
+  `--workspace-root` joins the walk's prefix list.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

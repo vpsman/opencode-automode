@@ -2131,3 +2131,16 @@ test("round 159 (Neon): a directory option starting with ~ is not placed; duplic
     for (const f of [path.join(repo, "sub"), path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
 });
+
+test("round 161 (Neon): arithmetic or a descriptor copy beside ssh keeps ssh's ask; a ~ after the ssh target is local data; pnpm's --workspace-root prefix reaches the walk", async () => {
+  await all("ask", [": $((NO_COLOR=1)); ssh host env", ": $((TERM=12345)); ssh -t host env", "echo $((TERM=12345)); ssh -t host env", "printf '%s\\n' $((NO_COLOR=1)); ssh host env", "ssh -t host env $((TERM=12345))", "ssh host echo $((NO_COLOR=1))", "ssh host $((-4)) env", "ssh host id <&3", "ssh host echo ~", "ssh host echo ~+", "ssh host echo ~root", "ssh host cat a=~/x"]);
+  assert.notEqual(await decide("ssh host uptime"), "allow");
+  assert.equal((await decideShell(guard, new SessionState(repo), repo, "ssh host uptime")).by, "no-model");
+  assert.equal((await decideShell(guard, new SessionState(repo), repo, "ssh -o BatchMode=yes host uptime 2>&1")).by, "no-model");
+  try {
+    fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","workspaces":["../sib"],"scripts":{"test":"echo root"}}');
+    assert.notEqual(await decide("pnpm test --workspace-roo"), "allow");
+  } finally {
+    fs.rmSync(path.join(repo, "package.json"), { force: true });
+  }
+});

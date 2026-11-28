@@ -8323,7 +8323,8 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
       // of the options this walk reads is a directory the check cannot place.)
       // (Round 142, Opus: pnpm's `--parallel` is `--recursive` with more; `--sequential` read alike.)
       // (Round 143, Opus: and `--filter-prod`, `--filter-pro=a`.)
-      const WALKED = ["--prefix", "--dir", "--cwd", "--workspace", "--workspaces", "--filter", "--filter-prod", "--recursive", "--parallel", "--sequential"];
+      // (Round 161, Neon: and pnpm's `--workspace-root`.)
+      const WALKED = ["--prefix", "--dir", "--cwd", "--workspace", "--workspaces", "--workspace-root", "--filter", "--filter-prod", "--recursive", "--parallel", "--sequential"];
       if (fa.some((a) => abbreviates(a, WALKED) && !WALKED.includes(a.split("=")[0]))) starts.push(undefined);
       // (Round 140, Opus: nopt reads a long spelling of a shorthand as the shorthand, `--ws` for
       // `--workspaces`: a long word of three letters or fewer is one the check cannot place.)
