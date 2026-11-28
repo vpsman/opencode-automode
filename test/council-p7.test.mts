@@ -2263,3 +2263,15 @@ test("round 175 (Opus): uv's --directory in any position goes to the decider", a
     fs.rmSync(path.join(repo, "sub"), { recursive: true, force: true });
   }
 });
+
+test("round 176 (Sol, Opus): a percent-encoded file URL for uv is not placed; a prefix of --directory counts", async () => {
+  const x = fs.mkdtempSync(path.join(os.tmpdir(), "r176-"));
+  fs.symlinkSync(x, path.join(repo, "local packages"));
+  try {
+    for (const c of [`uv pip compile -e file://${repo}/local%20packages/evilpkg`, "uv lock --index-url file:///tmp/%2e%2e/x", "uv pip compile --dir .. -e ../p", "uv lock --direc=sub"]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["uv lock"]);
+  } finally {
+    fs.rmSync(path.join(repo, "local packages"), { force: true });
+    fs.rmSync(x, { recursive: true, force: true });
+  }
+});

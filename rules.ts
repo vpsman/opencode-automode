@@ -5947,7 +5947,8 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   const fileOff = (w: string) => {
     if (!/^file:/i.test(w)) return w;
     const rest = w.replace(/^file:(\/\/)?/i, "");
-    return rest.startsWith("/") ? rest : "$file-url";
+    // (Round 176, Sol: uv decodes a file URL's `%`s, `file:///x/local%20packages/p`: one is not placed.)
+    return rest.startsWith("/") && !rest.includes("%") ? rest : "$file-url";
   };
   const uvWords = /^uvx?$/.test(name)
     ? args.flatMap((a) => {
@@ -5968,7 +5969,7 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // (Round 175, Opus: uv's `--directory` after the subcommand moves where it resolves its relative
   // paths, `uv pip compile --directory .. -e ../pkg`, which the rules read from where the call
   // stands: in any position, it is the decider's, as `uv run --directory` is.)
-  if (/^uvx?$/.test(name) && args.some((a) => /^--directory(=|$)/.test(a))) return classify(`${name} --directory moves where it reads the paths it is given`);
+  if (/^uvx?$/.test(name) && args.some((a) => /^--dir(e(c(t(o(r(y)?)?)?)?)?)?(=|$)/.test(a))) return classify(`${name} --directory moves where it reads the paths it is given`);
   const built = [...named, ...placed].find((v) => /[$`]/.test(v));
   if (built !== undefined) return classify(`${name} names its python or package with ${built}, a word built when the command runs`);
   // (Project review 7, round 166, Opus: uv, poetry, pdm, hatch, pipenv, tox and nox find the project
