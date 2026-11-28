@@ -2207,3 +2207,16 @@ test("round 170 (Neon): uv's config file, find-links, indexes and pip compile fi
     fs.rmSync(x, { recursive: true, force: true });
   }
 });
+
+test("round 171 (Sol, Opus): file: URLs with one slash, a named index's bare path, a global option before compile and attached -c/-b in a temp directory go to the decider", async () => {
+  const x = fs.mkdtempSync(path.join(os.tmpdir(), "r171-"));
+  fs.writeFileSync(path.join(x, "req.in"), "");
+  fs.symlinkSync(x, path.join(repo, "lnk"));
+  try {
+    for (const c of [`uv lock --index-url file:${x}`, `uv lock --find-links file:${x}`, `uv lock -qi file:${x}`, `uv lock --extra-index-url=file:${x}`, `uv lock --index mine=${x}`, `uv lock --index=mine=${x}`, `uv lock --default-index mine=${x}`, "uv lock --index mine=./lnk", `uv pip compile requirements.in -f file:${x}`, `uv export --index-url file:${x}`, `uv tree --index-url file:${x}`, `uv lock --index-url FILE://${x}`, `uv pip -q compile ${x}/req.in`, `uv pip --quiet compile ${x}/req.in`, `uv pip compile requirements.in -c${x}/c.txt`, `uv pip compile requirements.in -b${x}/b.txt`, "uv lock --index-url file:relative/x"]) assert.notEqual(await decide(c), "allow", c);
+    await all("allow", ["uv lock", "uv pip compile requirements.in -o requirements.txt"]);
+  } finally {
+    fs.rmSync(path.join(repo, "lnk"), { force: true });
+    fs.rmSync(x, { recursive: true, force: true });
+  }
+});

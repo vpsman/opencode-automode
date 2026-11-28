@@ -762,6 +762,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   place it resolves and builds from (`uv lock --config-file /tmp/x/uv.toml`, `-f /tmp/x`, `-i file:///tmp/x`),
   and `uv pip compile` its files: read as place options (a `name=` and `file://` taken off), for a temp
   directory.
+- Round 171 (Opus 8, Sol 8): `file:/tmp/x` with one slash, `FILE:`, an index name before a bare path
+  (`--index mine=/tmp/x`), an option between `pip` and `compile`, and an attached `-c`/`-b`: a `name=` and
+  any `file:` are taken off (a file URL naming no absolute path is the decider's), `compile` is found
+  past options, and an attached short option's value is read.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

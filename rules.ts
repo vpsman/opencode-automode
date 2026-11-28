@@ -5937,9 +5937,20 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   const named = valuesOf(longs, shorts);
   // (A `name=` before an index, `--index name=file:///tmp/x`, and a `file://` URL are taken off; so
   // are `uv pip compile`'s files and `-e` values.)
-  const compileAt = /^uvx?$/.test(name) ? args.findIndex((a, k) => a === "compile" && args[k - 1] === "pip") : -1;
-  const compiled = compileAt < 0 ? [] : args.slice(compileAt + 1).flatMap((a) => (a.startsWith("-") ? (/^--?[\w-]+=/.test(a) ? [a.slice(a.indexOf("=") + 1)] : []) : [a]));
-  const placed = [...valuesOf(placeLongs, placeShorts), ...compiled].map((v) => v.replace(/^[\w-]+=(?=\w+:)/, "").replace(/^file:\/\//, ""));
+  // (Round 171, Opus: and with an option between, `uv pip -q compile`; Sol: an attached short
+  // option's value too, `-c/tmp/x/constraints.txt`.)
+  const pipAt = /^uvx?$/.test(name) ? args.indexOf("pip") : -1;
+  const compileAt = pipAt < 0 ? -1 : args.findIndex((a, k) => k > pipAt && a === "compile" && args.slice(pipAt + 1, k).every((w) => w.startsWith("-")));
+  const compiled = compileAt < 0 ? [] : args.slice(compileAt + 1).flatMap((a) => (a.startsWith("--") ? (a.includes("=") ? [a.slice(a.indexOf("=") + 1)] : []) : a.startsWith("-") ? (a.length > 2 ? [a.slice(2).replace(/^=/, "")] : []) : [a]));
+  // (Round 171, Sol, Opus: `file:/tmp/x` with one slash, `FILE:`, and an index name before a bare
+  // path, `--index mine=/tmp/x`: a `name=` and a `file:` (with or without `//`) are taken off; a file
+  // URL that names no absolute path then is one the check cannot place.)
+  const placed = [...valuesOf(placeLongs, placeShorts), ...compiled].map((v) => {
+    const w = v.replace(/^[\w-]+=(?!=)/, "");
+    if (!/^file:/i.test(w)) return w;
+    const rest = w.replace(/^file:(\/\/)?/i, "");
+    return rest.startsWith("/") ? rest : "$file-url";
+  });
   // (Round 14, Sol: a value bash builds when the command runs, `for p in /tmp/x; do nox -P
   // "$p"; done`, is a place the check cannot tell: the decider's.)
   const built = [...named, ...placed].find((v) => /[$`]/.test(v));
