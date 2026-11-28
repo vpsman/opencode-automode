@@ -2468,3 +2468,36 @@ test("round 191 (Opus): a .yarnrc that sets --cwd moves yarn's script", async ()
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 192 (Opus): a quoted, escaped cwd in .yarnrc, and yarn's other rc files, move yarn's script", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["packages/*"],"scripts":{"test":"node --test"}}');
+  fs.mkdirSync(path.join(repo, "packages", "a"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "packages", "a", "package.json"), '{"name":"a","scripts":{"test":"node --test"}}');
+  const home = os.homedir();
+  try {
+    fs.writeFileSync(path.join(repo, ".yarnrc"), '"--\\u0063wd" "packages/a"\n');
+    assert.notEqual(await decide("yarn test lnk/x.test.js"), "allow");
+    fs.rmSync(path.join(repo, ".yarnrc"));
+    for (const rel of [[".config", "yarn", "config"], [".yarn", "config"]]) {
+      const f = path.join(home, ...rel);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, "--cwd packages/a\n");
+      try {
+        assert.notEqual(await decide("yarn test lnk/x.test.js"), "allow", rel.join("/"));
+      } finally {
+        fs.rmSync(f, { force: true });
+      }
+    }
+    process.env.YARN_CONFIG = path.join(home, "yc");
+    try {
+      assert.notEqual(await decide("yarn test lnk/x.test.js"), "allow");
+    } finally {
+      delete process.env.YARN_CONFIG;
+    }
+    assert.equal(await decide("yarn test lnk/x.test.js"), "allow");
+    fs.writeFileSync(path.join(repo, ".yarnrc"), 'registry "https://registry.yarnpkg.com"\n');
+    assert.equal(await decide("yarn test lnk/x.test.js"), "allow");
+  } finally {
+    for (const f of ["package.json", ".yarnrc", "packages"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});

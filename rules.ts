@@ -6012,7 +6012,12 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     // file, counts as moved.)
     const yarnrcMoves = (): boolean => {
       if (name !== "yarn") return false;
-      const files = [path.join(os.homedir(), ".yarnrc")];
+      // (Round 192, Opus: and yarn's other rc files, `~/.config/yarn/config`, `~/.yarn/config`,
+      // `/etc/yarn/config`, `/etc/yarnrc`, the one `$YARN_CONFIG` names; a `"` or `\` there (yarn reads a
+      // quoted token as JSON, `"--\u0063wd"`) as the key counts too.)
+      if (process.env.YARN_CONFIG) return true;
+      const xdg = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+      const files = [path.join(os.homedir(), ".yarnrc"), path.join(xdg, "yarn", "config"), path.join(xdg, "yarn"), path.join(os.homedir(), ".yarn", "config"), "/etc/yarn/config", "/etc/yarnrc"];
       for (let d = scope.cwd, k = 0; d && k < 64; k++) {
         files.push(path.join(d, ".yarnrc"));
         if (path.dirname(d) === d) break;
@@ -6025,7 +6030,11 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
           return false;
         }
         try {
-          return !fs.statSync(f).isFile() || /cwd/i.test(fs.readFileSync(f, "utf8"));
+          const st = fs.statSync(f);
+          if (st.isDirectory() && f === path.join(xdg, "yarn")) return false;
+          // (A quoted or escaped key, the line's first token, is read as JSON by yarn: one counts; a quoted
+          // value, as yarn writes them, does not.)
+          return !st.isFile() || fs.readFileSync(f, "utf8").split(/\r?\n|\r/).some((l) => /cwd/i.test(l) || /^\s*("|[^\s"]*\\)/.test(l));
         } catch {
           return true;
         }
