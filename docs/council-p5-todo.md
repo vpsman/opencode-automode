@@ -788,6 +788,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   file X as python, but the runner read X as the program (`uv run -m test` ran `./test.py`; main too): they are
   judged as python's are (`PY_MODULES` allow, any other module or script is the decider's); and uv cuts a
   fragment off a plain path (`-e ./pkg#egg=demo`): a uv word holding `#` is not placed.
+- Round 179 (Opus 7, Sol 10): round 178 judged `uv run -m json.tool IN OUT` as python's, which allows, but
+  guard.ts reads json.tool's output only for a python program, so OUT went unchecked (`- package.json` then
+  `npm test` ran a planted script): `uv run -m json.tool` is the decider's.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

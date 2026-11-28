@@ -2299,3 +2299,8 @@ test("round 178 (Sol, Opus): uv run -m/--module and -s/--script are judged as py
     fs.rmSync(x, { recursive: true, force: true });
   }
 });
+
+test("round 179 (Opus): uv run -m json.tool, which writes the file it names last, goes to the decider", async () => {
+  for (const c of ["uv run -m json.tool a ../b", "uv run -m json.tool a.json AGENTS.md", "uv run --module json.tool a .git/config", "uv run -q -m json.tool a b", "uv run --no-sync -m json.tool - package.json"]) assert.notEqual(await decide(c), "allow", c);
+  await all("allow", ["uv run -m pytest", "uv run -m unittest"]);
+});
