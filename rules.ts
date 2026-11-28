@@ -5953,12 +5953,31 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     // module's recipe from the module's directory, which the check cannot tell from the call: every
     // just call counts as moved.)
     const firstPos = args.findIndex((a, k) => k < pre && !a.startsWith("-"));
-    const selEnd = /^(pnpm|yarn)$/.test(name) && firstPos >= 0 ? firstPos : pre;
+    const selEnd = /^(pnpm|yarn|bun)$/.test(name) && firstPos >= 0 ? firstPos : pre;
     const yarnColon = name === "yarn" && args.some((a, k) => k < pre && !a.startsWith("-") && a.includes(":"));
     // (A selector anywhere before `--` may move the script; only those before the first operand are the
     // manager's own words, set aside below.)
     const selected = name === "just" || yarnColon || args.slice(0, pre).some((a) => takesValue(a) || withValue(a) || alone(a));
-    const moved = !scope.cwd || (!holds(scope.cwd) && above) || selected;
+    // (Round 189, Opus: npm's workspace may come from its config, a project `.npmrc` with `workspace=a`,
+    // or the environment: any workspace key in an npmrc from where the call stands up to `/`, or an
+    // `npm_config_workspace*` variable, counts as moved.)
+    const npmrcWorkspace = (): boolean => {
+      if (name !== "npm") return false;
+      if (Object.keys(process.env).some((k) => /^npm_config_workspace/i.test(k))) return true;
+      for (let d = scope.cwd, k = 0; d && k < 64; k++) {
+        // (A FIFO would hold the read: only a regular file is read, and one that is not counts.)
+        try {
+          const rc = path.join(d, ".npmrc");
+          if (!fs.statSync(rc).isFile() || /^\s*["']?workspace/im.test(fs.readFileSync(rc, "utf8"))) return true;
+        } catch {
+          // No npmrc here.
+        }
+        if (path.dirname(d) === d) break;
+        d = path.dirname(d);
+      }
+      return false;
+    };
+    const moved = !scope.cwd || (!holds(scope.cwd) && above) || selected || npmrcWorkspace();
     if (moved) {
       const used = new Set<number>();
       args.forEach((a, i) => {
@@ -5974,7 +5993,9 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       const skip = name !== "just" && /^(run|run-script|rum|urn)$/.test(first) ? 2 : 1;
       const own = new Set(pos.slice(0, skip));
       // (A word built at run time is the program's own argument, `npm test -- "$x"`, by design.)
-      const rest = args.filter((a, i) => !own.has(i) && !used.has(i) && a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !/[$`]/.test(a));
+      // (Round 189, Opus: a variable the call assigns is expanded first, `p=lnk/x; npm test -- $p`; only a
+      // word still built at run time keeps its allow.)
+      const rest = args.filter((a, i) => !own.has(i) && !used.has(i) && a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !/[$`]/.test(expandVars(a, scope)));
       if (!runsHere && rest.length) return classify(`${name} runs from another directory than the call stands in, where it reads ${rest[0]}`);
     }
   }

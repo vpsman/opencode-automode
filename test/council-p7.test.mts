@@ -2410,3 +2410,23 @@ test("round 188 (Sol, Opus): pnpm/yarn script options after the name, npm -C, ya
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 189 (Opus): an unquoted variable the call assigns, and a workspace chosen by the project npmrc, reach the package-root check", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r189o-"));
+  fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["packages/*"],"scripts":{"test":"node --test"}}');
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "packages", "a"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "packages", "a", "package.json"), '{"name":"a","scripts":{"test":"node --test"}}');
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ["p=lnk/x.test.js; cd src && npm test -- $p", "p=lnk/x.test.js; cd src && npm test -- ${p}", "p=lnk/x.test.js; cd src && pnpm test -- $p"]) assert.notEqual(await decide(c), "allow", c);
+    fs.writeFileSync(path.join(repo, ".npmrc"), "workspace=packages/a\n");
+    for (const c of ["npm test t.test.js", "npm test -- t.test.js"]) assert.notEqual(await decide(c), "allow", c);
+    assert.equal(await decide("npm test"), "allow");
+    fs.rmSync(path.join(repo, ".npmrc"));
+    await all("allow", ["npm test", "cd src && npm test -- \"$x\""]);
+  } finally {
+    for (const f of ["package.json", ".npmrc", "src", "packages", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
