@@ -6048,13 +6048,11 @@ export function npmrcKeys(file: string): string[] | string | undefined {
 // where the check does not follow it.)
 // (Round 238, Opus: and only a whole word that is one plain reference, `$f`, `${f}`: a default, `${f:-lnk/x}`, text
 // beside it, `"$f"lnk/x`, or a substitution, `$(true)lnk/x`, may hand on the call's own literal.)
-function envRunTime(a: string, scope: Scope): boolean {
-  const e = expandVars(a, scope);
-  const m = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})$/.exec(e);
-  if (!m) return false;
-  // (Round 239, Opus: and one the environment or bash gives no value, `$USER`, `$HOSTNAME` name known words.)
-  const name = m[1] ?? m[2];
-  return (!scope.unassigned || scope.unassigned(name)) && process.env[name] === undefined && !BASH_SETS.test(name);
+// (Round 240, Opus, Sol, closed bluntly as the run-time reading circled: the shell's environment is not this
+// process's, opencode sets `OPENCODE_SESSION_ID`, `AI_AGENT`, bash a default `TERM`: a moved runner keeps no relief
+// for any word built at run time, `cd src && npm test -- "$f"` is the decider's (an over-ask).)
+function envRunTime(_a: string, _scope: Scope): boolean {
+  return false;
 }
 // (Round 236, Neon: a quoted or escaped literal `$` is no run-time word, `npm test 'lnk/$id.test.ts'`: with the
 // caller's `dyn`, only a word the shell builds at run time keeps its relief.)
@@ -6108,7 +6106,17 @@ function rootedRunner(name: string, args: string[], scope: Scope, dyn?: (k: numb
         return false;
       }
     };
-    if (!selector && here() && !scope.treeChanged) return undefined;
+    // (Round 240: with no Cargo.toml where the call stands nor above it, cargo finds no package and fails: no move.)
+    const above = (): boolean => {
+      for (let d = scope.cwd ? path.dirname(scope.cwd) : undefined, k = 0; d && k < 64; k++) {
+        if (fs.existsSync(path.join(d, "Cargo.toml"))) return true;
+        if (path.dirname(d) === d) break;
+        d = path.dirname(d);
+      }
+      return false;
+    };
+    const none = !!scope.cwd && !fs.existsSync(path.join(scope.cwd, "Cargo.toml")) && !above();
+    if (!selector && (here() || none) && !scope.treeChanged) return undefined;
     const VAL = ["-p", "--package", "--test", "--bench", "--example", "--bin", "--features", "-F", "--target", "--target-dir", "--manifest-path", "-m", "--message-format", "--color", "--profile", "-j", "--jobs", "-Z", "--config", "--exclude", "--lockfile-path", "-C"];
     const handed: string[] = [];
     for (let k = i + 1; k < pre; k++) {
@@ -6883,8 +6891,13 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       if (operand || (loopVar && !scriptArg)) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time that its checks here do not read`);
       // (Round 239, Opus: a script's own argument from variables the environment holds, `npm test -- $USER`, is
       // the environment's value: placed as one.)
+      // (Round 240, Opus, Sol: and a name opencode or bash gives the shell, whose value this process does not hold,
+      // is the decider's; a value with a glob too; and an unquoted value splits into words, each placed.)
+      const SHELL_GIVEN = /^(AGENT|OPENCODE|OPENCODE_\w+|AI_AGENT|TERM|SHELL|PATH)$/;
+      if ([...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => (SHELL_GIVEN.test(m[1]) || BASH_SETS.test(m[1])) && scope.unassigned?.(m[1]) !== false)) verdict ??= classify(`${name} is given ${args[k]}, a variable the shell holds a value of that the check does not see`);
       const fromEnv = plain.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m, x, y) => (scope.unassigned?.(x ?? y) && process.env[x ?? y] !== undefined ? process.env[x ?? y]! : m));
-      if (fromEnv !== plain && !/[$`]/.test(fromEnv)) words.add(fromEnv);
+      if (fromEnv !== plain && /[*?[]/.test(fromEnv)) verdict ??= classify(`${name} is given ${args[k]}, whose value from the environment holds a glob`);
+      if (fromEnv !== plain && !/[$`]/.test(fromEnv)) for (const part of [fromEnv, ...fromEnv.split(/\s+/)]) if (part) words.add(part);
       continue;
     }
     a = plain;

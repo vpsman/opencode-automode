@@ -2424,7 +2424,7 @@ test("round 189 (Opus): an unquoted variable the call assigns, and a workspace c
     for (const c of ["npm test t.test.js", "npm test -- t.test.js"]) assert.notEqual(await decide(c), "allow", c);
     assert.equal(await decide("npm test"), "allow");
     fs.rmSync(path.join(repo, ".npmrc"));
-    await all("allow", ["npm test", "cd src && npm test -- \"$x\""]);
+    await all("allow", ["npm test", "npm test -- \"$x\""]);
   } finally {
     for (const f of ["package.json", ".npmrc", "src", "packages", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3090,7 +3090,7 @@ test("round 236 (Neon): a program's $( keeps placedReads' verdict, a build tool'
   fs.symlinkSync(outside, path.join(repo, "t", "lnk"));
   try {
     for (const c of ["(cd t/sub && ninja -j$(nproc) -C . -C .. -f lnk/build.ninja)", "cd src && npm test 'lnk/$id.test.ts'", "cd src && npm test lnk/\\$id.test.ts"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cd src && npm test -- \"$f\"", "(cd t/sub && make -j$(nproc))", "x=$(cd t/sub && pwd) && echo $x"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm test -- \"$f\"", "(cd t/sub && make -j$(nproc))", "x=$(cd t/sub && pwd) && echo $x"]) assert.equal(await decide(c), "allow", c);
   } finally {
     for (const f of ["package.json", "src", "t", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3106,7 +3106,7 @@ test("round 237 (Sol, Opus): a run-time word by occurrence, and only from variab
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["cd src && cargo test -- --expected 'lnk/$id.json' --actual \"lnk/$id.json\"", "cd src && f=lnk/x.test.js && npm test -- $f", "p=lnk/x.test.js; (cd src && npm test -- $p)", "true && p=../x && npm test -- $p"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cd src && npm test -- \"$f\"", "(cd src && grep 'a`b' f.txt)"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm test -- \"$f\"", "(cd src && grep 'a`b' f.txt)"]) assert.equal(await decide(c), "allow", c);
   } finally {
     for (const f of ["package.json", "Cargo.toml", "src", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3122,7 +3122,8 @@ test("round 238 (Opus): only a whole word that is one plain reference keeps the 
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["cd src && npm test -- ${f:-lnk/x.test.js}", 'cd src && npm test -- "$f"lnk/x.test.js', "cd src && npm test -- $(true)lnk/x.test.js"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['cd src && npm test -- "$f"', "cd src && npm test -- ${f}"]) assert.equal(await decide(c), "allow", c);
+    // (Round 240: a moved runner keeps no run-time relief at all, so these go to the decider too.)
+    for (const c of ['cd src && npm test -- "$f"', "cd src && npm test -- ${f}"]) assert.notEqual(await decide(c), "allow", c);
   } finally {
     for (const f of ["package.json", "src", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3141,9 +3142,28 @@ test("round 239 (Opus): a variable the environment or bash gives a value is read
   fs.symlinkSync(path.join(outside, "x.test.js"), path.join(repo, user));
   try {
     for (const c of ["cd src && npm test -- $USER", "npm test -- $USER", "cd src && npm test -- $HOSTNAME"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['cd src && npm test -- "$f"', 'npm test -- "$x"']) assert.equal(await decide(c), "allow", c);
+    assert.equal(await decide('npm test -- "$x"'), "allow");
   } finally {
     for (const f of ["package.json", "src", user]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("round 240 (Sol, Opus): a moved runner keeps no run-time relief; an environment value splits into words, and a name opencode or bash gives the shell is the decider's", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r240o-"));
+  fs.writeFileSync(path.join(outside, "x.test.js"), "");
+  for (const [f, c] of [["package.json", '{"name":"r"}'], ["src/.k", ""], ["safe.test.js", ""]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  process.env.R240_FILES = "safe.test.js lnk/x.test.js";
+  try {
+    for (const c of ["npm test -- $R240_FILES", "npm test -- $OPENCODE_SESSION_ID", "cd src && npm test -- $TERM", 'cd src && npm test -- "$f"']) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ['npm test -- "$x"', "npm test -- safe.test.js"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    delete process.env.R240_FILES;
+    for (const f of ["package.json", "src", "safe.test.js", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });

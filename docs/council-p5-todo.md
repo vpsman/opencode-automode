@@ -1047,6 +1047,13 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   run-time argument was never placed: the relief needs a name neither the environment nor bash sets (BASH_SETS gains
   HOSTNAME, HOSTTYPE, MACHTYPE, OSTYPE, MAILCHECK, PS1-PS4, IFS, HISTFILE...), and a script's argument from the
   environment is placed by its value (`npm test -- "$HOME"` now asks, outside the project).
+- Round 240 (Opus 8, Sol 8): the shell's environment is not this process's (opencode sets `OPENCODE_SESSION_ID`,
+  `AI_AGENT`, bash a default `TERM`; reproduced with bash and npm), and an unquoted environment value splits into
+  several words (`npm test -- $TEST_FILES`). Closed bluntly: a moved runner keeps no run-time relief at all (`cd src &&
+  npm test -- "$f"` is the decider's, an over-ask); a script's argument naming a variable opencode or bash gives the
+  shell is the decider's, one whose environment value holds a glob too, and each word of a value is placed.
+  (Project review 5's `npm run -w pkg test -- "$pattern"` allow becomes an ask with it: a workspace selector moves
+  the script; cargo with no Cargo.toml anywhere counts as not moved, it fails.)
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

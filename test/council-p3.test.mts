@@ -1891,12 +1891,13 @@ test("project review 5, round 1 (Mythos): a quoted expansion that finishes an op
     'make -j "$(nproc)" all',
     "make -j $(nproc) all",
     'make -C sub -j"$(nproc)" test',
-    'npm run -w pkg test -- "$pattern"',
-    'npm run test -w pkg -- "$pattern"',
     "gcc -O2 -o out a.c",
     "sysctl kernel.hostname",
     'awk -F"$s" \'{print $1}\' a',
   ]) assert.equal(await decide5(command), "allow", command);
+  // (Project review 7, round 240: a workspace selector moves the script, and a moved runner keeps no relief for a
+  // word built at run time: these go to the decider, an accepted over-ask.)
+  for (const command of ['npm run -w pkg test -- "$pattern"', 'npm run test -w pkg -- "$pattern"']) assert.notEqual(await decide5(command), "allow", command);
 });
 
 test("project review 5, round 2 (Opus, Mythos): methods, files and subcommand words the checks read by name", async () => {
