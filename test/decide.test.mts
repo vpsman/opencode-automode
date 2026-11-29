@@ -5408,8 +5408,10 @@ describe("r4 N3b-4: an option that reads a list, hidden in a variable", () => {
   // file it names, are read as written out.)
   expectN3b("N3b-4", "env", "ask", ["x=--files0-from=.env; wc \"$x\"", "x=--files0-from=.env; wc $x"], /reads a credential file/);
   expectN3b("N3b-4", "plain", "ask", ["x=--files0-from=.env; wc $x"], /reads a credential file/);
+  // (Project review 7, round 258: with the variable the call sets filled in, the word is `--files0-from=.env`, read
+  // as the credential read it is.)
+  expectN3b("N3b-4", "env", "ask", ["x=files0-from=.env; wc --\"$x\""], /reads a credential file/);
   expectN3b("N3b-4", "env", "classify", [
-    "x=files0-from=.env; wc --\"$x\"",
     "du -a\"$x\" .",
     "grep -\"$x\" notes.txt",
     "wc -l \"$f\"",

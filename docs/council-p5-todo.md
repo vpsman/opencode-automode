@@ -1126,6 +1126,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 256 (Opus 8, Sol 10): the code-option exemption held for every program (`npm run dev -- -e '.env,.env.local'`):
   only an interpreter's or a shell's `-c`/`-e`/`--eval`/`--command`/`--exec` before its script operand takes code;
   elsewhere the word is read entry by entry.
+- Round 257 (Opus 10, Sol 10), no fix.
+- Round 258 (Mythos 8): a credential in a variable the call sets was handed to a script unread (`A=--env-file=.env;
+  npm start -- "$A"`, reproduced with npm; `ENVS=.env,.env.local`, `V=-e; ... "$V.env"`): the credential readings take
+  the word with such a variable filled in, as the place check does.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

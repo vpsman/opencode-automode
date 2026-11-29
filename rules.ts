@@ -948,9 +948,14 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
   // letters is held to the credential names.)
   // (Round 249, Opus: for every program but the known tools whose letters take text, `git commit -mt.env` is a
   // message: a script run by path or by an interpreter, every launcher, a make variable's value, `ARGS=-e.env`.)
-  if (!SHORT_TEXT_TOOLS.has(runnerBase)) for (const [k, a] of args.entries()) {
+  if (!SHORT_TEXT_TOOLS.has(runnerBase)) for (const [k, raw] of args.entries()) {
     // (The `--env-file` the exemption above leaves the runner, `uv run --env-file=.env pytest`, keeps it.)
-    if (/^--env-file=/.test(a) && !words.includes(a)) continue;
+    if (/^--env-file=/.test(raw) && !words.includes(raw)) continue;
+    // (Round 258, Mythos: and with a variable the call sets filled in, as the place check reads it, `A=--env-file=.env;
+    // npm start -- "$A"`, `ENVS=.env,.env.local; ... "$ENVS"`, `V=-e; ... "$V.env"`, reproduced with npm.)
+    const a = /[$`]/.test(raw) ? expandVars(raw, scope) : raw;
+    const filled = a !== raw ? secretIn(a, scope) ?? globSecret(a, scope) : undefined;
+    if (filled) return filled;
     const secret = shortTailSecret(a, scope);
     if (secret) return secret;
     // (Round 254, Sol, Opus: and a list given as its own word, `--node-args '--inspect --env-file .env'`: each entry,

@@ -3482,3 +3482,29 @@ test("round 256 (Opus): only an interpreter's code option before its script take
     for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("round 258 (Mythos): a credential in a variable the call sets is read as its value", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node","dev":"node","start":"node"}}');
+  fs.writeFileSync(path.join(repo, "Cargo.toml"), '[package]\nname = "r"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.writeFileSync(path.join(repo, ".env.local"), "A=1\n");
+  try {
+    for (const c of [
+      'A=--env-file=.env; npm start -- "$A"',
+      'OPTS=--env-file=.env && npm run dev -- "$OPTS"',
+      'A=-e.env; npm run dev -- "$A"',
+      'ENVS=.env,.env.local; npm run dev -- "$ENVS"',
+      'ARGS=--node-args=--env-file=.env; npm run dev -- "$ARGS"',
+      'ENVS=.env,.env.local; cargo run -- --envs "$ENVS"',
+      'A=--cfg=.env; cargo test -- "$A"',
+      'A=--env-file=.env; bun run dev -- "$A"',
+      'A=--env-file=.env; pnpm start -- "$A"',
+      'V=-e; npm run dev -- "$V.env"',
+      'V=a,; cargo run -- "$V.env"',
+      "A=--env-file=.env; npm start -- $A",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ['A=--inspect; npm start -- "$A"', 'ENVS=a.js,b.js; npm run dev -- "$ENVS"']) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});
