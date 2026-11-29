@@ -5535,7 +5535,11 @@ const TREE_WRAPPERS = /^(env|time|timeout|nice|nohup|stdbuf|ionice|command|exec)
 // whichever later word looks safe, `env rm -rf package.json test`; and a runner's launcher runs a program
 // of its own, `uv run rm package.json`, `pnpm exec rm`, `poetry run gzip`: the program that runs is judged.)
 const LAUNCHERS: Record<string, RegExp> = { uv: /^run$/, npm: /^(exec|x)$/, pnpm: /^(exec|dlx)$/, yarn: /^(exec|dlx)$/, bun: /^x$/, poetry: /^run$/, pdm: /^run$/, hatch: /^run$/, pipenv: /^run$/ };
-function treeSafeWords(words: string[], depth = 0): boolean {
+// (Round 228, Opus, closed bluntly as the listed tools' removing options circled: `tox --devenv w`, `go mod
+// vendor -o w`, `eslint --cache-location package.json`: in a call of more than one command, a listed runner or
+// dev tool with any option word counts as a tree change; shell utilities keep their options.)
+const TREE_TOOLS = /^(npm|npx|pnpm|pnpx|yarn|bun|bunx|just|tox|hatch|pdm|nox|cargo|go|meson|uv|uvx|poetry|pipenv|node|tsc|pytest|python3?|ruff|mypy|black|isort|eslint|prettier|jest|vitest)$/;
+function treeSafeWords(words: string[], depth = 0, multi = false): boolean {
   if (depth > 8) return false;
   while (words.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(words[0])) words = words.slice(1);
   if (!words.length) return true;
@@ -5543,9 +5547,10 @@ function treeSafeWords(words: string[], depth = 0): boolean {
   if (TREE_WRAPPERS.test(name)) {
     let k = 1;
     while (k < words.length && (words[k].startsWith("-") || /^\d+(\.\d+)?[smhd]?$/.test(words[k]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k]))) k++;
-    return treeSafeWords(words.slice(k), depth + 1);
+    return treeSafeWords(words.slice(k), depth + 1, multi);
   }
   if (!TREE_SAFE.test(name)) return false;
+  if (multi && TREE_TOOLS.test(name) && words.slice(1).some((w) => w.startsWith("-") && w !== "--")) return false;
   // (A runner or tool that runs code given on its line, `node -e`, `python -c`, may remove too.)
   if (/^(node|python3?)$/.test(name) && words.some((w) => /^-[ec]$|^--eval|^-[A-Za-z]*[ec]$/.test(w))) return false;
   // (Round 227, Opus: and listed programs that empty a directory: `python3 -m venv --clear w` (any `-m`
@@ -5564,13 +5569,13 @@ function treeSafeWords(words: string[], depth = 0): boolean {
     }
     return words.slice(k);
   };
-  const judge = (ws: string[] | undefined) => ws !== undefined && treeSafeWords(ws, depth + 1);
+  const judge = (ws: string[] | undefined) => ws !== undefined && treeSafeWords(ws, depth + 1, multi);
   if (/^(npx|uvx|bunx|pnpx)$/.test(name)) return judge(launched(1));
   if (sub > 0 && LAUNCHERS[name]?.test(words[sub])) return judge(launched(sub + 1));
   return true;
 }
 function changesTree(parsed: Parsed): boolean {
-  return parsed.cmds.some((c) => !treeSafeWords(c.argv));
+  return parsed.cmds.some((c) => !treeSafeWords(c.argv, 0, parsed.cmds.length > 1));
 }
 
 function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {

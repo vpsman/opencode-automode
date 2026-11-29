@@ -2985,3 +2985,19 @@ test("round 227 (Sol, Opus): a launcher option's separate value, venv --clear, u
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 228 (Opus): in a call of more than one command, a listed tool with an option counts as a tree change", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r228o-"));
+  for (const d of ["t", "t/w"]) {
+    fs.mkdirSync(path.join(repo, d), { recursive: true });
+    fs.writeFileSync(path.join(repo, d, "package.json"), '{"name":"x"}');
+  }
+  fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
+  try {
+    for (const c of ["cd t && tox --devenv w; cd w && npm test lnk2/x.js", "cd t && go mod vendor -o w; mkdir -p w && cd w && npm test lnk2/x.js", "cd t/w && eslint --cache-location package.json .; npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm test --silent", "npm run build --silent && npm test", "ls -la && npm test"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

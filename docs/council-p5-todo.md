@@ -997,6 +997,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   --clear`; `pytest --basetemp=.`): an option without `=value` before a launcher's program leaves it unknown (not
   safe), and any `python -m`, `uv venv` and pytest's `--basetemp` count as tree changes. Known: `uv export -o tox.ini`
   is not read as a write of tox.ini (contrived).
+- Round 228 (Opus 8, Sol 10): listed tools remove through an option (`tox --devenv w`, `go mod vendor -o w`, `eslint
+  --cache-location package.json` without `--cache`): closed bluntly, in a call of more than one command any option
+  word on a listed runner or dev tool counts as a tree change (shell utilities keep theirs; `cargo build --release &&
+  cargo test foo` over-asks, accepted).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
