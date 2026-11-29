@@ -1042,6 +1042,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 238 (Opus 8, Sol 10): a run-time word may hand on the call's own literal, `${f:-lnk/x.test.js}`, `"$f"lnk/x`,
   `$(true)lnk/x` (reproduced with bash and npm): only a whole word that is one plain reference (`$f`, `${f}`) to a
   variable the call never sets keeps the relief.
+- Round 239 (Opus 8, Sol 10): a plain reference to a variable the environment or bash gives a value, `npm test -- $USER`
+  with a link named after it (reproduced with bash and npm), kept the run-time relief, and from the root a script's
+  run-time argument was never placed: the relief needs a name neither the environment nor bash sets (BASH_SETS gains
+  HOSTNAME, HOSTTYPE, MACHTYPE, OSTYPE, MAILCHECK, PS1-PS4, IFS, HISTFILE...), and a script's argument from the
+  environment is placed by its value (`npm test -- "$HOME"` now asks, outside the project).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

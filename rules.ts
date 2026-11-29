@@ -5435,7 +5435,7 @@ const PIPE_TO_SHELL = /\b(curl|wget|ssh)\b[^|;&\n]*\|\s*(sudo\s+)?(env\s+)?(ba|z
 
 // The variables bash sets or computes by itself (bash 5.2, "Bash Variables"): what one expands to
 // is not the text a command assigned to it.
-const BASH_SETS = /^(_|BASH\w*|COMP_\w+|COMPREPLY|COPROC|DIRSTACK|EPOCH\w+|E?UID|FUNCNAME|GROUPS|HISTCMD|LINENO|LINES|COLUMNS|MAPFILE|OLDPWD|OPT(ARG|IND|ERR)|PIPESTATUS|PPID|PWD|RANDOM|READLINE_\w+|REPLY|SECONDS|SHELLOPTS|SHLVL|SRANDOM)$/;
+const BASH_SETS = /^(_|BASH\w*|COMP_\w+|COMPREPLY|COPROC|DIRSTACK|EPOCH\w+|E?UID|FUNCNAME|GROUPS|HISTCMD|LINENO|LINES|COLUMNS|MAPFILE|OLDPWD|OPT(ARG|IND|ERR)|PIPESTATUS|PPID|PWD|RANDOM|READLINE_\w+|REPLY|SECONDS|SHELLOPTS|SHLVL|SRANDOM|HOSTNAME|HOSTTYPE|MACHTYPE|OSTYPE|MAILCHECK|PS[1-4]|IFS|HISTFILE|HISTSIZE|HISTFILESIZE|OPTERR)$/;
 // The builtins that set a variable they are given the name of.
 const SETS_NAMES = /(^|[^\w.-])(printf|read|wait|mapfile|readarray|getopts|compgen|unset|let|declare|typeset|local|export|readonly)(?![\w.-])/;
 // The reserved words a compound command opens and closes with, and those another may follow.
@@ -6052,7 +6052,9 @@ function envRunTime(a: string, scope: Scope): boolean {
   const e = expandVars(a, scope);
   const m = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})$/.exec(e);
   if (!m) return false;
-  return !scope.unassigned || scope.unassigned(m[1] ?? m[2]);
+  // (Round 239, Opus: and one the environment or bash gives no value, `$USER`, `$HOSTNAME` name known words.)
+  const name = m[1] ?? m[2];
+  return (!scope.unassigned || scope.unassigned(name)) && process.env[name] === undefined && !BASH_SETS.test(name);
 }
 // (Round 236, Neon: a quoted or escaped literal `$` is no run-time word, `npm test 'lnk/$id.test.ts'`: with the
 // caller's `dyn`, only a word the shell builds at run time keeps its relief.)
@@ -6879,6 +6881,10 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       const operand = !scriptArg && !optionValue && (pastDashes || !args[k].startsWith("-") || (attached && !attachedValue));
       const loopVar = scope.binds || [...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => scope.loopValues?.has(m[1]) || scope.loopVars?.has(m[1]));
       if (operand || (loopVar && !scriptArg)) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time that its checks here do not read`);
+      // (Round 239, Opus: a script's own argument from variables the environment holds, `npm test -- $USER`, is
+      // the environment's value: placed as one.)
+      const fromEnv = plain.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m, x, y) => (scope.unassigned?.(x ?? y) && process.env[x ?? y] !== undefined ? process.env[x ?? y]! : m));
+      if (fromEnv !== plain && !/[$`]/.test(fromEnv)) words.add(fromEnv);
       continue;
     }
     a = plain;
@@ -6973,7 +6979,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     if (w && !isLocal(w, scope)) verdict ??= classify(`${name} names ${t}, outside the project through a link: a place it may load code or config from, or write`);
   }
   for (const word of words) {
-    const value = word.replace(/^@/, "");
+    // (Round 239, Opus: a variable the call does not set holds the environment's value, `npm test -- $USER`: read
+    // with it, as readsExpansionOf does.)
+    const value = word.replace(/^@/, "").replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m, a, b) => (scope.unassigned?.(a ?? b) && process.env[a ?? b] !== undefined ? process.env[a ?? b]! : m));
     if (!value || /^[a-z][a-z0-9+.-]*:\/\//i.test(value)) continue;
     // (Round 8, Sol: a `$` or backtick that is text, `'../setup$.js'`, is part of the name;
     // one the check still cannot place goes to the decider.)

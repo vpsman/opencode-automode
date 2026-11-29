@@ -3128,3 +3128,22 @@ test("round 238 (Opus): only a whole word that is one plain reference keeps the 
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 239 (Opus): a variable the environment or bash gives a value is read with it, for a moved or a plain runner", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r239o-"));
+  const user = process.env.USER ?? "agent";
+  process.env.USER = user;
+  fs.writeFileSync(path.join(outside, "x.test.js"), "");
+  for (const [f, c] of [["package.json", '{"name":"r"}'], ["src/.k", ""]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(path.join(outside, "x.test.js"), path.join(repo, user));
+  try {
+    for (const c of ["cd src && npm test -- $USER", "npm test -- $USER", "cd src && npm test -- $HOSTNAME"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ['cd src && npm test -- "$f"', 'npm test -- "$x"']) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "src", user]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
