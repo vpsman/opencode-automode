@@ -6122,7 +6122,8 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     if (name === "pdm") {
       try {
         const f = path.join(d, "pyproject.toml");
-        return fs.statSync(f).isFile() && !/working_dir/.test(fs.readFileSync(f, "utf8"));
+        // (Round 219, Sol, Opus: and an escaped key, `"working\u005fdir"`: any `\` outside a comment counts too.)
+        return fs.statSync(f).isFile() && !/working_dir|^[^#\n]*\\/m.test(fs.readFileSync(f, "utf8"));
       } catch {
         return false;
       }

@@ -2851,3 +2851,17 @@ test("round 218 (Neon): a runner's command words are read as the runner's place 
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 219 (Sol, Opus): an escaped TOML key spelling pdm's working_dir counts as moved", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r219o-"));
+  fs.mkdirSync(path.join(repo, "w", "sub"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "w", "pyproject.toml"), '[project]\nname = "p"\n[tool.pdm.scripts._]\n"working\\u005fdir" = "sub"\n');
+  fs.symlinkSync(outside, path.join(repo, "w", "sub", "lnk2"));
+  try {
+    assert.notEqual(await decide("cd w && pdm run pytest lnk2/x.py"), "allow");
+    assert.equal(await decide("cd w && pdm run pytest"), "allow");
+  } finally {
+    fs.rmSync(path.join(repo, "w"), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
