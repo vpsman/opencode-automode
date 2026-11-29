@@ -6939,6 +6939,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
         if (/^\$\([^()]*\)$/.test(w)) return "";
         if (/[`]|\$\(/.test(w)) return undefined;
         let bad = false;
+        const whole = /^"?\$(\{[A-Za-z_]\w*\}|[A-Za-z_]\w*)"?$/.test(w);
         const env = (n: string): string | undefined => {
           if (scope.unassigned && !scope.unassigned(n)) {
             bad = true;
@@ -6960,14 +6961,17 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
             return "";
           }
           const v = env(n);
-          if (!op) return v ?? "";
           // (Round 243, Opus: a default the sandbox may take where this process holds a value, `${MY_TOKEN:-lnk/x}`:
           // the sandbox drops secrets and long values from the shell's environment, so the default is what runs. A
           // `-` or `=` operator on a variable this process holds is the decider's.)
-          if (!op.endsWith("+") && v !== undefined) {
+          // (Round 244, Sol, Opus: and any operator, `${MY_TOKEN:+src/}lnk/x`, or text beside the reference,
+          // `${MY_TOKEN}lnk/x`: without the value the rest of the word is another path. Only a word that is the one
+          // plain reference keeps its relief, a dropped value empties it.)
+          if (v !== undefined && (op || !whole)) {
             bad = true;
             return "";
           }
+          if (!op) return v ?? "";
           const set = op.startsWith(":") ? !!v : v !== undefined;
           return op.endsWith("+") ? (set ? text : "") : set ? v! : text;
         });

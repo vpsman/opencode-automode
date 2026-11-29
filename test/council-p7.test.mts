@@ -3225,11 +3225,38 @@ test("round 243 (Sol, Opus): a run-time script argument's value keeps the spelli
       'npm test -- --config="${R243_TOKEN:-lnk/jest.config.js}"',
       'npm test -- "${R243_TOKEN:=lnk/x.test.js}"',
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['npm test -- "$R243_TOKEN"', 'npm test -- "${R243_TOKEN:+x.test.js}"', 'npm test -- "${R243_UNSET:-x.test.js}"']) assert.equal(await decide(c), "allow", c);
+    for (const c of ['npm test -- "$R243_TOKEN"', 'npm test -- "${R243_UNSET:-x.test.js}"']) assert.equal(await decide(c), "allow", c);
   } finally {
     delete process.env.R243_CONFIG;
     delete process.env.R243_TOKEN;
     for (const f of ["package.json", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("round 244 (Sol, Opus): a variable this process holds, beside text or under any operator, is the decider's in a script argument", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r244o-"));
+  fs.writeFileSync(path.join(outside, "x.test.js"), "");
+  fs.writeFileSync(path.join(outside, "jest.config.js"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node"}}');
+  fs.mkdirSync(path.join(repo, "fixtures/internal/lnk"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  process.env.R244_TOKEN = "abc";
+  process.env.R244_DIR = "fixtures/internal/";
+  try {
+    for (const c of [
+      'npm test -- "${R244_DIR}lnk/x.test.js"',
+      'npm test -- --config="${R244_DIR}lnk/jest.config.js"',
+      'npm test -- "${R244_TOKEN}lnk/x.test.js"',
+      'npm test -- "$R244_TOKEN"lnk/x.test.js',
+      'npm test -- "${R244_TOKEN:+src/}lnk/x.test.js"',
+      'npm test -- "${R244_TOKEN:+x.test.js}"',
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ['npm test -- "$R244_TOKEN"', 'npm test -- "${R244_TOKEN}"', 'npm test -- "${R244_UNSET:-x.test.js}"', 'npm test -- "${R244_UNSET}x.test.js"']) assert.equal(await decide(c), "allow", c);
+  } finally {
+    delete process.env.R244_TOKEN;
+    delete process.env.R244_DIR;
+    for (const f of ["package.json", "lnk", "fixtures"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
