@@ -4856,9 +4856,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
         if (handedPlaces) verdict = worst(verdict, handedPlaces);
         // (Round 197, Opus: pnpm's exec runs from the package root it finds, not where the call stands:
         // its whole line goes to the moved check, as `pnpm test`'s does.)
-        const py = tempPython(name, name === "pnpm" ? args : args.slice(0, k), scope);
+        const py = tempPython(name, name === "pnpm" ? args : args.slice(0, k), scope, dyn);
         if (py) verdict = worst(verdict, py);
-        const rooted = rootedRunner(name, args, scope);
+        const rooted = rootedRunner(name, args, scope, dyn);
         if (rooted) verdict = worst(verdict, rooted);
         if (verdict.action === "ask") return verdict;
       }
@@ -5072,9 +5072,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     const places = projectToolPlaces(`${name} -m ${args[1]}`, args.slice(2), scope, (k) => dyn(k + 2));
     if (places) verdict = worst(verdict, places);
   }
-  const py = tempPython(name, args, scope);
+  const py = tempPython(name, args, scope, dyn);
   if (py) verdict = worst(verdict, py);
-  const rooted = rootedRunner(name, args, scope);
+  const rooted = rootedRunner(name, args, scope, dyn);
   if (rooted) verdict = worst(verdict, rooted);
   if (PROJECT_TOOLS.has(name)) {
     const places = projectToolPlaces(name, args, scope, dyn);
@@ -6043,14 +6043,16 @@ export function npmrcKeys(file: string): string[] | string | undefined {
 // above does, where the call's directory is not known, or where an option names the config or project,
 // every word handed on (tox's after `--`; hatch's after its subcommand, and after `run`'s script) but a
 // plain flag or a word built at run time is the decider's.)
-function rootedRunner(name: string, args: string[], scope: Scope): Verdict | undefined {
+// (Round 236, Neon: a quoted or escaped literal `$` is no run-time word, `npm test 'lnk/$id.test.ts'`: with the
+// caller's `dyn`, only a word the shell builds at run time keeps its relief.)
+function rootedRunner(name: string, args: string[], scope: Scope, dyn?: (k: number) => boolean): Verdict | undefined {
+  const runTime = new Set(args.filter((a, k) => /[$`]/.test(expandVars(a, scope)) && (!dyn || dyn(k))));
   // (Round 200, Opus: argparse takes any prefix of a long option, `--roo ..`, `--con ../tox.ini`: a word
   // before `--` that is a prefix of the option, three letters or more, counts as it.)
   const prefixOf = (a: string, opts: string[]) => {
     const w = a.split("=")[0];
     return w.length >= 3 && w.startsWith("--") && opts.some((o) => o.startsWith(w));
   };
-  const words = (from: number) => args.slice(from).find((a) => a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !/[$`]/.test(expandVars(a, scope)));
   // (Round 201, Opus, closed bluntly: cargo starts each test or bench binary in its package's manifest
   // directory, and go test each test binary in its package's source directory, `cd src && cargo test --test
   // golden -- lnk/config`, `cargo test -p a -- lnk/config`, `go test ./pkg -args lnk/config`. cargo counts as
@@ -6064,7 +6066,7 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
   // `--word=N` and a one-letter `-x` are plain, as in the other moved checks.)
   // (go's flag package reads a single-dash word as one flag name, `-update`, not a letter and its value:
   // for go such a word stays plain.)
-  const plainHanded = (a: string) => a === "--" || /^--[A-Za-z][\w-]*$/.test(a) || /^-[A-Za-z]$/.test(a) || (name === "go" && /^-[A-Za-z][\w-]*$/.test(a)) || /^--[A-Za-z][\w-]*=\d+$/.test(a) || /[$`]/.test(expandVars(a, scope));
+  const plainHanded = (a: string) => a === "--" || /^--[A-Za-z][\w-]*$/.test(a) || /^-[A-Za-z]$/.test(a) || (name === "go" && /^-[A-Za-z][\w-]*$/.test(a)) || /^--[A-Za-z][\w-]*=\d+$/.test(a) || runTime.has(a);
   if (name === "cargo") {
     const GLOBAL_VAL = ["-C", "--config", "-Z", "--color"];
     let i = 0;
@@ -6278,7 +6280,7 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
   return w === undefined ? undefined : classify(`${name} runs its commands from the directory of the config it finds, not where the call stands, where it reads ${w}`);
 }
 
-function tempPython(name: string, args: string[], scope: Scope): Verdict | undefined {
+function tempPython(name: string, args: string[], scope: Scope, dyn?: (k: number) => boolean): Verdict | undefined {
   // (Project review 7, round 183, Opus: npm, pnpm and yarn run a script from the package's root, just a
   // recipe from the justfile's, not from where the call stands, `cd src && npm test ../outside/x`: a
   // word of theirs with a `..` part names a place the check does not read from there.)
@@ -6532,7 +6534,7 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       // (A word built at run time is the program's own argument, `npm test -- "$x"`, by design.)
       // (Round 189, Opus: a variable the call assigns is expanded first, `p=lnk/x; npm test -- $p`; only a
       // word still built at run time keeps its allow.)
-      const rest = args.filter((a, i) => !own.has(i) && !used.has(i) && a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !/[$`]/.test(expandVars(a, scope)));
+      const rest = args.filter((a, i) => !own.has(i) && !used.has(i) && a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !(/[$`]/.test(expandVars(a, scope)) && (!dyn || dyn(i))));
       if (!runsHere && rest.length) return classify(`${name} runs from another directory than the call stands in, where it reads ${rest[0]}`);
     }
   }
@@ -6635,6 +6637,8 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   const optionValues = new Set<string>();
   args.forEach((a, k) => {
     if (/^-/.test(a) && a.includes("=")) optionValues.add(a.slice(a.indexOf("=") + 1));
+    // (Round 236, Neon: and an attached short value, `-fnoxlnk`.)
+    if (/^-[A-Za-z][^-=]/.test(a)) for (let j = 2; j < a.length; j++) optionValues.add(a.slice(j));
     else if (/^-/.test(a) && a !== "--" && args[k + 1] !== undefined && !args[k + 1].startsWith("-")) optionValues.add(args[k + 1]);
   });
   for (const v of [...named, ...placed]) {
@@ -6735,6 +6739,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   const justDir = (a: string) => /^(-d|--working-directory)(=|$)/.test(a) || /^-d./.test(a);
   if (name === "just" && (args.some((a) => /^--dotenv-filename(=|$)/.test(a)) || (args.some(justDir) && args.some((a, k) => a.startsWith("-") && !justDir(a) && !(k > 0 && /^(-d|--working-directory)$/.test(args[k - 1])))))) return classify("just in another working directory, or with a dotenv file looked for in parent directories");
   if (COMPILERS.test(name) && args.some((a) => /^--?working-directory(=|$)/.test(a))) return classify(`${name} -working-directory moves it before it reads its other paths`);
+  // (Round 236, Neon: where the directory is not known, a build tool's directory option moves it from a place the
+  // check cannot follow: the decider's.)
+  if (["make", "gmake", "go", "cargo", "ninja", "ctest"].includes(name) && scope.cwd === undefined && args.some((a) => /^-[A-Za-z]*C/.test(a) || /^--(d|test-dir)/.test(a))) return classify(`${name} moves itself from a directory the check does not know`);
   if (["make", "gmake", "go", "cargo", "ninja", "ctest"].includes(name) && scope.cwd !== undefined) {
     let cwd = scope.cwd;
     const makeLike = name.endsWith("make");

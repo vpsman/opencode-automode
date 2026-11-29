@@ -1025,6 +1025,14 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   kept verdict, and a bare `python` passed as a version where the directory is unknown, though uv takes a local
   file of that name for a path: only a command substitution (`$(`, a backtick) drops the verdict, and only a plain
   version (`3.12`, `cpython@3.12`) passes there. Known over-ask: a `cd` into any linked directory leaves it unknown.
+- Round 235 (Opus 10, Sol 10): nothing blocking; to the Neon gate.
+- Round 236 (Neon 7): placedReads dropped its verdict for any program word holding `$(`, `(cd t/sub && ninja -j$(nproc)
+  -C . -C .. -f lnk/build.ninja)` (ctest, nox too), and a quoted or escaped literal `$` passed the moved-runner checks
+  as a run-time word, `cd src && npm test 'lnk/$id.test.ts'` (reproduced with bash; pnpm, cargo, go, tox, hatch, pdm,
+  just too). Main allows both. placedReads drops it only for a call of nothing but assignments; a build tool's
+  directory option where the directory is unknown, and an attached short value (`-fnoxlnk`), are the decider's;
+  tempPython and rootedRunner take the caller's run-time marks, so only a word bash builds at run time keeps the
+  relief; decide.ts's judgeAt keeps a word's expansion live (double-quoted) as the call had it.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

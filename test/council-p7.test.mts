@@ -3078,3 +3078,21 @@ test("round 234 (Sol): a literal $ keeps placedReads' verdict, and a bare python
     fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
   }
 });
+
+test("round 236 (Neon): a program's $( keeps placedReads' verdict, a build tool's directory option where the directory is unknown, and a quoted literal $ handed to a moved runner", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r236o-"));
+  fs.writeFileSync(path.join(outside, "build.ninja"), "");
+  for (const [f, c] of [["package.json", '{"name":"r"}'], ["src/.k", ""], ["t/sub/.k", ""]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  fs.symlinkSync(outside, path.join(repo, "t", "lnk"));
+  try {
+    for (const c of ["(cd t/sub && ninja -j$(nproc) -C . -C .. -f lnk/build.ninja)", "cd src && npm test 'lnk/$id.test.ts'", "cd src && npm test lnk/\\$id.test.ts"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cd src && npm test -- \"$f\"", "(cd t/sub && make -j$(nproc))", "x=$(cd t/sub && pwd) && echo $x"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "src", "t", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

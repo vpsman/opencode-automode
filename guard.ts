@@ -7491,8 +7491,9 @@ export function placedReads(where: Located, scope: Scope, judgeAt: (dir: string,
       // (Round 233, Neon: and inside it, the decider's verdict on a tool where it runs, `(cd t/sub && uv run -p py
       // pytest)`, `cd link && cd .. && npm test lnk2/x.js`: kept unless the call's own words are built at run time,
       // the `x=$(cd sub && pwd)` case.)
-      // (Round 234, Sol: only a command substitution there, `$(` or a backtick: a literal `$`, `report$.xml`, keeps it.)
-      else if (v?.action === "classify" && (!(scope.root && within(p.real, scope.root)) || /outside the project/.test(v.reason) || !own.some((w) => /\$\(|`/.test(w)))) add("classify", `${v.reason} (where it runs: ${p.real})`);
+      // (Round 236, Neon: only for a call of nothing but assignments, `x=$(cd sub && pwd)`: a program's own
+      // `-j$(nproc)` keeps it.)
+      else if (v?.action === "classify" && (!(scope.root && within(p.real, scope.root)) || /outside the project/.test(v.reason) || !own.every((w) => /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(w)))) add("classify", `${v.reason} (where it runs: ${p.real})`);
       // Each such word as the file it names there, read or written, as the kernel walks it.
       for (const n of named) {
         if (n.here.elsewhere) continue;
