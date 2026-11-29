@@ -1109,6 +1109,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `name=value` right behind an exact `-o`/`--override-ini` is an override. A credential in an option's value nested in
   another's (`--node-args=--env-file=.env`, `ARGS=--env-file=.env`, reproduced with npm) is read after the first and
   the last `=`, as the place check reads it.
+- Round 253 (Opus 8, Sol 8): a nested value that is a list was read whole, `mocha --node-option=env-file=.env,
+  no-warnings`, `--node-args='--env-file=.env --inspect'` (pm2's form): each entry, split on a blank, a comma or a
+  semicolon, is read in full, a bare one as a name, and a URL is skipped per entry; only an option's or an
+  assignment's value (a word of code, ssh's remote command or `bash -c`'s, keeps its own readers). Accepted over-ask:
+  an option value of free text that names a credential file, `npm run dev -- -m="fix .env"`.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -3392,3 +3392,25 @@ test("round 252 (Mythos): a workspace member's clippy, a pytest operand after an
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 253 (Sol, Opus): each entry of a nested option list is read for a credential", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node","dev":"node","start":"node"}}');
+  fs.writeFileSync(path.join(repo, "Cargo.toml"), '[package]\nname = "r"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  try {
+    for (const c of [
+      "mocha --node-option=env-file=.env,no-warnings",
+      "npm start -- --node-args='--env-file=.env --max-old-space-size=4096'",
+      "npm run dev -- --node-args='--env-file=.env --inspect'",
+      "npm run dev -- '--node-args=--env-file=.env --inspect'",
+      "npm run dev -- --node-args='--inspect --env-file .env'",
+      "npm run dev -- --node-args='--inspect -e.env'",
+      "npm run dev -- 'ARGS=--env-file=.env --inspect'",
+      "bun run dev --node-args='--env-file=.env --inspect'",
+      "cargo run -- --opts='--env-file=.env --x'",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["mocha --node-option=max-old-space-size=4096,no-warnings", "npm run dev -- --node-args='--inspect --max-old-space-size=4096'", "curl -sO 'https://h.invalid/x.tgz?v=.env'"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "Cargo.toml", ".env"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});
