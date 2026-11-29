@@ -6961,6 +6961,13 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
           }
           const v = env(n);
           if (!op) return v ?? "";
+          // (Round 243, Opus: a default the sandbox may take where this process holds a value, `${MY_TOKEN:-lnk/x}`:
+          // the sandbox drops secrets and long values from the shell's environment, so the default is what runs. A
+          // `-` or `=` operator on a variable this process holds is the decider's.)
+          if (!op.endsWith("+") && v !== undefined) {
+            bad = true;
+            return "";
+          }
           const set = op.startsWith(":") ? !!v : v !== undefined;
           return op.endsWith("+") ? (set ? text : "") : set ? v! : text;
         });
@@ -6969,6 +6976,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       const value = scriptArg ? bashLike(plain) : "";
       if (value === undefined) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time whose value the check cannot read`);
       else if (/[*?[]/.test(value)) verdict ??= classify(`${name} is given ${args[k]}, whose value holds a glob`);
+      // (Round 243, Sol: and a value whose spelling a written word's gate sends to the decider, a quote, a
+      // backslash, a `~user`, `--config="$CFG"` holding `{"rootDir":"\u006cnk"}`, goes there too.)
+      else if (value.split(/\s+/).some((part) => !plainSpelling(part))) verdict ??= classify(`${name} is given ${args[k]}, whose value is in a spelling the check does not read in full`);
       // (Round 242, Sol: and each word of the value is read as a written one is, an option's value after `=` or
       // attached to a short option too, `--config="${R:-lnk/x}"`, `-c"${R:-lnk/x}"`.)
       else for (const part of [value, ...value.split(/\s+/)]) if (part) read(part, 0, true, !part.startsWith("-"));

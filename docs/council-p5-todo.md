@@ -1066,6 +1066,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   --`, `time set --`, `bash -c 'npm test -- "$1"' _ lnk/x` (reproduced with bash and npm; main allows them too):
   closed bluntly, a positional in a script argument is the decider's. Accepted over-ask: `npm test -- "$@"` in a call
   that sets none (project review 3's allow becomes an ask).
+- Round 243 (Opus 8, Sol 8): the value read in round 241 skipped the written word's spelling gate, `npm test --
+  --config="$CFG"` with `CFG='{"rootDir":"\u006cnk"}'`: a value with a quote, a backslash or a `~user` is the
+  decider's. And this process's environment is not the sandboxed shell's (envKept drops secrets and long values), so
+  `${MY_TOKEN:-lnk/x}` takes its default there (reproduced with lockwrite): a `-` or `=` operator on a variable this
+  process holds is the decider's. (`+` and a plain reference only give the shell less.)
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -3207,3 +3207,29 @@ test("round 242 (Sol, Opus): a run-time script argument's option value is read, 
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 243 (Sol, Opus): a run-time script argument's value keeps the spelling gate, and a default on a variable this process holds is the decider's", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r243o-"));
+  fs.writeFileSync(path.join(outside, "x.test.js"), "");
+  fs.writeFileSync(path.join(outside, "jest.config.js"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node"}}');
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  process.env.R243_CONFIG = '{"rootDir":"\\u006cnk"}';
+  process.env.R243_TOKEN = "abc";
+  try {
+    for (const c of [
+      'npm test -- --config="$R243_CONFIG"',
+      'pnpm test -- --config="$R243_CONFIG"',
+      'npm test -- "${R243_TOKEN:-lnk/x.test.js}"',
+      'npm test -- "${R243_TOKEN-lnk/x.test.js}"',
+      'npm test -- --config="${R243_TOKEN:-lnk/jest.config.js}"',
+      'npm test -- "${R243_TOKEN:=lnk/x.test.js}"',
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ['npm test -- "$R243_TOKEN"', 'npm test -- "${R243_TOKEN:+x.test.js}"', 'npm test -- "${R243_UNSET:-x.test.js}"']) assert.equal(await decide(c), "allow", c);
+  } finally {
+    delete process.env.R243_CONFIG;
+    delete process.env.R243_TOKEN;
+    for (const f of ["package.json", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
