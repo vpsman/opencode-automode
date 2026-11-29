@@ -5548,14 +5548,25 @@ function treeSafeWords(words: string[], depth = 0): boolean {
   if (!TREE_SAFE.test(name)) return false;
   // (A runner or tool that runs code given on its line, `node -e`, `python -c`, may remove too.)
   if (/^(node|python3?)$/.test(name) && words.some((w) => /^-[ec]$|^--eval|^-[A-Za-z]*[ec]$/.test(w))) return false;
-  const launched = (from: number) => {
+  // (Round 227, Opus: and listed programs that empty a directory: `python3 -m venv --clear w` (any `-m`
+  // module), `uv venv`, pytest's `--basetemp`.)
+  if (/^python3?$/.test(name) && words.some((w) => /^-[A-Za-z]*m/.test(w))) return false;
+  if (/^(pytest|py\.test)$/.test(name) && words.some((w) => /^--base/.test(w))) return false;
+  const sub = words.findIndex((w, k) => k > 0 && !w.startsWith("-"));
+  if (name === "uv" && words[sub] === "venv") return false;
+  // (Round 227, Sol: a launcher's option may take the next word as its value, `uv run --group test rm`: an
+  // option without an attached `=value` before the program leaves the program unknown.)
+  const launched = (from: number): string[] | undefined => {
     let k = from;
-    while (k < words.length && words[k].startsWith("-")) k++;
+    while (k < words.length && words[k].startsWith("-")) {
+      if (words[k] !== "--" && !words[k].includes("=")) return undefined;
+      k++;
+    }
     return words.slice(k);
   };
-  if (/^(npx|uvx|bunx|pnpx)$/.test(name)) return treeSafeWords(launched(1), depth + 1);
-  const sub = words.findIndex((w, k) => k > 0 && !w.startsWith("-"));
-  if (sub > 0 && LAUNCHERS[name]?.test(words[sub])) return treeSafeWords(launched(sub + 1), depth + 1);
+  const judge = (ws: string[] | undefined) => ws !== undefined && treeSafeWords(ws, depth + 1);
+  if (/^(npx|uvx|bunx|pnpx)$/.test(name)) return judge(launched(1));
+  if (sub > 0 && LAUNCHERS[name]?.test(words[sub])) return judge(launched(sub + 1));
   return true;
 }
 function changesTree(parsed: Parsed): boolean {

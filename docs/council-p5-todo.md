@@ -992,6 +992,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `pnpm exec rm`, `poetry run gzip tox.ini`, `uv run sh -c '...'`): the program a wrapper runs (past its options,
   assignments and durations) and the program a launcher runs (`uv run`, `uvx`, `npx`, `npm exec`/`x`, `pnpm
   exec`/`dlx`, `pnpx`, `bunx`, `bun x`, `yarn exec`/`dlx`, `poetry`/`pdm`/`hatch`/`pipenv run`) are judged instead.
+- Round 227 (Opus 8, Sol 8): a launcher's option took the next word as its value (`uv run --group test rm
+  package.json`), and listed programs empty a directory (`python3 -m venv --clear w`, reproduced with npm; `uv venv
+  --clear`; `pytest --basetemp=.`): an option without `=value` before a launcher's program leaves it unknown (not
+  safe), and any `python -m`, `uv venv` and pytest's `--basetemp` count as tree changes. Known: `uv export -o tox.ini`
+  is not read as a write of tox.ini (contrived).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
