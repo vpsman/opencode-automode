@@ -1054,6 +1054,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   shell is the decider's, one whose environment value holds a glob too, and each word of a value is placed.
   (Project review 5's `npm run -w pkg test -- "$pattern"` allow becomes an ask with it: a workspace selector moves
   the script; cargo with no Cargo.toml anywhere counts as not moved, it fails.)
+- Round 241 (Opus 8, Sol 8): at the root a script's argument with an operator or text beside an expansion was never
+  placed, `npm test -- "${f:-lnk/x.test.js}"` (reproduced with bash and npm), `"${HOME%/}/.cache"`, `"$f"lnk/x`: it is
+  read as bash makes it (defaults and alternatives taken, the environment's values filled in, unset ones empty) and
+  each word of the value placed; another `${...}` operator, a substitution beside other text, or a variable the call
+  sets unseen is the decider's. A whole-word substitution keeps round 190's relief. The positionals (`"$@"`, `$1`)
+  read as empty, but where the call sets them (`set -- x`, `set x`) they are the decider's (main allows that too).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

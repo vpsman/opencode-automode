@@ -197,6 +197,8 @@ export interface Scope {
   // (Round 225.) The call holds a command that may remove files before a runner reads its tree: runners
   // count as moved.
   treeChanged?: boolean;
+  // (Round 241.) The call sets the positional parameters, `set -- x`, `set x`.
+  positionals?: boolean;
 }
 
 const expandHome = (p: string) => (p === "~" || p.startsWith("~/") ? HOME + p.slice(1) : p);
@@ -5599,6 +5601,7 @@ function changesTree(parsed: Parsed): boolean {
 
 function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
   if (!scope.treeChanged && changesTree(parsed)) scope = { ...scope, treeChanged: true };
+  if (!scope.positionals && parsed.cmds.some((c) => c.argv[0] === "set" && c.argv.slice(1).some((w, i, a) => w === "--" || (!/^[-+]/.test(w) && !(i > 0 && /^[-+][A-Za-z]*o$/.test(a[i - 1])))))) scope = { ...scope, positionals: true };
   const verdict = evaluateParsedOnce(parsed, scope, depth);
   // (Round 119, Opus: a pipe after a group, `(ssh host cat x; :) | sh`, marks the next command
   // `piped`; one around nested code comes down as `inPipe`.)
@@ -6894,10 +6897,44 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 240, Opus, Sol: and a name opencode or bash gives the shell, whose value this process does not hold,
       // is the decider's; a value with a glob too; and an unquoted value splits into words, each placed.)
       const SHELL_GIVEN = /^(AGENT|OPENCODE|OPENCODE_\w+|AI_AGENT|TERM|SHELL|PATH)$/;
-      if ([...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => (SHELL_GIVEN.test(m[1]) || BASH_SETS.test(m[1])) && scope.unassigned?.(m[1]) !== false)) verdict ??= classify(`${name} is given ${args[k]}, a variable the shell holds a value of that the check does not see`);
-      const fromEnv = plain.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m, x, y) => (scope.unassigned?.(x ?? y) && process.env[x ?? y] !== undefined ? process.env[x ?? y]! : m));
-      if (fromEnv !== plain && /[*?[]/.test(fromEnv)) verdict ??= classify(`${name} is given ${args[k]}, whose value from the environment holds a glob`);
-      if (fromEnv !== plain && !/[$`]/.test(fromEnv)) for (const part of [fromEnv, ...fromEnv.split(/\s+/)]) if (part) words.add(part);
+      if ([...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => SHELL_GIVEN.test(m[1]) || BASH_SETS.test(m[1]))) verdict ??= classify(`${name} is given ${args[k]}, a variable the shell holds a value of that the check does not see`);
+      // (Round 241, Sol, Opus: and read as bash makes it, `${f:-lnk/x}`, `"$f"lnk/x`, `${HOME:-.}`: defaults and
+      // alternatives taken, the environment's values filled in, unset ones empty; a `${...}` operator the check does
+      // not evaluate, a substitution beside other text, or a variable the call sets unseen is the decider's. The
+      // value is then placed, each word of it.)
+      const bashLike = (w: string): string | undefined => {
+        if (/^\$\([^()]*\)$/.test(w)) return "";
+        if (/[`]|\$\(/.test(w)) return undefined;
+        let bad = false;
+        const env = (n: string): string | undefined => {
+          if (scope.unassigned && !scope.unassigned(n)) {
+            bad = true;
+            return "";
+          }
+          return process.env[n];
+        };
+        const out = w.replace(/\$\{([A-Za-z_]\w*)(?:(:?[-=+])([^}]*))?\}|\$([A-Za-z_]\w*)|\$\{[^}]*\}|\$[^A-Za-z_]/g, (m, n1, op, text, n2) => {
+          const n = n1 ?? n2;
+          // (The positionals, `"$@"`, are none in a tool call's shell; one the call sets asks elsewhere.)
+          if (/^\$(\{[@*#1-9]\}|[@*#1-9])$/.test(m)) {
+            if (scope.positionals) bad = true;
+            return "";
+          }
+          if (!n) {
+            bad = true;
+            return "";
+          }
+          const v = env(n);
+          if (!op) return v ?? "";
+          const set = op.startsWith(":") ? !!v : v !== undefined;
+          return op.endsWith("+") ? (set ? text : "") : set ? v! : text;
+        });
+        return bad || /[$`]/.test(out) ? undefined : out;
+      };
+      const value = scriptArg ? bashLike(plain) : "";
+      if (value === undefined) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time whose value the check cannot read`);
+      else if (/[*?[]/.test(value)) verdict ??= classify(`${name} is given ${args[k]}, whose value holds a glob`);
+      else for (const part of [value, ...value.split(/\s+/)]) if (part) words.add(part);
       continue;
     }
     a = plain;

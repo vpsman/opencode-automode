@@ -3167,3 +3167,19 @@ test("round 240 (Sol, Opus): a moved runner keeps no run-time relief; an environ
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 241 (Sol, Opus): a script argument is read as bash makes it, defaults taken, and its value placed, at the root too", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r241o-"));
+  fs.writeFileSync(path.join(outside, "x.test.js"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r"}');
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ['npm test -- "${R241_UNSET:-lnk/x.test.js}"', 'npm test -- "$R241_UNSET"lnk/x.test.js', 'npm test -- "${HOME%/}/.cache"', 'npm test -- "$HOME/${R241_UNSET}"']) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ['npm test -- "$x"', 'npm test -- "tests/$f"', 'npm run build -- --grep="$x"', 'npm test -- "$(echo x)"', 'npm test -- "$@"', 'set -euo pipefail; npm test -- "$@"']) assert.equal(await decide(c), "allow", c);
+    assert.notEqual(await decide('set -- lnk/x.test.js; npm test -- "$@"'), "allow");
+  } finally {
+    for (const f of ["package.json", "tests", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
