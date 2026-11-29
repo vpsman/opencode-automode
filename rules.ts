@@ -5538,6 +5538,8 @@ const LAUNCHERS: Record<string, RegExp> = { uv: /^run$/, npm: /^(exec|x)$/, pnpm
 // (Round 228, Opus, closed bluntly as the listed tools' removing options circled: `tox --devenv w`, `go mod
 // vendor -o w`, `eslint --cache-location package.json`: in a call of more than one command, a listed runner or
 // dev tool with any option word counts as a tree change; shell utilities keep their options.)
+const TREE_SUB = /^(run|test|t|exec|x|build|b|check|c|start|lint|vet|bench|doc|clippy|fmt|compile|introspect|list|ls|tree|version|help|info|why|outdated|typecheck|dev|serve|preview|r|e)$/;
+const TREE_SCRIPT = /^(test|build|lint|start|dev|serve|preview|check|typecheck|format|fmt|bench|docs?|ci|e2e|coverage)(:[\w:-]+)?$/;
 const TREE_TOOLS = /^(npm|npx|pnpm|pnpx|yarn|bun|bunx|just|tox|hatch|pdm|nox|cargo|go|meson|uv|uvx|poetry|pipenv|node|tsc|pytest|python3?|ruff|mypy|black|isort|eslint|prettier|jest|vitest)$/;
 function treeSafeWords(words: string[], depth = 0, multi = false): boolean {
   if (depth > 8) return false;
@@ -5573,14 +5575,23 @@ function treeSafeWords(words: string[], depth = 0, multi = false): boolean {
   const judge = (ws: string[] | undefined) => ws !== undefined && treeSafeWords(ws, depth + 1, multi);
   if (/^(npx|uvx|bunx|pnpx)$/.test(name)) return judge(launched(1));
   if (sub > 0 && LAUNCHERS[name]?.test(words[sub])) return judge(launched(sub + 1));
+  // (Round 230, Opus: yarn's and bun's `run` runs a dependency's binary where no script has the name, `yarn run
+  // rimraf vendor`: a word after it but a build, test or run script name is judged as the program launched.)
+  if ((name === "yarn" || name === "bun") && words[sub] === "run") {
+    const next = launched(sub + 1);
+    if (next !== undefined && next.length && !TREE_SCRIPT.test(next[0])) return judge(next);
+  }
   // (Round 229, Opus: and a listed tool's own subcommand deletes a fixed directory, `cargo vendor`, `cargo
   // clean`, `go mod vendor`: in a call of more than one command, a subcommand other than one that builds,
   // tests or runs counts as a tree change.)
-  if (multi && /^(npm|pnpm|yarn|bun|cargo|go|uv|poetry|pdm|hatch|pipenv|tox|meson)$/.test(name) && sub > 0 && !/^(run|test|t|exec|x|build|b|check|c|start|lint|vet|bench|doc|clippy|fmt|compile|introspect|list|ls|tree|version|help|info|why|outdated|typecheck|dev|serve|preview|r|e)$/.test(words[sub])) return false;
+  if (multi && /^(npm|pnpm|yarn|bun|cargo|go|uv|poetry|pdm|hatch|pipenv|tox|meson)$/.test(name) && sub > 0 && !TREE_SUB.test(words[sub])) return false;
   return true;
 }
 function changesTree(parsed: Parsed): boolean {
-  return parsed.cmds.some((c) => !treeSafeWords(c.argv, 0, parsed.cmds.length > 1));
+  // (Round 230: a lone command removes nothing before another: the check reads calls of two or more, and
+  // nested code at its own level, `bash -c 'rm x && npm test y'`.)
+  if (parsed.cmds.length < 2) return false;
+  return parsed.cmds.some((c) => !treeSafeWords(c.argv, 0, true));
 }
 
 function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {

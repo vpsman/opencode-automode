@@ -3018,3 +3018,19 @@ test("round 229 (Opus): in a call of more than one command, a listed tool's subc
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 230 (Opus): yarn's and bun's run of a non-script word launches a program, judged for the tree", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r230o-"));
+  for (const [f, c] of [["t/package.json", '{"name":"x","scripts":{"build":"tsc","lint":"eslint ."}}'], ["t/vendor/package.json", '{"name":"v"}']]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
+  try {
+    for (const c of ["cd t && yarn run rimraf vendor/package.json && cd vendor && npm test lnk2/x.js", "cd t && bun run rimraf vendor; mkdir -p vendor && cd vendor && npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cd t && yarn run build && npm test", "cd t && bun run lint && npm test"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

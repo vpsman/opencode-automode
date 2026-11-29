@@ -1005,6 +1005,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   vendor`, `cargo clean`, reproduced with cargo and npm; `go mod vendor`): in a call of more than one command, a
   subcommand of npm, pnpm, yarn, bun, cargo, go, uv, poetry, pdm, hatch, pipenv, tox or meson other than one that
   builds, tests or runs counts as a tree change.
+- Round 230 (Opus 8, Sol 10 limited): yarn's and bun's `run` runs a dependency's binary where no script has the name
+  (`yarn run rimraf vendor`): a word after it but a common build, test or run script name is judged as the program
+  launched (`yarn run format && ...` over-asks, accepted). The tree check reads only calls of two or more commands
+  (a lone `bun run src/index.ts` keeps its allow); nested code is read at its own level.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
