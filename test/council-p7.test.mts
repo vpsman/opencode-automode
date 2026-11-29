@@ -2953,3 +2953,19 @@ test("round 225 (Sol, Opus): any command that may remove files, nested code or a
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 226 (Sol, Opus): the program a wrapper or a runner's launcher runs is judged for the tree, not any later word", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r226o-"));
+  for (const d of ["t", "t/w"]) {
+    fs.mkdirSync(path.join(repo, d), { recursive: true });
+    for (const [f, c] of [["package.json", '{"name":"x"}'], ["tox.ini", "[tox]\n"]]) fs.writeFileSync(path.join(repo, d, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
+  try {
+    for (const c of ["cd t/w && env rm -rf package.json test && npm test lnk2/x.js", "cd t && nice rm -rf w test && mkdir w && cd w && npm test lnk2/x.js", "cd t/w && uv run rm package.json && npm test lnk2/x.js", "cd t/w && pnpm exec rm package.json && npm test lnk2/x.js", "cd t/w && poetry run gzip tox.ini && tox -- lnk2/x.py", "cd t/w && uv run sh -c 'rm package.json' && npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["timeout 60 npm test", "env CI=1 npm test", "time npm test"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

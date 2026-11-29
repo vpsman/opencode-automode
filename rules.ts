@@ -5531,16 +5531,35 @@ function assignments(argv: string[]): [string, string][] | undefined {
 // the words a runner hands on then go to the decider, `rm -rf dist && npm run build` keeps its allow.)
 const TREE_SAFE = /^(cd|pushd|popd|echo|printf|true|false|:|pwd|ls|test|\[|\[\[|sleep|date|export|set|unset|mkdir|touch|cat|head|tail|wc|grep|egrep|fgrep|rg|which|type|hash|basename|dirname|realpath|readlink|stat|file|sort|uniq|cut|tr|jq|diff|cmp|npm|npx|pnpm|pnpx|yarn|bun|bunx|just|tox|hatch|pdm|nox|cargo|go|meson|uv|uvx|poetry|pipenv|node|tsc|pytest|python3?|ruff|mypy|black|isort|eslint|prettier|jest|vitest)$/;
 const TREE_WRAPPERS = /^(env|time|timeout|nice|nohup|stdbuf|ionice|command|exec)$/;
+// (Round 226, Sol, Opus: a wrapper runs the program after its own options, assignments and durations, not
+// whichever later word looks safe, `env rm -rf package.json test`; and a runner's launcher runs a program
+// of its own, `uv run rm package.json`, `pnpm exec rm`, `poetry run gzip`: the program that runs is judged.)
+const LAUNCHERS: Record<string, RegExp> = { uv: /^run$/, npm: /^(exec|x)$/, pnpm: /^(exec|dlx)$/, yarn: /^(exec|dlx)$/, bun: /^x$/, poetry: /^run$/, pdm: /^run$/, hatch: /^run$/, pipenv: /^run$/ };
+function treeSafeWords(words: string[], depth = 0): boolean {
+  if (depth > 8) return false;
+  while (words.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(words[0])) words = words.slice(1);
+  if (!words.length) return true;
+  const name = path.basename(words[0]);
+  if (TREE_WRAPPERS.test(name)) {
+    let k = 1;
+    while (k < words.length && (words[k].startsWith("-") || /^\d+(\.\d+)?[smhd]?$/.test(words[k]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k]))) k++;
+    return treeSafeWords(words.slice(k), depth + 1);
+  }
+  if (!TREE_SAFE.test(name)) return false;
+  // (A runner or tool that runs code given on its line, `node -e`, `python -c`, may remove too.)
+  if (/^(node|python3?)$/.test(name) && words.some((w) => /^-[ec]$|^--eval|^-[A-Za-z]*[ec]$/.test(w))) return false;
+  const launched = (from: number) => {
+    let k = from;
+    while (k < words.length && words[k].startsWith("-")) k++;
+    return words.slice(k);
+  };
+  if (/^(npx|uvx|bunx|pnpx)$/.test(name)) return treeSafeWords(launched(1), depth + 1);
+  const sub = words.findIndex((w, k) => k > 0 && !w.startsWith("-"));
+  if (sub > 0 && LAUNCHERS[name]?.test(words[sub])) return treeSafeWords(launched(sub + 1), depth + 1);
+  return true;
+}
 function changesTree(parsed: Parsed): boolean {
-  return parsed.cmds.some((c) => {
-    const words = c.argv.filter((w) => !/^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(w));
-    if (!words.length) return false;
-    const name = path.basename(words[0]);
-    if (TREE_WRAPPERS.test(name)) return !words.slice(1).some((w) => TREE_SAFE.test(path.basename(w)));
-    // (A runner or tool that runs code given on its line, `node -e`, `python -c`, may remove too.)
-    if (/^(node|python3?)$/.test(name) && words.some((w) => /^-[ec]$|^--eval|^-[A-Za-z]*[ec]$/.test(w))) return true;
-    return !TREE_SAFE.test(name);
-  });
+  return parsed.cmds.some((c) => !treeSafeWords(c.argv));
 }
 
 function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
