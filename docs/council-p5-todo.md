@@ -981,6 +981,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   unlink, rmdir, a mv or git rm/mv source) a runner's manifest or config by name, or anything through a glob or
   a run-time word, and runs a runner the moved checks read, is the decider's (`rm *.log && npm test`
   over-asks, accepted). Known (README gap, by name): `~/.s3cfg`, `~/.config/sops/age/keys.txt` and the like.
+- Round 225 (Opus 8, Sol 8): round 224's list of removers missed a compressor (`gzip package.json`, reproduced with
+  npm), `shred -u`, nested code (`bash -c 'rm package.json'`, `eval`) and a removed directory (`rm -rf w && mkdir w`).
+  Closed bluntly as the removers circled: a call holding any command outside a short list that removes nothing
+  (cd, echo, ls, cat, mkdir, the runners and dev tools themselves, wrappers around them...) counts every runner in
+  it as moved (rules.ts `changesTree`, `scope.treeChanged`): only the words a runner hands on go to the decider, so
+  `rm -rf dist && npm run build` keeps its allow, and `git status && cargo test foo` over-asks (accepted).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

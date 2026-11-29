@@ -2936,3 +2936,20 @@ test("round 224 (Opus): a call that removes a runner's manifest before the runne
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 225 (Sol, Opus): any command that may remove files, nested code or a compressor included, counts a runner in the call as moved", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r225o-"));
+  for (const d of ["t", "t/w"]) {
+    fs.mkdirSync(path.join(repo, d), { recursive: true });
+    for (const [f, c] of [["package.json", '{"name":"x"}'], ["tox.ini", "[tox]\n"]]) fs.writeFileSync(path.join(repo, d, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
+  fs.mkdirSync(path.join(repo, "dist"), { recursive: true });
+  try {
+    for (const c of ["cd t/w && gzip package.json && npm test lnk2/x.js", "cd t/w && shred -u package.json && npm test lnk2/x.js", "cd t/w && sh -c 'rm package.json' && npm test lnk2/x.js", "cd t/w && rm package.json && bash -c 'npm test lnk2/x.js'", "cd t && rm -rf w && mkdir w && cd w && npm test lnk2/x.js", "cd t/w && gzip tox.ini && tox -- lnk2/x.py"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["rm -rf dist && npm run build", "git status && npm test", "mkdir -p out && npm test"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["t", "dist", "out"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
