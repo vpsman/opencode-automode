@@ -1013,6 +1013,14 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   listed tool (`script/test`, `bin/cat`, `bin/npm`; reproduced with npm) counted as removing nothing: a program word
   with a `/` is a tree change. Known (two tool calls racing): a background `(sleep 3; rm package.json) &` before a
   later call.
+- Round 232 (Opus 10, Sol 10): nothing blocking; to the Neon gate.
+- Round 233 (Neon 7): a subshell's `cd` leaves the rules' directory unknown, where tempPython skipped a relative place
+  or interpreter (`(cd t/sub && uv run -p py pytest)`), and guard.ts placedReads worked out the decider's verdict where
+  it runs but kept it only for "outside the project"; bash's `cd` is logical, so `cd link && cd ..` goes back through
+  the link's name while the rules followed the real path (reproduced with bash and npm), `cd -P` the other way. Main
+  allows all of these. placedReads keeps an in-project classify where it runs (but where the call's own words are
+  built at run time, `x=$(cd sub && pwd)`); an option's relative value or an interpreter not a plain version is the
+  decider's where the directory is unknown; a `cd` that crosses a link, or `-P`, leaves the directory unknown.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -5755,8 +5755,17 @@ function evaluateParsedOnce(parsed: Parsed, scope: Scope, depth: number): Verdic
       // `cd -` goes to $OLDPWD, which is not known.
       // `cd -L`, `cd -P` and `cd --` before one word go there too (round 38).
       const cdArgs = cmd.argv.slice(1);
+      // (Round 233, Neon: bash's `cd` is logical, `cd link && cd ..` goes back through the link's name, where
+      // the check's real path does not; `cd -P` the other way: a `cd` that crosses a link, or `-P`, leaves the
+      // directory unknown.)
+      const physical = cdArgs.slice(0, -1).includes("-P");
       while (cdArgs.length > 1 && /^(-L|-P|--)$/.test(cdArgs[0])) cdArgs.shift();
-      const to = cdArgs.length === 1 && cdArgs[0] !== "-" ? resolveWord(cdArgs[0], local) : cdArgs.length === 0 ? HOME : undefined;
+      let to = cdArgs.length === 1 && cdArgs[0] !== "-" ? resolveWord(cdArgs[0], local) : cdArgs.length === 0 ? HOME : undefined;
+      if (to && cdArgs.length === 1) {
+        const w = expandVars(cdArgs[0], local).replace(/^~(?=\/|$)/, HOME);
+        const logical = path.normalize(path.isAbsolute(w) ? w : path.resolve(local.cwd, w));
+        if (physical || logical !== to) to = undefined;
+      }
       const there = !!to && !!fs.statSync(to, { throwIfNoEntry: false })?.isDirectory();
       local.cwd = there || (to && cmd.next === "&&") ? to : undefined;
       failableCd = !there && local.cwd !== undefined;
@@ -6621,8 +6630,16 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   // temp directory outside the project is the decider's, as `--project` there is.)
   if (/^(uvx?|poetry|pdm|hatch|pipenv|tox|nox)$/.test(name) && scope.cwd && inTmp(scope.cwd) && !(scope.root && within(scope.cwd, scope.root)) && originOf(scope.cwd, scope) === undefined) return classify(`${name} runs the python of the project where it runs, ${scope.cwd}, in a temp directory, which another program may have put there`);
   // (Round 37, Neon: a bare name is a path too, `uv run --project projlink`, a link into /tmp.)
+  // (Round 233, Neon: where the directory is not known, `(cd sub && uv run --project tmproj pytest)`, an
+  // option's relative value is not placed: the decider's.)
+  const optionValues = new Set<string>();
+  args.forEach((a, k) => {
+    if (/^-/.test(a) && a.includes("=")) optionValues.add(a.slice(a.indexOf("=") + 1));
+    else if (/^-/.test(a) && a !== "--" && args[k + 1] !== undefined && !args[k + 1].startsWith("-")) optionValues.add(args[k + 1]);
+  });
   for (const v of [...named, ...placed]) {
     const p = resolveWord(v, scope);
+    if (p === undefined && !scope.cwd && optionValues.has(v) && !path.isAbsolute(v) && !/^((python|pypy)?\d+(\.\d+)*t?|python3?|pypy3?)$/.test(v)) return classify(`${name} names ${v} from a directory the check does not know`);
     if (p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined) return classify(`${name} runs the python or installs the package at ${v}, in a temp directory, which another program may have put there`);
   }
   // (Project review 7, rounds 90-91, Opus, Sol: tox's `--discover py` runs `./py` (a bare name is
@@ -6647,7 +6664,7 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       // (Round 94, Opus: `-qp ./py`, the cluster's value in the next word.)
       if (v === undefined) continue;
       const p = resolveWord(v, scope);
-      if (v.includes("/") || (p !== undefined && fs.existsSync(p))) return classify(`${name} runs the interpreter at ${v}`);
+      if (v.includes("/") || (p !== undefined && fs.existsSync(p)) || (p === undefined && !/^((python|pypy)?\d+(\.\d+)*t?|python3?|pypy3?|cpython[\w.@-]*)$/.test(v))) return classify(`${name} runs the interpreter at ${v}`);
     }
   }
   return undefined;

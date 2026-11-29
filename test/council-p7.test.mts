@@ -3050,3 +3050,20 @@ test("round 231 (Opus): a program word with a / is never a listed tool in the tr
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 233 (Neon): a subshell's cd keeps the decider's verdict where it runs; a cd across a link or with -P leaves the directory unknown", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r233o-"));
+  for (const [f, c] of [["t/package.json", '{"name":"x"}'], ["t/a/package.json", '{"name":"a"}'], ["t/a/deep/.k", ""], ["t/sub/py", "#!/bin/sh\n"]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
+  fs.symlinkSync("../a/deep", path.join(repo, "t", "sub", "link"));
+  try {
+    for (const c of ["(cd t/sub && uv run -p py pytest)", "cd t/sub/link && cd .. && npm test lnk2/x.js", "cd -P t/sub/link/.. && npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["(cd t && npm test)", "(cd t/a && uv run pytest)", "(cd t/a && uv run -p 3.12 pytest)"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

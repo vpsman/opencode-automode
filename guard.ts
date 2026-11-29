@@ -7488,7 +7488,10 @@ export function placedReads(where: Located, scope: Scope, judgeAt: (dir: string,
       // && pwd)`.)
       // (Round 3, Opus: and inside it, a tool's place the rules find outside the project from
       // there, `(cd sub && cargo build --manifest-path up/Cargo.toml)` with up a link out.)
-      else if (v?.action === "classify" && (!(scope.root && within(p.real, scope.root)) || /outside the project/.test(v.reason))) add("classify", `${v.reason} (where it runs: ${p.real})`);
+      // (Round 233, Neon: and inside it, the decider's verdict on a tool where it runs, `(cd t/sub && uv run -p py
+      // pytest)`, `cd link && cd .. && npm test lnk2/x.js`: kept unless the call's own words are built at run time,
+      // the `x=$(cd sub && pwd)` case.)
+      else if (v?.action === "classify" && (!(scope.root && within(p.real, scope.root)) || /outside the project/.test(v.reason) || !own.some((w) => /[$`]/.test(w)))) add("classify", `${v.reason} (where it runs: ${p.real})`);
       // Each such word as the file it names there, read or written, as the kernel walks it.
       for (const n of named) {
         if (n.here.elsewhere) continue;
