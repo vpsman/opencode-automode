@@ -3414,3 +3414,28 @@ test("round 253 (Sol, Opus): each entry of a nested option list is read for a cr
     for (const f of ["package.json", "Cargo.toml", ".env"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("round 254 (Sol, Opus): a list given as its own word is read entry by entry", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node","dev":"node","start":"node"}}');
+  fs.writeFileSync(path.join(repo, "Cargo.toml"), '[package]\nname = "r"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.writeFileSync(path.join(repo, ".env.local"), "A=1\n");
+  try {
+    for (const c of [
+      "npm run dev -- --node-args '--env-file .env --inspect'",
+      "npm start -- --node-args \"--inspect --env-file .env\"",
+      "npm start -- --node-args '--env-file .env'",
+      "npm start -- --node-args '--env-file .env --inspect=9229'",
+      "npm start -- --node-args \"--inspect --env-file .env.local\"",
+      "yarn start --node-args '--inspect --env-file .env'",
+      "pnpm start --node-args '--inspect --env-file .env'",
+      "bun run start --node-args '--inspect --env-file .env'",
+      "cargo run -- --node-args '--inspect --env-file .env'",
+      "npm test -- --reporter-options 'a .env'",
+      "npm run dev -- -e.env,.env.local",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm start -- --node-args '--inspect --max-old-space-size=4096'", "npm test -- -t 'adds two, numbers'", "git commit -m 'fix .env, loading'"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});
