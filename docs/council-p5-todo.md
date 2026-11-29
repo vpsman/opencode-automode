@@ -951,6 +951,8 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   runner's own (hatch's script word too); `m` joins cargo's selector letters; any just option before the
   recipe but its directory and justfile options and a few no-value flags is the decider's, the walk skipping
   `-f`'s and `-d`'s values itself.
+- Round 216 (Opus 10, Sol 10): nothing blocking; round 215's just close over-asked just's read-only listings
+  (`just --list`, `-l`, `--summary`, `--show default`), which main allows: they join just's own options.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

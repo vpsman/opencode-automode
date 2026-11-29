@@ -6396,7 +6396,8 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       // (Round 215, Neon: just's options before the recipe take values the walk does not know, `just -E envlnk`,
       // `--dotenv-path envlnk`: any but its directory and justfile options and a few no-value flags is the decider's.)
       if (name === "just") {
-        const JUST_OK = /^(-f|--justfile|-d|--working-directory|-n|--dry-run|-q|--quiet|-v|--verbose|-u|--unsorted|--unstable|--yes|--no-highlight|--highlight|--timestamp)$|^(--justfile|--working-directory|--color)=|^-[fd]./;
+        // (Round 216, Opus: and just's read-only listings, `just --list`, `--summary`, `--show default`.)
+        const JUST_OK = /^(-f|--justfile|-d|--working-directory|-n|--dry-run|-q|--quiet|-v|--verbose|-u|--unsorted|--unstable|--yes|--no-highlight|--highlight|--timestamp|-l|--list|--summary|-s|--show|--variables|--dump)$|^(--justfile|--working-directory|--color)=|^-[fd]./;
         // (The walk skips `-f`'s and `-d`'s values itself: the first word may be one, `just -f sub/justfile -E x`.)
         for (let k = 0; k < pre; k++) {
           const a = args[k];

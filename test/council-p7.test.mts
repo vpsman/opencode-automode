@@ -2823,3 +2823,13 @@ test("round 215 (Neon): a moved runner's path program word, cargo's -m, just's o
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 216 (Opus): just's read-only listings before the recipe keep their allow", async () => {
+  fs.writeFileSync(path.join(repo, "justfile"), "default:\n\techo hi\n");
+  try {
+    for (const c of ["just --list", "just -l", "just --summary", "just --show default"]) assert.equal(await decide(c), "allow", c);
+    assert.notEqual(await decide("just -l -E x.env"), "allow");
+  } finally {
+    fs.rmSync(path.join(repo, "justfile"), { force: true });
+  }
+});
