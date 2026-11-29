@@ -6043,10 +6043,19 @@ export function npmrcKeys(file: string): string[] | string | undefined {
 // above does, where the call's directory is not known, or where an option names the config or project,
 // every word handed on (tox's after `--`; hatch's after its subcommand, and after `run`'s script) but a
 // plain flag or a word built at run time is the decider's.)
+// (Round 237, Opus: a word the shell builds at run time keeps the moved runners' relief only from what the call
+// does not set itself: `cd src && f=lnk/x && npm test -- $f`, `p=x; (cd src && npm test -- $p)` set the variable
+// where the check does not follow it.)
+function envRunTime(a: string, scope: Scope): boolean {
+  const e = expandVars(a, scope);
+  if (!/[$`]/.test(e)) return false;
+  return [...e.matchAll(/\$\{?([A-Za-z_]\w*)/g)].every((m) => !scope.unassigned || scope.unassigned(m[1]));
+}
 // (Round 236, Neon: a quoted or escaped literal `$` is no run-time word, `npm test 'lnk/$id.test.ts'`: with the
 // caller's `dyn`, only a word the shell builds at run time keeps its relief.)
 function rootedRunner(name: string, args: string[], scope: Scope, dyn?: (k: number) => boolean): Verdict | undefined {
-  const runTime = new Set(args.filter((a, k) => /[$`]/.test(expandVars(a, scope)) && (!dyn || dyn(k))));
+  // (Round 237, Sol: by occurrence: a text is run-time only where every occurrence of it is.)
+  const runTime = new Set(args.filter((a) => args.every((b, k) => b !== a || (envRunTime(b, scope) && (!dyn || dyn(k))))));
   // (Round 200, Opus: argparse takes any prefix of a long option, `--roo ..`, `--con ../tox.ini`: a word
   // before `--` that is a prefix of the option, three letters or more, counts as it.)
   const prefixOf = (a: string, opts: string[]) => {
@@ -6286,7 +6295,9 @@ function tempPython(name: string, args: string[], scope: Scope, dyn?: (k: number
   // word of theirs with a `..` part names a place the check does not read from there.)
   // (Round 184, Opus, Sol: a `..` anywhere in the word, `-r../outside/h.js`, `x:../y`, and in what the
   // call assigns a variable it names, `p=../x; npm test -- "$p"`.)
-  const upward = (a: string) => /\.\./.test(a) || /\.\./.test(expandVars(a, scope));
+  // (Round 237, Opus: and a variable the call sets where the check does not follow it, `true && p=../x && npm test
+  // -- $p`: its value is not known.)
+  const upward = (a: string) => /\.\./.test(a) || /\.\./.test(expandVars(a, scope)) || [...expandVars(a, scope).matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => scope.unassigned?.(m[1]) === false);
   // (Round 194, Opus: yarn loads the rc file `--use-yarnrc` names from any place in the call, past `--`
   // too, and its `yarn-path` runs a program, its `--cwd` moves the script: it asks, as npm's
   // `--userconfig` does.)
@@ -6534,7 +6545,7 @@ function tempPython(name: string, args: string[], scope: Scope, dyn?: (k: number
       // (A word built at run time is the program's own argument, `npm test -- "$x"`, by design.)
       // (Round 189, Opus: a variable the call assigns is expanded first, `p=lnk/x; npm test -- $p`; only a
       // word still built at run time keeps its allow.)
-      const rest = args.filter((a, i) => !own.has(i) && !used.has(i) && a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !(/[$`]/.test(expandVars(a, scope)) && (!dyn || dyn(i))));
+      const rest = args.filter((a, i) => !own.has(i) && !used.has(i) && a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !(envRunTime(a, scope) && (!dyn || dyn(i))));
       if (!runsHere && rest.length) return classify(`${name} runs from another directory than the call stands in, where it reads ${rest[0]}`);
     }
   }
@@ -6636,9 +6647,9 @@ function tempPython(name: string, args: string[], scope: Scope, dyn?: (k: number
   // option's relative value is not placed: the decider's.)
   const optionValues = new Set<string>();
   args.forEach((a, k) => {
-    if (/^-/.test(a) && a.includes("=")) optionValues.add(a.slice(a.indexOf("=") + 1));
     // (Round 236, Neon: and an attached short value, `-fnoxlnk`.)
     if (/^-[A-Za-z][^-=]/.test(a)) for (let j = 2; j < a.length; j++) optionValues.add(a.slice(j));
+    if (/^-/.test(a) && a.includes("=")) optionValues.add(a.slice(a.indexOf("=") + 1));
     else if (/^-/.test(a) && a !== "--" && args[k + 1] !== undefined && !args[k + 1].startsWith("-")) optionValues.add(args[k + 1]);
   });
   for (const v of [...named, ...placed]) {

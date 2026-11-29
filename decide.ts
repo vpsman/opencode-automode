@@ -6170,9 +6170,11 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // Each command judged by the rules where it runs, as bash goes there (B3c: `( cd .aws; cat zzz )`),
   // its words as the parser has them: plain ones bare (so that the allows above, which compare
   // texts, read them as before), others quoted.
+  // (Round 237, Opus: only a plain variable reference or a substitution the parser emptied, `$()`; a backtick or a
+  // `$(` with text, which only a quoted literal keeps, stays single-quoted.)
   // (Round 236: a word with an expansion keeps it live, double-quoted, as the call had it: the rules read a run-time
   // word by the parser's own mark since round 236, and a quoted literal `$` is read on the call itself.)
-  const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,.\/-]+$/.test(w) ? w : /[$`]/.test(w) && !/["\\]/.test(w) ? `"${w}"` : `'${w.replace(/'/g, "'\\''")}'`);
+  const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,.\/-]+$/.test(w) ? w : /\$\{?[A-Za-z_]|\$\(\)/.test(w) && !/["\\`]|\$\((?!\))/.test(w) ? `"${w}"` : `'${w.replace(/'/g, "'\\''")}'`);
   // (Project review 3, round 5, Mythos: with the files it redirects its output to, when given.)
   const judgeAt = (dir: string, words: string[], out: string[] = []) => bashVerdict([...words.map(shellWord), ...out.map((w) => `> ${shellWord(w)}`)].join(" "), scopeFor(guard, session, dir, rulesAt));
   // B8-4: a protected place a word names by the directory's other name (`/proc/self/cwd`, `~+`),

@@ -1033,6 +1033,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   directory option where the directory is unknown, and an attached short value (`-fnoxlnk`), are the decider's;
   tempPython and rootedRunner take the caller's run-time marks, so only a word bash builds at run time keeps the
   relief; decide.ts's judgeAt keeps a word's expansion live (double-quoted) as the call had it.
+- Round 237 (Opus 8, Sol 8): the run-time mark was kept by text, so a literal shared it with an equal expanded word
+  (`--expected 'lnk/$id.json' --actual "lnk/$id.json"`); and a variable the call assigns where the check does not
+  follow it (`cd src && f=lnk/x && npm test -- $f`, any `( ... )` in the call; reproduced with bash and npm) passed as
+  a run-time word, for the `..` check too. A text is run-time only where every occurrence is, and only from variables
+  the call never sets; the `..` check counts a variable the call sets but the check did not expand. judgeAt keeps
+  live only a plain variable reference or an emptied `$()`; a literal backtick or `$(text)` stays quoted.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

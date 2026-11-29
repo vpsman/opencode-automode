@@ -3096,3 +3096,19 @@ test("round 236 (Neon): a program's $( keeps placedReads' verdict, a build tool'
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 237 (Sol, Opus): a run-time word by occurrence, and only from variables the call does not set, keeps the moved runners' relief", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r237o-"));
+  for (const [f, c] of [["package.json", '{"name":"r"}'], ["Cargo.toml", '[package]\nname = "r"\nversion = "0.1.0"\n'], ["src/f.txt", "x"]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ["cd src && cargo test -- --expected 'lnk/$id.json' --actual \"lnk/$id.json\"", "cd src && f=lnk/x.test.js && npm test -- $f", "p=lnk/x.test.js; (cd src && npm test -- $p)", "true && p=../x && npm test -- $p"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cd src && npm test -- \"$f\"", "(cd src && grep 'a`b' f.txt)"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "Cargo.toml", "src", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
