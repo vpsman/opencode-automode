@@ -5985,7 +5985,8 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     const pre = end < 0 ? args.length : end;
     const own = args.slice(0, pre);
     // (Round 202, Sol, Opus: and a selector in a cluster, `-qp other`: any short cluster holding `p` or `C`.)
-    const selector = own.some((a) => /^(-p|--package|--manifest-path|--workspace|--all|--exclude|-C)(=|$)/.test(a) || /^-[^-]*[pC]/.test(a));
+    // (Round 215, Neon: `-m` is `--manifest-path`, `cargo test -m sub/Cargo.toml`, `-qm`.)
+    const selector = own.some((a) => /^(-p|--package|--manifest-path|--workspace|--all|--exclude|-C|-m)(=|$)/.test(a) || /^-[^-]*[pCm]/.test(a));
     const here = (): boolean => {
       if (!scope.cwd) return false;
       try {
@@ -5999,7 +6000,7 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
       }
     };
     if (!selector && here()) return undefined;
-    const VAL = ["-p", "--package", "--test", "--bench", "--example", "--bin", "--features", "-F", "--target", "--target-dir", "--manifest-path", "--message-format", "--color", "--profile", "-j", "--jobs", "-Z", "--config", "--exclude", "--lockfile-path", "-C"];
+    const VAL = ["-p", "--package", "--test", "--bench", "--example", "--bin", "--features", "-F", "--target", "--target-dir", "--manifest-path", "-m", "--message-format", "--color", "--profile", "-j", "--jobs", "-Z", "--config", "--exclude", "--lockfile-path", "-C"];
     const handed: string[] = [];
     for (let k = i + 1; k < pre; k++) {
       if (VAL.includes(own[k])) k++;
@@ -6147,7 +6148,9 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     let from = sub < 0 ? args.length : sub + 1;
     if (args[sub] === "run") {
       while (from < args.length && args[from].startsWith("-")) from++;
-      from++;
+      // (Round 215, Neon: hatch runs a path from its root too, `cd src && hatch run ./pytest`: a script word with
+      // a `/` is handed on.)
+      if (!(args[from] ?? "").includes("/")) from++;
     }
     handed = args.slice(from);
   }
@@ -6387,7 +6390,24 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       const skip = name !== "just" && (/^(run|run-script|rum|urn)$/.test(first) || (name === "pnpm" && first === "exec")) ? 2 : 1;
       // (Round 213, Neon: just takes `VAR=value` overrides and module paths in its first words, `just
       // VAR=lnk/x`, `just lnk/x`: only a plain recipe name is just's own.)
-      const own = new Set(pos.slice(0, skip).filter((i) => name !== "just" || /^[A-Za-z_][\w-]*$/.test(args[i])));
+      // (Round 215, Neon: a moved runner runs a path from its root, `cd src && pnpm exec ./pytest`: a word with
+      // a `/` is never the runner's own.)
+      const own = new Set(pos.slice(0, skip).filter((i) => (name !== "just" || /^[A-Za-z_][\w-]*$/.test(args[i])) && !args[i].includes("/")));
+      // (Round 215, Neon: just's options before the recipe take values the walk does not know, `just -E envlnk`,
+      // `--dotenv-path envlnk`: any but its directory and justfile options and a few no-value flags is the decider's.)
+      if (name === "just") {
+        const JUST_OK = /^(-f|--justfile|-d|--working-directory|-n|--dry-run|-q|--quiet|-v|--verbose|-u|--unsorted|--unstable|--yes|--no-highlight|--highlight|--timestamp)$|^(--justfile|--working-directory|--color)=|^-[fd]./;
+        // (The walk skips `-f`'s and `-d`'s values itself: the first word may be one, `just -f sub/justfile -E x`.)
+        for (let k = 0; k < pre; k++) {
+          const a = args[k];
+          if (/^(-f|--justfile|-d|--working-directory)$/.test(a)) {
+            k++;
+            continue;
+          }
+          if (!a.startsWith("-")) break;
+          if (!JUST_OK.test(a)) return classify(`just ${a}: an option before the recipe whose value the check does not read`);
+        }
+      }
       // (A word built at run time is the program's own argument, `npm test -- "$x"`, by design.)
       // (Round 189, Opus: a variable the call assigns is expanded first, `p=lnk/x; npm test -- $p`; only a
       // word still built at run time keeps its allow.)

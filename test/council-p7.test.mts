@@ -2805,3 +2805,21 @@ test("round 213 (Neon): bun run's valued option before the target, bun's --works
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 215 (Neon): a moved runner's path program word, cargo's -m, just's options before the recipe", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r215o-"));
+  fs.writeFileSync(path.join(outside, "secrets.env"), "K=v\n");
+  for (const [f, c] of [["package.json", '{"name":"p"}'], ["pyproject.toml", "[project]\nname = 'p'\n"], ["src/pytest", "#!/bin/sh\n"], ["Cargo.toml", '[package]\nname = "c"\nversion = "0.1.0"\n'], ["sub/Cargo.toml", '[package]\nname = "s"\nversion = "0.1.0"\n'], ["justfile", "default:\n\techo hi\n"], ["sub/justfile", "default:\n\techo s\n"]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "sub", "lnk2"));
+  fs.symlinkSync(path.join(outside, "secrets.env"), path.join(repo, "sub", "envlnk2"));
+  try {
+    for (const c of ["cd src && pnpm exec ./pytest", "cd src && hatch run ./pytest", "cargo test -m sub/Cargo.toml -- lnk2/config", "cargo test -qm sub/Cargo.toml -- lnk2/config", "just -f sub/justfile -E envlnk2", "just -f sub/justfile --dotenv-path envlnk2"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cd src && pnpm exec tsc", "cargo test -q", "just -n -f sub/justfile default"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "pyproject.toml", "src", "Cargo.toml", "sub", "justfile"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

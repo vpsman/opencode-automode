@@ -942,6 +942,15 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `VAR=value` override or a module path (`cd src && just VAR=lnk/x`, `just lnk/x`), which the moved check
   took for the recipe. An option between `bun run` and its target but a known no-value flag or an attached
   `--x=value` asks; bun's selectors are added; only a plain recipe name is just's own word.
+- Round 214 (Opus 10, Sol 10): nothing blocking; to the Neon gate. Known: `bun test --inspect=0.0.0.0` (README,
+  network); `bun run --cwd=X <script>` matching the script against the call's own package.json.
+- Round 215 (Neon 6): a moved runner runs a path program from its root (`cd src && pnpm exec ./pytest`,
+  `hatch run ./pytest`); cargo's `-m` is `--manifest-path` (`cargo test -m sub/Cargo.toml -- lnk2/config`,
+  `-qm`; reproduced with cargo); just's `-E`/`--dotenv-path` before the recipe (its value read as the recipe,
+  the file loaded from the justfile's directory). All also allow on main. A word with a `/` is never a moved
+  runner's own (hatch's script word too); `m` joins cargo's selector letters; any just option before the
+  recipe but its directory and justfile options and a few no-value flags is the decider's, the walk skipping
+  `-f`'s and `-d`'s values itself.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
