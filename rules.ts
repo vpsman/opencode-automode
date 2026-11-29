@@ -949,7 +949,7 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
   // (Round 249, Opus: for every program but the known tools whose letters take text, `git commit -mt.env` is a
   // message: a script run by path or by an interpreter, every launcher, a make variable's value, `ARGS=-e.env`.)
   if (!SHORT_TEXT_TOOLS.has(runnerBase)) for (const a of args) {
-    const secret = shortTailSecret(a.replace(/^[A-Za-z_]\w*=(?=-)/, ""), scope);
+    const secret = shortTailSecret(a, scope);
     if (secret) return secret;
   }
   // Every word after `--` is a file, one that begins with `-` too.
@@ -968,6 +968,9 @@ const SHORT_TEXT_TOOLS = new Set(["git", "date", "hexdump", "grep", "egrep", "fg
 // (Round 248, 249, Opus, Sol.) The credential an attached short-option value names, the rest after each of the
 // option's leading letters, `-e.env`, `-ve.env`, `-e@.env`.
 function shortTailSecret(a: string, scope: Scope): string | undefined {
+  // (Round 250, Sol, Opus: and a variable's value that is one, in every assignment form make takes, `ARGS=-e.env`,
+  // `ARGS+=`, `ARGS:=`, `ARGS?=`, `ARGS::=`, `test.args=`, written or built at run time.)
+  a = a.replace(/^[^-=\s][^=\s]*=(?=-)/, "");
   if (!/^-[A-Za-z]/.test(a)) return undefined;
   for (let k = 2; k < Math.min(a.length, 24) && /^[A-Za-z]+$/.test(a.slice(1, k)); k++) {
     const secret = secretIn(a.slice(k), scope) ?? globSecret(a.slice(k), scope);

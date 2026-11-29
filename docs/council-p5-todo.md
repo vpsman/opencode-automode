@@ -1099,6 +1099,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `shortTailSecret`) for both, for every program but the tools whose letters take text (`SHORT_TEXT_TOOLS`: git, date,
   hexdump, the grep family, sed, awk, jq, yq, printf, echo), and a make variable's `-` value too. Accepted over-asks:
   a program's own attached option whose rest happens to be a credential name, `pytest -c.env`.
+- Round 250 (Opus 8, Sol 8): the `NAME=` reading held only for a plain name and `=` (`ARGS+=-e.env`, `ARGS:=`,
+  `test.args=`), and only for a written word (`npm run dev -- ARGS=-e"${E:-.env}"`): `shortTailSecret` drops any
+  assignment prefix before a `-` itself, for both readings.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

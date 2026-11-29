@@ -3343,3 +3343,19 @@ test("round 249 (Sol, Opus): an attached credential after any option letter, bui
     for (const f of ["package.json", ".env", "app.py", "app.js", "run.sh"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("round 250 (Sol, Opus): a variable's attached credential in every assignment form, written or built at run time", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node","dev":"node"}}');
+  fs.writeFileSync(path.join(repo, "Cargo.toml"), '[package]\nname = "r"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  try {
+    for (const c of [
+      "make run ARGS+=-e.env", "make run ARGS:=-e.env", "make run ARGS?=-e.env", "make run ARGS::=-e.env", "make run test.args=-e.env",
+      'npm run dev -- ARGS=-e"${R250_UNSET:-.env}"', 'npm run dev -- ARGS=-ve"${R250_UNSET:-.env}"', 'npm run dev -- ARGS="${R250_UNSET:--e.env}"',
+      'npm run dev -- "ARGS=-e${R250_UNSET:-.env}"', 'npm run dev -- ARGS="${R250_UNSET:--e}".env', 'cargo run -- ARGS=-e"${R250_UNSET:-.env}"',
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm run dev -- ARGS=-e", "npm run dev -- --x=-v"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "Cargo.toml", ".env"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});
