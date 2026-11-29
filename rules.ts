@@ -943,6 +943,17 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
     const secret = secretIn(word, scope) ?? globSecret(word, scope);
     if (secret) return secret;
   }
+  // (Project review 7, round 248, Opus: a value attached to a short option, `npm run dev -- -e.env`, `-ve.env`,
+  // `-e@.env`, as round 246 reads it in a value built at run time: the rest after each of the option's leading
+  // letters is held to the credential names. Only for the runners that hand words to a program whose options the
+  // check does not know; a known tool's letters keep their own reading, `git commit -mt.env` is a message.)
+  if (/^(npm|pnpm|yarn|bun|npx|pnpx|bunx|cargo|go|uv|uvx|deno)$/.test(runnerBase)) for (const a of args) {
+    if (!/^-[A-Za-z]/.test(a)) continue;
+    for (let k = 2; k < Math.min(a.length, 24) && /^[A-Za-z]+$/.test(a.slice(1, k)); k++) {
+      const secret = secretIn(a.slice(k), scope) ?? globSecret(a.slice(k), scope);
+      if (secret) return secret;
+    }
+  }
   // Every word after `--` is a file, one that begins with `-` too.
   const dashes = args.indexOf("--");
   if (dashes >= 0) for (const word of args.slice(dashes + 1)) {

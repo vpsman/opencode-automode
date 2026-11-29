@@ -1088,6 +1088,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   the decider's.
 - Round 247 (Opus 8, Sol 8): the pytest close held only for the program named `pytest`; `cd src && python3 -m
   pytest -o pythonpath=..` and `uv run -m pytest` came in under another name: every name pytest comes in by.
+- Round 248 (Opus 8, Sol 10): a credential file attached to a written short option, `npm run dev -- -e.env`,
+  `-ve.env`, `-e@.env` (reproduced with npm and a parseArgs script; main allows it too), was read by its basename
+  only: for the runners that hand words to a program whose options the check does not know (npm-family, bun, cargo,
+  go, uv, deno), the rest after each of the option's leading letters is held to the credential names, as round 246
+  reads a run-time value. A known tool's letters keep their own reading (`git commit -mt.env` is a message).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

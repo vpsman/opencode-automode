@@ -3303,3 +3303,16 @@ test("round 246 (Mythos; round 247, Sol, Opus: every pytest name): a script argu
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 248 (Opus): a credential file attached to a short option is read as the credential", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node","dev":"node"}}');
+  fs.writeFileSync(path.join(repo, "Cargo.toml"), '[package]\nname = "r"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.writeFileSync(path.join(repo, ".env.local"), "A=1\n");
+  try {
+    for (const c of ["npm run dev -- -e.env", "npm run dev -- -ve.env", "npm run dev -- -e.env.local", "npm test -- -e.npmrc", "npm run dev -- -e@.env", "bun run dev -e.env", "cargo run -- -e.env", "go run . -e.env"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm run dev -- -e production", "npm test -- -t envfile", "cargo run -- -vv", "git commit -mt.env"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});
