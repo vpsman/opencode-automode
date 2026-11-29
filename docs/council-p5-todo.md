@@ -1009,6 +1009,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   (`yarn run rimraf vendor`): a word after it but a common build, test or run script name is judged as the program
   launched (`yarn run format && ...` over-asks, accepted). The tree check reads only calls of two or more commands
   (a lone `bun run src/index.ts` keeps its allow); nested code is read at its own level.
+- Round 231 (Opus 8, Sol 10): the tree check read a program word by its basename, so a project script named like a
+  listed tool (`script/test`, `bin/cat`, `bin/npm`; reproduced with npm) counted as removing nothing: a program word
+  with a `/` is a tree change. Known (two tool calls racing): a background `(sleep 3; rm package.json) &` before a
+  later call.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

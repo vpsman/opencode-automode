@@ -5545,6 +5545,9 @@ function treeSafeWords(words: string[], depth = 0, multi = false): boolean {
   if (depth > 8) return false;
   while (words.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(words[0])) words = words.slice(1);
   if (!words.length) return true;
+  // (Round 231, Opus: a program word with a `/` runs a file, `script/test`, `bin/npm`, never the listed tool of
+  // that name: a tree change.)
+  if (words[0].includes("/")) return false;
   const name = path.basename(words[0]);
   if (TREE_WRAPPERS.test(name)) {
     let k = 1;

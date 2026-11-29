@@ -3034,3 +3034,19 @@ test("round 230 (Opus): yarn's and bun's run of a non-script word launches a pro
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 231 (Opus): a program word with a / is never a listed tool in the tree check", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r231o-"));
+  for (const [f, c] of [["t/package.json", '{"name":"x"}'], ["t/vendor/package.json", '{"name":"v"}'], ["t/vendor/script/test", "#!/bin/sh\n"]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
+  try {
+    for (const c of ["cd t/vendor && script/test && npm test lnk2/x.js", "cd t/vendor && ./script/test && npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
+    assert.equal(await decide("ls -la && npm test"), "allow");
+  } finally {
+    fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
