@@ -6752,7 +6752,8 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // file's directory, not to where the call stands, `cd src && pytest -o pythonpath=..`. Placed only where the
   // call's directory holds a pytest.ini and no word may move the rootdir (an operand, `-c`, `--rootdir`); else
   // the decider's.)
-  if (name === "pytest") {
+  // (Round 247, Sol, Opus: under every name pytest comes in by, `python3 -m pytest`, `uv run -m pytest`.)
+  if (/^(pytest|py\.test|python3?(\.\d+)? -m pytest)$/.test(name)) {
     // (Any word naming the key, whatever spells the override, `-o`, `-vo`, `--override-ini=`, `--overr`.)
     const relative = args.some((a) => {
       const m = /(pythonpath|cache_dir)\s*=(.*)$/is.exec(a);

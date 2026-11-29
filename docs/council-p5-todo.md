@@ -1086,6 +1086,8 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   rootdir (an operand, `-c`, `--rootdir`, `-p`), else the decider's (accepted over-ask: a project whose pytest config
   is in pyproject.toml). And `AUTOMODE_*` names join the shell-given ones; any `+` operator in a script argument is
   the decider's.
+- Round 247 (Opus 8, Sol 8): the pytest close held only for the program named `pytest`; `cd src && python3 -m
+  pytest -o pythonpath=..` and `uv run -m pytest` came in under another name: every name pytest comes in by.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
