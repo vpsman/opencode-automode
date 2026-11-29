@@ -1021,6 +1021,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   allows all of these. placedReads keeps an in-project classify where it runs (but where the call's own words are
   built at run time, `x=$(cd sub && pwd)`); an option's relative value or an interpreter not a plain version is the
   decider's where the directory is unknown; a `cd` that crosses a link, or `-P`, leaves the directory unknown.
+- Round 234 (Opus 10, Sol 8): a literal `$` anywhere in the call (`--junitxml='report$.xml'`) dropped placedReads'
+  kept verdict, and a bare `python` passed as a version where the directory is unknown, though uv takes a local
+  file of that name for a path: only a command substitution (`$(`, a backtick) drops the verdict, and only a plain
+  version (`3.12`, `cpython@3.12`) passes there. Known over-ask: a `cd` into any linked directory leaves it unknown.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -3067,3 +3067,14 @@ test("round 233 (Neon): a subshell's cd keeps the decider's verdict where it run
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 234 (Sol): a literal $ keeps placedReads' verdict, and a bare python interpreter is no version where the directory is unknown", async () => {
+  fs.mkdirSync(path.join(repo, "t", "sub"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "t", "sub", "python"), "x");
+  try {
+    for (const c of ["(cd t/sub && uv run -p python pytest --junitxml='report$.xml')", "(cd t/sub && uv run -p python3 pytest)"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["(cd t/sub && uv run -p 3.12 pytest)", "(cd t/sub && uv run -p cpython@3.12 pytest)"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
+  }
+});

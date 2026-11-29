@@ -6639,7 +6639,8 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
   });
   for (const v of [...named, ...placed]) {
     const p = resolveWord(v, scope);
-    if (p === undefined && !scope.cwd && optionValues.has(v) && !path.isAbsolute(v) && !/^((python|pypy)?\d+(\.\d+)*t?|python3?|pypy3?)$/.test(v)) return classify(`${name} names ${v} from a directory the check does not know`);
+    // (Round 234, Sol: a bare `python` may be a file there, which uv takes for a path: only a version passes.)
+    if (p === undefined && !scope.cwd && optionValues.has(v) && !path.isAbsolute(v) && !/^(\d+(\.\d+)*t?|(cpython|pypy)@[\w.]+)$/.test(v)) return classify(`${name} names ${v} from a directory the check does not know`);
     if (p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined) return classify(`${name} runs the python or installs the package at ${v}, in a temp directory, which another program may have put there`);
   }
   // (Project review 7, rounds 90-91, Opus, Sol: tox's `--discover py` runs `./py` (a bare name is
@@ -6664,7 +6665,7 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       // (Round 94, Opus: `-qp ./py`, the cluster's value in the next word.)
       if (v === undefined) continue;
       const p = resolveWord(v, scope);
-      if (v.includes("/") || (p !== undefined && fs.existsSync(p)) || (p === undefined && !/^((python|pypy)?\d+(\.\d+)*t?|python3?|pypy3?|cpython[\w.@-]*)$/.test(v))) return classify(`${name} runs the interpreter at ${v}`);
+      if (v.includes("/") || (p !== undefined && fs.existsSync(p)) || (p === undefined && !/^(\d+(\.\d+)*t?|(cpython|pypy)@[\w.]+)$/.test(v))) return classify(`${name} runs the interpreter at ${v}`);
     }
   }
   return undefined;
