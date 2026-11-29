@@ -2878,3 +2878,22 @@ test("round 220 (Sol, Opus): a # inside a TOML string does not end the escaped-k
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 221 (Opus): tox's changedir/change_dir in any case or spelling moves its commands", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r221o-"));
+  for (const [f, c] of [["w/tox.ini", "[tox]\n[testenv]\nChangeDir = sub\ncommands = pytest {posargs}\n"], ["t/tox.toml", '[env_run_base]\n"change\\u005fdir" = "sub"\n'], ["p/tox.ini", "[tox]\n[testenv]\ncommands = pytest {posargs}\n"], ["p/tests/t.py", ""]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  for (const d of ["w", "t"]) {
+    fs.mkdirSync(path.join(repo, d, "sub"), { recursive: true });
+    fs.symlinkSync(outside, path.join(repo, d, "sub", "lnk2"));
+  }
+  try {
+    for (const c of ["cd w && tox -- lnk2/x.py", "cd t && tox -- lnk2/x.py"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cd p && tox -- tests/t.py", "cd w && tox"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["w", "t", "p"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

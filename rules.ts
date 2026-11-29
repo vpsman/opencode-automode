@@ -6132,6 +6132,10 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
       }
     }
     try {
+      // (Round 221: a tox.toml is tox's own file, a root too.)
+      if (fs.statSync(path.join(d, "tox.toml")).isFile()) return true;
+    } catch {}
+    try {
       const f = path.join(d, "tox.ini");
       // (A FIFO would hang the read, round 189: only a regular file is read.)
       return fs.statSync(f).isFile() && /^[ \t]*\[tox\][ \t]*$/m.test(fs.readFileSync(f, "utf8"));
@@ -6139,6 +6143,17 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
       return false;
     }
   };
+  // (Round 221, Opus: tox's `changedir`/`change_dir` runs the commands from another directory, `changedir = sub`;
+  // configparser folds a key's case and TOML escapes it: a tox config where the call stands holding either
+  // name in any case, or a `\`, counts as moved.)
+  const toxChanges = (): boolean => name === "tox" && !!scope.cwd && ["tox.ini", "tox.toml", "setup.cfg", "pyproject.toml"].some((m) => {
+    try {
+      const f = path.join(scope.cwd!, m);
+      return fs.statSync(f).isFile() && /change_?dir|\\/i.test(fs.readFileSync(f, "utf8"));
+    } catch {
+      return false;
+    }
+  });
   let above = false;
   if (scope.cwd) for (let d = path.dirname(scope.cwd), k = 0; k < 64 && !above; k++) {
     above = holds(d);
@@ -6148,7 +6163,7 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
   const end = args.indexOf("--");
   const pre = end < 0 ? args.length : end;
   const confOpt = args.slice(0, pre).some((a) => (name === "tox" ? /^(--conf|--root)(=|$)|^-[^-]*c/ : /^(--project|--config)(=|$)|^-[^-]*p/).test(a) || prefixOf(a, name === "tox" ? ["--root", "--conf"] : ["--project", "--config"]));
-  const moved = !scope.cwd || (!holdsHere(scope.cwd) && (above || (name === "pdm" && holds(scope.cwd)))) || confOpt;
+  const moved = !scope.cwd || (!holdsHere(scope.cwd) && (above || (name === "pdm" && holds(scope.cwd)))) || confOpt || toxChanges();
   if (!moved) return undefined;
   let handed: string[];
   if (name === "tox") handed = end < 0 ? [] : args.slice(end + 1);

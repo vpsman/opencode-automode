@@ -966,6 +966,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 220 (Opus 8, Sol 8): a `#` inside a TOML string (`_ = { env = { C = "#" }, "working\u005fdir" = "sub" }`) hid
   the escaped key from round 219's comment exemption: any `\` anywhere in the call's pyproject.toml (pdm) or
   Cargo.toml (cargo, and `workspace` anywhere) counts as moved (a backslash in a comment over-asks, accepted).
+- Round 221 (Opus 8, Sol 10): tox's `changedir` (`change_dir` in tox.toml) runs its commands from another directory
+  (`cd w && tox -- lnk2/x.py` with `changedir = sub`; main allows it too): a tox config where the call stands
+  (tox.ini, tox.toml, setup.cfg, pyproject.toml) holding either name in any case, or a `\`, counts as moved; a
+  tox.toml where the call stands counts as tox's root.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
