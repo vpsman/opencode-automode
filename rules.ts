@@ -6136,7 +6136,8 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     try {
       const f = path.join(d, "tox.ini");
       // (A FIFO would hang the read, round 189: only a regular file is read.)
-      return fs.statSync(f).isFile() && /^[ \t]*\[tox\][ \t]*$/m.test(fs.readFileSync(f, "utf8"));
+      // (Round 223, Opus: tox skips a tox.ini that is not strict UTF-8 and walks on above: decoded strictly.)
+      return fs.statSync(f).isFile() && /^[ \t]*\[tox\][ \t]*$/m.test(new TextDecoder("utf-8", { fatal: true }).decode(fs.readFileSync(f)));
     } catch {
       return false;
     }

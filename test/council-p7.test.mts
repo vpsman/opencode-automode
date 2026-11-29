@@ -2903,3 +2903,19 @@ test("round 221 (Opus): tox's changedir/change_dir in any case or spelling moves
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 223 (Opus): a tox.ini where the call stands that is not strict UTF-8 is no root", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r223o-"));
+  fs.mkdirSync(path.join(repo, "t", "w"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "t", "tox.ini"), "[tox]\n[testenv]\ncommands = pytest {posargs}\n");
+  fs.writeFileSync(path.join(repo, "t", "w", "tox.ini"), Buffer.concat([Buffer.from("# Jos"), Buffer.from([0xe9]), Buffer.from("\n[tox]\n[testenv]\ncommands = pytest {posargs}\n")]));
+  fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
+  try {
+    assert.notEqual(await decide("cd t/w && tox -- lnk2/x.py"), "allow");
+    fs.writeFileSync(path.join(repo, "t", "w", "tox.ini"), "# Jos\u00e9\n[tox]\n[testenv]\ncommands = pytest {posargs}\n");
+    assert.equal(await decide("cd t/w && tox -- tests"), "allow");
+  } finally {
+    fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

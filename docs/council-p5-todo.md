@@ -973,6 +973,8 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 222 (Opus 8, Sol 10): round 221's tox.toml root reopened round 198 (tox before 4.21 does not read tox.toml,
   and a later one skips one that does not parse, walking on to the tox.ini above): a tox.toml where the call
   stands is no root again (an over-ask on tox 4.21+, accepted).
+- Round 223 (Opus 8, Sol 10): tox skips a tox.ini it cannot decode (a Latin-1 byte in a comment) and walks on to
+  the one above; Node's utf8 read replaced the byte and the `[tox]` test held: the tox.ini is decoded as strict UTF-8.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
