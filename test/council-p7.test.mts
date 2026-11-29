@@ -2865,3 +2865,16 @@ test("round 219 (Sol, Opus): an escaped TOML key spelling pdm's working_dir coun
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 220 (Sol, Opus): a # inside a TOML string does not end the escaped-key check", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r220o-"));
+  fs.mkdirSync(path.join(repo, "w", "sub"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "w", "pyproject.toml"), '[project]\nname = "p"\n[tool.pdm.scripts]\n_ = { env = { C = "#" }, "working\\u005fdir" = "sub" }\n');
+  fs.symlinkSync(outside, path.join(repo, "w", "sub", "lnk2"));
+  try {
+    assert.notEqual(await decide("cd w && pdm run pytest lnk2/x.py"), "allow");
+  } finally {
+    fs.rmSync(path.join(repo, "w"), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

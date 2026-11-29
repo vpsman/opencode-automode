@@ -5999,7 +5999,8 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
         // (Round 202, Sol: TOML allows `[ workspace ]`, a quoted or dotted key, `workspace.members = ...`:
         // any `workspace` outside a comment counts.)
         // (Round 206, Sol: and an escaped key, `["\u0077orkspace"]`: any `\` outside a comment counts too.)
-        return fs.statSync(f).isFile() && !/^[^#\n]*(workspace|\\)/im.test(fs.readFileSync(f, "utf8"));
+        // (Round 220: as for pdm, a `#` may sit inside a string: `workspace` or a `\` anywhere counts.)
+        return fs.statSync(f).isFile() && !/workspace|\\/i.test(fs.readFileSync(f, "utf8"));
       } catch {
         return false;
       }
@@ -6123,7 +6124,9 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
       try {
         const f = path.join(d, "pyproject.toml");
         // (Round 219, Sol, Opus: and an escaped key, `"working\u005fdir"`: any `\` outside a comment counts too.)
-        return fs.statSync(f).isFile() && !/working_dir|^[^#\n]*\\/m.test(fs.readFileSync(f, "utf8"));
+        // (Round 220, Sol, Opus: a `#` inside a string, `{ env = { C = "#" }, "working\u005fdir" = "sub" }`, is no
+        // comment: any `\` anywhere counts.)
+        return fs.statSync(f).isFile() && !/working_dir|\\/.test(fs.readFileSync(f, "utf8"));
       } catch {
         return false;
       }

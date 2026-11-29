@@ -963,6 +963,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 219 (Opus 8, Sol 8): TOML reads an escaped key, `"working\u005fdir"`, as `working_dir` (main allows it
   too): as for cargo's Cargo.toml (round 206), any `\` outside a comment in the call's pyproject.toml counts as
   moved for pdm. Known: `bundle exec` is the one runner outside PROJECT_TOOLS (`bundle exec test lnk/x`, rare).
+- Round 220 (Opus 8, Sol 8): a `#` inside a TOML string (`_ = { env = { C = "#" }, "working\u005fdir" = "sub" }`) hid
+  the escaped key from round 219's comment exemption: any `\` anywhere in the call's pyproject.toml (pdm) or
+  Cargo.toml (cargo, and `workspace` anywhere) counts as moved (a backslash in a comment over-asks, accepted).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
