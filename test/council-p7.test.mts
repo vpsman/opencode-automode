@@ -2833,3 +2833,21 @@ test("round 216 (Opus): just's read-only listings before the recipe keep their a
     fs.rmSync(path.join(repo, "justfile"), { force: true });
   }
 });
+
+test("round 218 (Neon): a runner's command words are read as the runner's place words whatever its name; pdm moves as hatch does", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r218o-"));
+  for (const [f, c] of [["pyproject.toml", "[project]\nname = 'x'\n[tool.hatch.envs.default.scripts]\ntest = \"pytest {args}\"\n"], ["AGENTS.md", "x"], ["src/.k", ""], ["tests/t.py", ""], ["w/pyproject.toml", "[project]\nname = 'w'\n[tool.pdm.scripts.pytest]\ncmd = \"pytest\"\nworking_dir = \"sub\"\n"]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.mkdirSync(path.join(repo, "w", "sub"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  fs.symlinkSync(outside, path.join(repo, "w", "sub", "lnk2"));
+  try {
+    for (const c of ["hatch run test lnk/x.py", "hatch run test AGENTS.md", "uv run test lnk/x.py", "pnpm exec test AGENTS.md", "cd src && pdm run pytest lnk/x.py", "cd w && pdm run pytest lnk2/x.py"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["hatch run test", "hatch run test tests/t.py", "uv run pytest tests", "pdm run pytest tests"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["pyproject.toml", "AGENTS.md", "src", "tests", "w", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

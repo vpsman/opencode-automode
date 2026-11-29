@@ -4846,6 +4846,11 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
         if (built !== undefined) verdict = worst(verdict, classify(`${name} ${RUNNERS[name]} ${built}: a word built at run time, which may name the program or the project it runs`));
         const own = projectToolPlaces(name, args.slice(0, k), scope, dyn);
         if (own) verdict = worst(verdict, own);
+        // (Round 218, Neon: the runner may resolve its command to a project script or an env binary first,
+        // `hatch run test AGENTS.md` with a `test` script, `uv run test lnk/x`: the command's words are read
+        // as the runner's own place words too, whatever the command's name.)
+        const handedPlaces = projectToolPlaces(name, args.slice(k), scope, (j) => dyn(j + k));
+        if (handedPlaces) verdict = worst(verdict, handedPlaces);
         // (Round 197, Opus: pnpm's exec runs from the package root it finds, not where the call stands:
         // its whole line goes to the moved check, as `pnpm test`'s does.)
         const py = tempPython(name, name === "pnpm" ? args : args.slice(0, k), scope);
@@ -6102,8 +6107,10 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
     const w = handedNox.find((a) => !plainHanded(a));
     return w === undefined ? undefined : classify(`nox runs its sessions from its noxfile's directory, not where the call stands, where it reads ${w}`);
   }
-  if (name !== "tox" && name !== "hatch") return undefined;
-  const conf = name === "tox" ? ["tox.ini", "tox.toml", "setup.cfg", "pyproject.toml"] : ["pyproject.toml", "setup.py", "hatch.toml"];
+  // (Round 218, Neon: pdm finds its project upward and runs a script from a `working_dir` too: it is read as
+  // hatch is, and a `working_dir` in the call's own pyproject.toml counts as moved.)
+  if (name !== "tox" && name !== "hatch" && name !== "pdm") return undefined;
+  const conf = name === "tox" ? ["tox.ini", "tox.toml", "setup.cfg", "pyproject.toml"] : name === "pdm" ? ["pyproject.toml"] : ["pyproject.toml", "setup.py", "hatch.toml"];
   const holds = (d: string) => conf.some((m) => fs.existsSync(path.join(d, m)));
   // (Round 199, Sol, Opus: tox passes over a setup.cfg without `[tox:tox]` and a pyproject.toml without
   // `[tool.tox]`, a package's own in a monorepo, and hatch over a lone hatch.toml: where the call stands
@@ -6112,6 +6119,14 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
   const holdsHere = (d: string) => {
     // (Round 208, Neon: hatch passes over a manifest that is not a regular file, `pyproject.toml/`.)
     if (name === "hatch") return ["pyproject.toml", "setup.py"].some((m) => { try { return fs.statSync(path.join(d, m)).isFile(); } catch { return false; } });
+    if (name === "pdm") {
+      try {
+        const f = path.join(d, "pyproject.toml");
+        return fs.statSync(f).isFile() && !/working_dir/.test(fs.readFileSync(f, "utf8"));
+      } catch {
+        return false;
+      }
+    }
     try {
       const f = path.join(d, "tox.ini");
       // (A FIFO would hang the read, round 189: only a regular file is read.)
@@ -6129,7 +6144,7 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
   const end = args.indexOf("--");
   const pre = end < 0 ? args.length : end;
   const confOpt = args.slice(0, pre).some((a) => (name === "tox" ? /^(--conf|--root)(=|$)|^-[^-]*c/ : /^(--project|--config)(=|$)|^-[^-]*p/).test(a) || prefixOf(a, name === "tox" ? ["--root", "--conf"] : ["--project", "--config"]));
-  const moved = !scope.cwd || (!holdsHere(scope.cwd) && above) || confOpt;
+  const moved = !scope.cwd || (!holdsHere(scope.cwd) && (above || (name === "pdm" && holds(scope.cwd)))) || confOpt;
   if (!moved) return undefined;
   let handed: string[];
   if (name === "tox") handed = end < 0 ? [] : args.slice(end + 1);

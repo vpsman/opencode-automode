@@ -953,6 +953,13 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `-f`'s and `-d`'s values itself.
 - Round 216 (Opus 10, Sol 10): nothing blocking; round 215's just close over-asked just's read-only listings
   (`just --list`, `-l`, `--summary`, `--show default`), which main allows: they join just's own options.
+- Round 217 (Opus 10, Sol 10): nothing blocking; to the Neon gate.
+- Round 218 (Neon 7): a runner (`hatch run`, `pdm run`, `pipenv run`, `uv run`, `poetry run`, `pnpm exec`) may
+  resolve its command to a project script or env binary first, so `hatch run test AGENTS.md` with a `test`
+  script was judged as POSIX `test` and its words were never read; and pdm finds its project upward and runs a
+  script from a `working_dir` (`cd src && pdm run pytest lnk/x.py`). Both also allow on main. The command's
+  words are read as the runner's own place words too, whatever the command's name; pdm joins `rootedRunner` as
+  hatch is read, and a `working_dir` in the call's own pyproject.toml counts as moved.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
