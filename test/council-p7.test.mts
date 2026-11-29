@@ -3112,3 +3112,19 @@ test("round 237 (Sol, Opus): a run-time word by occurrence, and only from variab
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 238 (Opus): only a whole word that is one plain reference keeps the moved runners' run-time relief", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r238o-"));
+  for (const [f, c] of [["package.json", '{"name":"r"}'], ["src/.k", ""]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ["cd src && npm test -- ${f:-lnk/x.test.js}", 'cd src && npm test -- "$f"lnk/x.test.js', "cd src && npm test -- $(true)lnk/x.test.js"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ['cd src && npm test -- "$f"', "cd src && npm test -- ${f}"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "src", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

@@ -6046,10 +6046,13 @@ export function npmrcKeys(file: string): string[] | string | undefined {
 // (Round 237, Opus: a word the shell builds at run time keeps the moved runners' relief only from what the call
 // does not set itself: `cd src && f=lnk/x && npm test -- $f`, `p=x; (cd src && npm test -- $p)` set the variable
 // where the check does not follow it.)
+// (Round 238, Opus: and only a whole word that is one plain reference, `$f`, `${f}`: a default, `${f:-lnk/x}`, text
+// beside it, `"$f"lnk/x`, or a substitution, `$(true)lnk/x`, may hand on the call's own literal.)
 function envRunTime(a: string, scope: Scope): boolean {
   const e = expandVars(a, scope);
-  if (!/[$`]/.test(e)) return false;
-  return [...e.matchAll(/\$\{?([A-Za-z_]\w*)/g)].every((m) => !scope.unassigned || scope.unassigned(m[1]));
+  const m = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})$/.exec(e);
+  if (!m) return false;
+  return !scope.unassigned || scope.unassigned(m[1] ?? m[2]);
 }
 // (Round 236, Neon: a quoted or escaped literal `$` is no run-time word, `npm test 'lnk/$id.test.ts'`: with the
 // caller's `dyn`, only a word the shell builds at run time keeps its relief.)
