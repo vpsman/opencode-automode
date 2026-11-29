@@ -956,7 +956,10 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
     // (Round 254, Sol, Opus: and a list given as its own word, `--node-args '--inspect --env-file .env'`: each entry,
     // split on a blank, a comma or a semicolon, read as round 253 reads an attached one. Not a word of code, which
     // its own readers judge: a shell's or ssh's words, the word after `-c`, `-e`, `--eval`, `--command`, `-exec`.)
-    if (/[\s,;]/.test(a) && !CODE_TAKERS.test(runnerBase) && !/^(-c|-e|--eval|--command|-exec|--exec)$/.test(args[k - 1] ?? "")) {
+    // (Round 255, Opus: a shell's code is only the word after its `-c`, `-lc`, `-xc`: a script's arguments and the
+    // positionals after `-c code _` are data, `bash run.sh '--env-file .env'`.)
+    const shell = /^(bash|sh|zsh|dash|ksh|mksh|fish)$/.test(runnerBase);
+    if (/[\s,;]/.test(a) && !CODE_TAKERS.test(runnerBase) && !/^(-c|-e|--eval|--command|-exec|--exec)$/.test(args[k - 1] ?? "") && !(shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(args[k - 1] ?? ""))) {
       for (const part of a.split(/[\s,;]+/)) {
         const hit = part && !/:\/\//.test(part) ? secretIn(part, scope) ?? globSecret(part, scope) ?? shortTailSecret(part, scope) : undefined;
         if (hit) return hit;
@@ -976,7 +979,7 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
 // by their own tables: round 248's reading of an attached credential is not theirs.
 const SHORT_TEXT_TOOLS = new Set(["git", "gh", "date", "hexdump", "grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "mawk", "jq", "yq", "printf", "echo"]);
 // (Round 254.) The programs whose words are code another reader judges: round 254's list split is not theirs.
-const CODE_TAKERS = /^(bash|sh|zsh|dash|ksh|mksh|fish|ssh|su|sudo|doas|eval)$/;
+const CODE_TAKERS = /^(ssh|su|sudo|doas|eval)$/;
 
 // (Round 248, 249, Opus, Sol.) The credential an attached short-option value names, the rest after each of the
 // option's leading letters, `-e.env`, `-ve.env`, `-e@.env`.
@@ -7083,7 +7086,8 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       else {
         // (Round 246, Mythos: and held to the credential check a written word gets, `--env-file="${E:-.env}"`,
         // `cargo run -- "${CFG:-.env}"`, after `=` and attached to a short option too.)
-        for (const part of value.split(/\s+/)) {
+        // (Round 255, Sol: split as a written list is, on a comma or a semicolon too, `--file "${E:-.env,.env.local}"`.)
+        for (const part of value.split(/[\s,;]+/)) {
           // (Round 249, Sol: after each leading option letter, `-ve"${E:-.env}"`, as a written word is read.)
           const secret = part ? secretIn(part, scope) ?? shortTailSecret(part, scope) ?? globSecret(part, scope) : undefined;
           if (secret) return criticalAsk(`${name} reads a credential file: ${secret}`);

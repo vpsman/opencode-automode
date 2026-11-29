@@ -3439,3 +3439,25 @@ test("round 254 (Sol, Opus): a list given as its own word is read entry by entry
     for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("round 255 (Sol, Opus): a run-time list splits on commas, and a shell's script arguments are read as data", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node","dev":"node"}}');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.writeFileSync(path.join(repo, ".env.local"), "A=1\n");
+  fs.writeFileSync(path.join(repo, "run.sh"), "");
+  try {
+    for (const c of [
+      'npm test -- --file "${R255_UNSET:-.env,.env.local}"',
+      "bash run.sh --node-args '--inspect --env-file .env'",
+      "sh run.sh \"--env-file .env.local\"",
+      "dash run.sh '--env-file .env'",
+      "bash run.sh -- '--env-file .env'",
+      "bash run.sh '.env,.env.local'",
+      "bash -x run.sh '--inspect --env-file .env'",
+      "bash -c 'node app.js \"$@\"' _ '--inspect --env-file .env'",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ['npm test -- --file "${R255_UNSET:-a.js,b.js}"']) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", ".env", ".env.local", "run.sh"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});
