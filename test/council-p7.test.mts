@@ -2919,3 +2919,20 @@ test("round 223 (Opus): a tox.ini where the call stands that is not strict UTF-8
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 224 (Opus): a call that removes a runner's manifest before the runner reads its tree is the decider's", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r224o-"));
+  for (const d of ["t", "t/w"]) {
+    fs.mkdirSync(path.join(repo, d), { recursive: true });
+    for (const [f, c] of [["package.json", '{"name":"x"}'], ["pyproject.toml", "[project]\nname = 'x'\n"], ["tox.ini", "[tox]\n"]]) fs.writeFileSync(path.join(repo, d, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
+  fs.mkdirSync(path.join(repo, "dist"), { recursive: true });
+  try {
+    for (const c of ["cd t/w && rm package.json && npm test lnk2/x.js", "cd t/w && rm -f tox.ini && tox -- lnk2/x.py", "cd t/w && unlink pyproject.toml && hatch run pytest lnk2/x.py", "cd t/w && rm ./*.ini && tox -- lnk2/x.py"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["rm -rf dist && npm run build", "rm -f a.log && npm test"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["t", "dist"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

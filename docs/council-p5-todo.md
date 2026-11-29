@@ -975,6 +975,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   stands is no root again (an over-ask on tox 4.21+, accepted).
 - Round 223 (Opus 8, Sol 10): tox skips a tox.ini it cannot decode (a Latin-1 byte in a comment) and walks on to
   the one above; Node's utf8 read replaced the byte and the `[tox]` test held: the tox.ini is decoded as strict UTF-8.
+- Round 224 (Opus 8, Sol 10): the moved-runner checks read the tree as it stands before the call, so a call that
+  removes the runner's manifest first (`cd t/w && rm package.json && npm test lnk2/x.js`, reproduced with npm)
+  sent the runner up to the one above unseen. Closed bluntly in evaluateParsed: a call that removes (rm,
+  unlink, rmdir, a mv or git rm/mv source) a runner's manifest or config by name, or anything through a glob or
+  a run-time word, and runs a runner the moved checks read, is the decider's (`rm *.log && npm test`
+  over-asks, accepted). Known (README gap, by name): `~/.s3cfg`, `~/.config/sops/age/keys.txt` and the like.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

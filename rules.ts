@@ -5522,6 +5522,20 @@ function assignments(argv: string[]): [string, string][] | undefined {
 // `bash -c '{ ssh host cat x; } | sh'`, `eval ...`, not only the call's own.)
 function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
   const verdict = evaluateParsedOnce(parsed, scope, depth);
+  // (Round 224, Opus, closed bluntly: the moved-runner checks read the tree as it stands before the call,
+  // so a call that removes the runner's manifest first, `rm package.json && npm test lnk2/x.js` (reproduced
+  // with npm), sends the runner up to the one above unseen. A call that removes (rm, unlink, rmdir, a mv
+  // or git rm/mv source) a runner's manifest or config by name, or anything through a glob or a word built
+  // at run time, and runs a runner the moved checks read, is the decider's.)
+  if (verdict.action !== "ask") {
+    const RUNNER = /^(npm|npx|pnpm|pnpx|yarn|bun|bunx|just|tox|hatch|pdm|nox|cargo|go|meson|uv|uvx|poetry|pipenv)$/;
+    const MANIFEST = /^(package\.json5?|package\.yaml|pnpm-workspace\.yaml|pyproject\.toml|setup\.(py|cfg)|tox\.(ini|toml)|noxfile\.py|hatch\.toml|cargo\.toml|go\.(mod|work)|\.?justfile|meson\.build|\.npmrc|\.yarnrc(\.yml)?|pipfile|bunfig\.toml)$/i;
+    const removes = parsed.cmds.some((c) => {
+      const at = c.argv.findIndex((w, k) => /^(rm|unlink|rmdir|mv)$/.test(path.basename(w)) || (path.basename(w) === "git" && /^(rm|mv)$/.test(c.argv[k + 1] ?? "")));
+      return at >= 0 && c.argv.slice(at + 1).some((w) => !w.startsWith("-") && (MANIFEST.test(path.basename(w)) || /[*?[$`]/.test(w)));
+    });
+    if (removes && parsed.cmds.some((c) => c.argv.some((w) => RUNNER.test(path.basename(w))))) return worst(verdict, classify("the call removes a runner's manifest or config, or files a glob or run-time word names, before the runner reads its tree"));
+  }
   // (Round 119, Opus: a pipe after a group, `(ssh host cat x; :) | sh`, marks the next command
   // `piped`; one around nested code comes down as `inPipe`.)
   const piped = !!scope.inPipe || parsed.cmds.some((c) => c.next === "|" || c.piped);
