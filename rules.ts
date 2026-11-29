@@ -958,8 +958,13 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
     // its own readers judge: a shell's or ssh's words, the word after `-c`, `-e`, `--eval`, `--command`, `-exec`.)
     // (Round 255, Opus: a shell's code is only the word after its `-c`, `-lc`, `-xc`: a script's arguments and the
     // positionals after `-c code _` are data, `bash run.sh '--env-file .env'`.)
+    // (Round 256, Opus: and only an interpreter's or a shell's code option, before its script operand, takes code,
+    // `node -e`, `python3 -c`, `bash -c`: to an npm, cargo or bun script `-e '.env,.env.local'` is data.)
     const shell = /^(bash|sh|zsh|dash|ksh|mksh|fish)$/.test(runnerBase);
-    if (/[\s,;]/.test(a) && !CODE_TAKERS.test(runnerBase) && !/^(-c|-e|--eval|--command|-exec|--exec)$/.test(args[k - 1] ?? "") && !(shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(args[k - 1] ?? ""))) {
+    const interpreter = shell || /^(node|nodejs|python\d*(\.\d+)?|pypy\d*|perl|ruby|php|lua|tsx|ts-node|osascript|Rscript)$/.test(runnerBase);
+    const beforeScript = args.slice(0, Math.max(0, k - 1)).every((w) => w.startsWith("-"));
+    const codeWord = interpreter && beforeScript && (/^(-c|-e|--eval|--command|-exec|--exec)$/.test(args[k - 1] ?? "") || (shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(args[k - 1] ?? "")));
+    if (/[\s,;]/.test(a) && !CODE_TAKERS.test(runnerBase) && !codeWord) {
       for (const part of a.split(/[\s,;]+/)) {
         const hit = part && !/:\/\//.test(part) ? secretIn(part, scope) ?? globSecret(part, scope) ?? shortTailSecret(part, scope) : undefined;
         if (hit) return hit;

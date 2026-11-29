@@ -3461,3 +3461,24 @@ test("round 255 (Sol, Opus): a run-time list splits on commas, and a shell's scr
     for (const f of ["package.json", ".env", ".env.local", "run.sh"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("round 256 (Opus): only an interpreter's code option before its script takes code; elsewhere a list after -c or -e is read", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node","dev":"node","start":"node"}}');
+  fs.writeFileSync(path.join(repo, "Cargo.toml"), '[package]\nname = "r"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.writeFileSync(path.join(repo, ".env.local"), "A=1\n");
+  try {
+    for (const c of [
+      "npm run dev -- -e '.env,.env.local'",
+      "npm run dev -- -c '.env .env.local'",
+      "npm start -- -c '.env,.env.local'",
+      "npm run dev -- --command '.env,.env.local'",
+      "npm test -- --exec '.env;.env.local'",
+      "cargo run -- -c '.env,.env.local'",
+      "bun run dev -c '.env .env.local'",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm run dev -- -c 'a.json,b.json'"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});
