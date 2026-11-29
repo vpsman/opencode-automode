@@ -5557,7 +5557,8 @@ function treeSafeWords(words: string[], depth = 0, multi = false): boolean {
   // module), `uv venv`, pytest's `--basetemp`.)
   if (/^python3?$/.test(name) && words.some((w) => /^-[A-Za-z]*m/.test(w))) return false;
   if (/^(pytest|py\.test)$/.test(name) && words.some((w) => /^--base/.test(w))) return false;
-  const sub = words.findIndex((w, k) => k > 0 && !w.startsWith("-"));
+  const dd = words.indexOf("--");
+  const sub = words.findIndex((w, k) => k > 0 && (dd < 0 || k < dd) && !w.startsWith("-"));
   if (name === "uv" && words[sub] === "venv") return false;
   // (Round 227, Sol: a launcher's option may take the next word as its value, `uv run --group test rm`: an
   // option without an attached `=value` before the program leaves the program unknown.)
@@ -5572,6 +5573,10 @@ function treeSafeWords(words: string[], depth = 0, multi = false): boolean {
   const judge = (ws: string[] | undefined) => ws !== undefined && treeSafeWords(ws, depth + 1, multi);
   if (/^(npx|uvx|bunx|pnpx)$/.test(name)) return judge(launched(1));
   if (sub > 0 && LAUNCHERS[name]?.test(words[sub])) return judge(launched(sub + 1));
+  // (Round 229, Opus: and a listed tool's own subcommand deletes a fixed directory, `cargo vendor`, `cargo
+  // clean`, `go mod vendor`: in a call of more than one command, a subcommand other than one that builds,
+  // tests or runs counts as a tree change.)
+  if (multi && /^(npm|pnpm|yarn|bun|cargo|go|uv|poetry|pdm|hatch|pipenv|tox|meson)$/.test(name) && sub > 0 && !/^(run|test|t|exec|x|build|b|check|c|start|lint|vet|bench|doc|clippy|fmt|compile|introspect|list|ls|tree|version|help|info|why|outdated|typecheck|dev|serve|preview|r|e)$/.test(words[sub])) return false;
   return true;
 }
 function changesTree(parsed: Parsed): boolean {

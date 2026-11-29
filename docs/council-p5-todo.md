@@ -1001,6 +1001,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   --cache-location package.json` without `--cache`): closed bluntly, in a call of more than one command any option
   word on a listed runner or dev tool counts as a tree change (shell utilities keep theirs; `cargo build --release &&
   cargo test foo` over-asks, accepted).
+- Round 229 (Opus 8, Sol 10): a listed tool's own subcommand deletes a fixed directory with no option word (`cargo
+  vendor`, `cargo clean`, reproduced with cargo and npm; `go mod vendor`): in a call of more than one command, a
+  subcommand of npm, pnpm, yarn, bun, cargo, go, uv, poetry, pdm, hatch, pipenv, tox or meson other than one that
+  builds, tests or runs counts as a tree change.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

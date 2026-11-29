@@ -3001,3 +3001,20 @@ test("round 228 (Opus): in a call of more than one command, a listed tool with a
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 229 (Opus): in a call of more than one command, a listed tool's subcommand other than build/test/run counts as a tree change", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r229o-"));
+  for (const [f, c] of [["t/package.json", '{"name":"x"}'], ["t/vendor/package.json", '{"name":"v"}'], ["t/Cargo.toml", '[package]\nname = "t"\nversion = "0.1.0"\n']]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
+  try {
+    assert.notEqual(await decide("cd t && cargo vendor; cd vendor && npm test lnk2/x.js"), "allow");
+    assert.notEqual(await decide("cd t && cargo clean; mkdir -p vendor && cd vendor && npm test lnk2/x.js"), "allow");
+    for (const c of ["cd t && cargo build && cd vendor && npm test", "cd t && npm run build && npm test"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
