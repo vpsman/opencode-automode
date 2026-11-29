@@ -970,6 +970,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   (`cd w && tox -- lnk2/x.py` with `changedir = sub`; main allows it too): a tox config where the call stands
   (tox.ini, tox.toml, setup.cfg, pyproject.toml) holding either name in any case, or a `\`, counts as moved; a
   tox.toml where the call stands counts as tox's root.
+- Round 222 (Opus 8, Sol 10): round 221's tox.toml root reopened round 198 (tox before 4.21 does not read tox.toml,
+  and a later one skips one that does not parse, walking on to the tox.ini above): a tox.toml where the call
+  stands is no root again (an over-ask on tox 4.21+, accepted).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

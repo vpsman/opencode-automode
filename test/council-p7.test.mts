@@ -2892,6 +2892,12 @@ test("round 221 (Opus): tox's changedir/change_dir in any case or spelling moves
   try {
     for (const c of ["cd w && tox -- lnk2/x.py", "cd t && tox -- lnk2/x.py"]) assert.notEqual(await decide(c), "allow", c);
     for (const c of ["cd p && tox -- tests/t.py", "cd w && tox"]) assert.equal(await decide(c), "allow", c);
+    // (Round 222, Opus: a tox.toml below a tox.ini is no root, old tox does not read it.)
+    fs.writeFileSync(path.join(repo, "p", "tox.ini"), "[tox]\n[testenv]\ncommands = pytest {posargs}\n");
+    fs.mkdirSync(path.join(repo, "p", "q"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "p", "q", "tox.toml"), "[env_run_base]\n");
+    fs.symlinkSync(outside, path.join(repo, "p", "lnk2"));
+    assert.notEqual(await decide("cd p/q && tox -- lnk2/x.py"), "allow");
   } finally {
     for (const f of ["w", "t", "p"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });

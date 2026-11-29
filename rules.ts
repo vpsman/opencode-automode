@@ -6131,10 +6131,8 @@ function rootedRunner(name: string, args: string[], scope: Scope): Verdict | und
         return false;
       }
     }
-    try {
-      // (Round 221: a tox.toml is tox's own file, a root too.)
-      if (fs.statSync(path.join(d, "tox.toml")).isFile()) return true;
-    } catch {}
+    // (Round 222, Opus: a tox.toml where the call stands is no root: tox before 4.21 does not read it, and a
+    // later one skips it when it does not parse, walking on to a config above.)
     try {
       const f = path.join(d, "tox.ini");
       // (A FIFO would hang the read, round 189: only a regular file is read.)
