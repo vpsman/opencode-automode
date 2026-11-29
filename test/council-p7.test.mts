@@ -3316,3 +3316,30 @@ test("round 248 (Opus): a credential file attached to a short option is read as 
     for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("round 249 (Sol, Opus): an attached credential after any option letter, built at run time or for any program but the known text tools", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node","dev":"node"}}');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.writeFileSync(path.join(repo, "app.py"), "");
+  fs.writeFileSync(path.join(repo, "app.js"), "");
+  fs.writeFileSync(path.join(repo, "run.sh"), "");
+  try {
+    for (const c of [
+      'npm run dev -- -ve"${R249_UNSET:-.env}"',
+      'npm run dev -- "${R249_UNSET:--ve.env}"',
+      "python3 app.py -e.env",
+      "python3 app.py -ve.env",
+      "node app.js -e.env",
+      "./run.sh -e.env",
+      "poetry run python app.py -e.env",
+      "hatch run test -e.env",
+      "tox -- -e.env",
+      "nox -- -c.env",
+      "make run ARGS=-e.env",
+      "pytest -c.env",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["git commit -mt.env", "git tag -mF.env v9", "npm run dev -- -e production", "npm run dev -- -ve production"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", ".env", "app.py", "app.js", "run.sh"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});

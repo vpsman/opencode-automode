@@ -945,19 +945,32 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
   }
   // (Project review 7, round 248, Opus: a value attached to a short option, `npm run dev -- -e.env`, `-ve.env`,
   // `-e@.env`, as round 246 reads it in a value built at run time: the rest after each of the option's leading
-  // letters is held to the credential names. Only for the runners that hand words to a program whose options the
-  // check does not know; a known tool's letters keep their own reading, `git commit -mt.env` is a message.)
-  if (/^(npm|pnpm|yarn|bun|npx|pnpx|bunx|cargo|go|uv|uvx|deno)$/.test(runnerBase)) for (const a of args) {
-    if (!/^-[A-Za-z]/.test(a)) continue;
-    for (let k = 2; k < Math.min(a.length, 24) && /^[A-Za-z]+$/.test(a.slice(1, k)); k++) {
-      const secret = secretIn(a.slice(k), scope) ?? globSecret(a.slice(k), scope);
-      if (secret) return secret;
-    }
+  // letters is held to the credential names.)
+  // (Round 249, Opus: for every program but the known tools whose letters take text, `git commit -mt.env` is a
+  // message: a script run by path or by an interpreter, every launcher, a make variable's value, `ARGS=-e.env`.)
+  if (!SHORT_TEXT_TOOLS.has(runnerBase)) for (const a of args) {
+    const secret = shortTailSecret(a.replace(/^[A-Za-z_]\w*=(?=-)/, ""), scope);
+    if (secret) return secret;
   }
   // Every word after `--` is a file, one that begins with `-` too.
   const dashes = args.indexOf("--");
   if (dashes >= 0) for (const word of args.slice(dashes + 1)) {
     const secret = secretIn(word, scope, false, true);
+    if (secret) return secret;
+  }
+  return undefined;
+}
+
+// (Round 249.) The tools whose short options' attached values are text, a message, a pattern or a format, read
+// by their own tables: round 248's reading of an attached credential is not theirs.
+const SHORT_TEXT_TOOLS = new Set(["git", "date", "hexdump", "grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "mawk", "jq", "yq", "printf", "echo"]);
+
+// (Round 248, 249, Opus, Sol.) The credential an attached short-option value names, the rest after each of the
+// option's leading letters, `-e.env`, `-ve.env`, `-e@.env`.
+function shortTailSecret(a: string, scope: Scope): string | undefined {
+  if (!/^-[A-Za-z]/.test(a)) return undefined;
+  for (let k = 2; k < Math.min(a.length, 24) && /^[A-Za-z]+$/.test(a.slice(1, k)); k++) {
+    const secret = secretIn(a.slice(k), scope) ?? globSecret(a.slice(k), scope);
     if (secret) return secret;
   }
   return undefined;
@@ -7029,7 +7042,8 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
         // (Round 246, Mythos: and held to the credential check a written word gets, `--env-file="${E:-.env}"`,
         // `cargo run -- "${CFG:-.env}"`, after `=` and attached to a short option too.)
         for (const part of value.split(/\s+/)) {
-          const secret = part ? secretIn(part, scope) ?? (/^-[^-=]./.test(part) ? secretIn(part.slice(2), scope) : undefined) ?? globSecret(part, scope) : undefined;
+          // (Round 249, Sol: after each leading option letter, `-ve"${E:-.env}"`, as a written word is read.)
+          const secret = part ? secretIn(part, scope) ?? shortTailSecret(part, scope) ?? globSecret(part, scope) : undefined;
           if (secret) return criticalAsk(`${name} reads a credential file: ${secret}`);
         }
         for (const part of [value, ...value.split(/\s+/)]) if (part) read(part, 0, true, !part.startsWith("-"));

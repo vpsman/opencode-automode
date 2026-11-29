@@ -1093,6 +1093,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   only: for the runners that hand words to a program whose options the check does not know (npm-family, bun, cargo,
   go, uv, deno), the rest after each of the option's leading letters is held to the credential names, as round 246
   reads a run-time value. A known tool's letters keep their own reading (`git commit -mt.env` is a message).
+- Round 249 (Opus 8, Sol 8): round 248's reading held only for its runner list (`python3 app.py -e.env`, `./run.sh
+  -e.env`, `poetry run`, `tox -- -e.env`, `make run ARGS=-e.env`, reproduced with argparse and parseArgs scripts), and
+  a value built at run time was read after the first letter only (`-ve"${E:-.env}"`): one reading (rules.ts
+  `shortTailSecret`) for both, for every program but the tools whose letters take text (`SHORT_TEXT_TOOLS`: git, date,
+  hexdump, the grep family, sed, awk, jq, yq, printf, echo), and a make variable's `-` value too. Accepted over-asks:
+  a program's own attached option whose rest happens to be a credential name, `pytest -c.env`.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
