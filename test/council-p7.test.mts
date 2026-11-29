@@ -3359,3 +3359,36 @@ test("round 250 (Sol, Opus): a variable's attached credential in every assignmen
     for (const f of ["package.json", "Cargo.toml", ".env"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("round 252 (Mythos): a workspace member's clippy, a pytest operand after an attached value, and a nested option's credential", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r252o-"));
+  fs.writeFileSync(path.join(outside, "args"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node","dev":"node"}}');
+  fs.writeFileSync(path.join(repo, "Cargo.toml"), '[workspace]\nmembers = ["crates/a"]\n');
+  fs.mkdirSync(path.join(repo, "crates/a"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "crates/a/Cargo.toml"), '[package]\nname = "a"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, "pytest.ini"), "[pytest]\n");
+  fs.mkdirSync(path.join(repo, "packages/a"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "packages/a/pytest.ini"), "[pytest]\n");
+  fs.symlinkSync(outside, path.join(repo, "packages/a/lnk"));
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  try {
+    for (const c of [
+      "cd crates/a && cargo clippy -- @lnk/args",
+      "pytest -o pythonpath=lnk -nauto packages/a",
+      "pytest -kfoo packages/a -o pythonpath=lnk",
+      "python3 -m pytest -o pythonpath=lnk -nauto packages/a",
+      "npm run dev -- --node-args=--env-file=.env",
+      "npm run dev -- ARGS=--env-file=.env",
+      'npm run dev -- ARGS="--env-file=${R252_UNSET:-.env}"',
+      "cargo run -- ARGS=--env-file=.env",
+      "cargo run -- --child-args=--config=.env",
+      "bun run dev --node-args=--env-file=.env",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cargo clippy -- -W clippy::pedantic", "pytest -o pythonpath=src", "npm run dev -- --node-args=--max-old-space-size=4096"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "Cargo.toml", "crates", "pytest.ini", "packages", "lnk", ".env"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

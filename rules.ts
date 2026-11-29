@@ -949,6 +949,8 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
   // (Round 249, Opus: for every program but the known tools whose letters take text, `git commit -mt.env` is a
   // message: a script run by path or by an interpreter, every launcher, a make variable's value, `ARGS=-e.env`.)
   if (!SHORT_TEXT_TOOLS.has(runnerBase)) for (const a of args) {
+    // (The `--env-file` the exemption above leaves the runner, `uv run --env-file=.env pytest`, keeps it.)
+    if (/^--env-file=/.test(a) && !words.includes(a)) continue;
     const secret = shortTailSecret(a, scope);
     if (secret) return secret;
   }
@@ -967,7 +969,15 @@ const SHORT_TEXT_TOOLS = new Set(["git", "date", "hexdump", "grep", "egrep", "fg
 
 // (Round 248, 249, Opus, Sol.) The credential an attached short-option value names, the rest after each of the
 // option's leading letters, `-e.env`, `-ve.env`, `-e@.env`.
-function shortTailSecret(a: string, scope: Scope): string | undefined {
+function shortTailSecret(a: string, scope: Scope, depth = 0): string | undefined {
+  // (Round 252, Mythos: and an option's value nested in another's, `--node-args=--env-file=.env`,
+  // `ARGS=--env-file=.env`: the segments after the first and after the last `=`, as the place check reads them.)
+  // (A URL's query, `https://h/x?v=.env`, is text.)
+  if (depth > 3 || /:\/\//.test(a)) return undefined;
+  if (a.includes("=")) for (const seg of new Set([a.slice(a.indexOf("=") + 1), a.slice(a.lastIndexOf("=") + 1)])) {
+    const secret = seg ? secretIn(seg, scope) ?? globSecret(seg, scope) ?? shortTailSecret(seg, scope, depth + 1) : undefined;
+    if (secret) return secret;
+  }
   // (Round 250, Sol, Opus: and a variable's value that is one, in every assignment form make takes, `ARGS=-e.env`,
   // `ARGS+=`, `ARGS:=`, `ARGS?=`, `ARGS::=`, `test.args=`, written or built at run time.)
   a = a.replace(/^[^-=\s][^=\s]*=(?=-)/, "");
@@ -6146,7 +6156,10 @@ function rootedRunner(name: string, args: string[], scope: Scope, dyn?: (k: numb
       return false;
     };
     const none = !!scope.cwd && !fs.existsSync(path.join(scope.cwd, "Cargo.toml")) && !above();
-    if (!selector && (here() || none) && !scope.treeChanged) return undefined;
+    // (Round 252, Mythos: clippy's rustc runs from the workspace root cargo finds upward, and a member's manifest
+    // says nothing of the workspace, `cd crates/a && cargo clippy -- @lnk/args`, reproduced with cargo: for clippy a
+    // Cargo.toml above the call's directory counts as moved too.)
+    if (!selector && (here() || none) && !scope.treeChanged && !(clippy && above())) return undefined;
     const VAL = ["-p", "--package", "--test", "--bench", "--example", "--bin", "--features", "-F", "--target", "--target-dir", "--manifest-path", "-m", "--message-format", "--color", "--profile", "-j", "--jobs", "-Z", "--config", "--exclude", "--lockfile-path", "-C"];
     const handed: string[] = [];
     for (let k = i + 1; k < pre; k++) {
@@ -6794,7 +6807,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
           return false;
         }
       })();
-      const moves = args.some((a, k) => (!a.startsWith("-") && !/^-[A-Za-z]*o$|^--override-ini$/.test(args[k - 1] ?? "")) || /^--(c|config-file|rootdir|inifile)/.test(a) || /^-[A-Za-z]*c/.test(a));
+      // (Round 252, Mythos: only a `name=value` right behind an exact `-o` or `--override-ini` is an override; the
+      // word after `-nauto` or `-kfoo` is an operand, `pytest -o pythonpath=lnk -nauto packages/a`.)
+      const moves = args.some((a, k) => (!a.startsWith("-") && !(/^(-o|--override-ini)$/.test(args[k - 1] ?? "") && /^[\w.-]+=/.test(a))) || /^--(c|config-file|rootdir|inifile)/.test(a) || /^-[A-Za-z]*c/.test(a));
       if (!ini || moves) return classify("pytest reads a relative pythonpath or cache_dir override from its rootdir, which may not be where the call stands");
     }
   }
