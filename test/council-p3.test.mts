@@ -2259,6 +2259,11 @@ test("project review 5, round 6 (Opus, Sol, Mythos): a quoted \"$@\" is several 
     'read -r < names.txt; column -t "$REPLY"',
     'while read -r; do column -t "$REPLY"; done < f',
     '[[ .env =~ .* ]]; column "$BASH_REMATCH"',
+    // (Round 242, accepted over-asks: a runner's script argument from the positionals is the decider's,
+    // whatever set them.)
+    'npm test -- "$@"',
+    "bash -c 'npm test -- \"$@\"' _ --watch",
+    'set -e; npm test -- "$@"',
     'column "$_"',
     'column "$OLDPWD/config"',
   ]) assert.notEqual(await decide10(command), "allow", command);
@@ -2266,7 +2271,6 @@ test("project review 5, round 6 (Opus, Sol, Mythos): a quoted \"$@\" is several 
     // A: at the top level of a call that sets no positional parameters `"$@"` is empty; and a
     // program that only prints or lists its words, or reads them behind `--`, is as before.
     'for f in "$@"; do echo "$f"; done',
-    'npm test -- "$@"',
     "printf '%s\\n' \"$@\"",
     'echo "$@"',
     'set -- a b; echo "$@"',
@@ -2274,7 +2278,6 @@ test("project review 5, round 6 (Opus, Sol, Mythos): a quoted \"$@\" is several 
     'set -- a b; for f in "$@"; do echo "$f"; done',
     'set -- a b; ls -l "$@"; touch c',
     "bash -c 'echo \"$@\"' _ a b",
-    "bash -c 'npm test -- \"$@\"' _ --watch",
     'set -- a b; echo "$#"',
     'echo "${#a[@]}"',
     // (`"$*"` is one word.)
@@ -2349,7 +2352,7 @@ test("project review 5, round 7 (Opus, Sol): `set -` sets the positionals, and a
     'git diff --cached -- "$f"',
     'git show HEAD -- "$f"',
   ]) assert.notEqual(await decide10(command), "allow", command);
-  for (const command of ['git log --oneline -- "$f"', "set -euo pipefail; ls", 'set -e; npm test -- "$@"', "diff -u a b", 'diff -I "^#" a b', "rg -n -- --foo src", 'wc -l -- "$f"', 'du -sh -- "$dir"', 'git log -1 -- "$f"', 'git add -A -- "$f"']) {
+  for (const command of ['git log --oneline -- "$f"', "set -euo pipefail; ls", "diff -u a b", 'diff -I "^#" a b', "rg -n -- --foo src", 'wc -l -- "$f"', 'du -sh -- "$dir"', 'git log -1 -- "$f"', 'git add -A -- "$f"']) {
     assert.equal(await decide10(command), "allow", command);
   }
   // (Project review 7, round 12: past a `--` a word that begins with `-` is an operand the run-time

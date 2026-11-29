@@ -197,8 +197,6 @@ export interface Scope {
   // (Round 225.) The call holds a command that may remove files before a runner reads its tree: runners
   // count as moved.
   treeChanged?: boolean;
-  // (Round 241.) The call sets the positional parameters, `set -- x`, `set x`.
-  positionals?: boolean;
 }
 
 const expandHome = (p: string) => (p === "~" || p.startsWith("~/") ? HOME + p.slice(1) : p);
@@ -5601,7 +5599,6 @@ function changesTree(parsed: Parsed): boolean {
 
 function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
   if (!scope.treeChanged && changesTree(parsed)) scope = { ...scope, treeChanged: true };
-  if (!scope.positionals && parsed.cmds.some((c) => c.argv[0] === "set" && c.argv.slice(1).some((w, i, a) => w === "--" || (!/^[-+]/.test(w) && !(i > 0 && /^[-+][A-Za-z]*o$/.test(a[i - 1])))))) scope = { ...scope, positionals: true };
   const verdict = evaluateParsedOnce(parsed, scope, depth);
   // (Round 119, Opus: a pipe after a group, `(ssh host cat x; :) | sh`, marks the next command
   // `piped`; one around nested code comes down as `inPipe`.)
@@ -6841,6 +6838,42 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   const words = new Set<string>();
   const tails = new Set<string>();
   let verdict: Verdict | undefined;
+  // (Round 5, Opus, Sol: one reading of every value, however deep: after the first `=` and after
+  // the last (`--emit=llvm-ir=AGENTS.md`), each blank- or comma-separated part (`pytest -o
+  // "pythonpath=src ../x"`, `mocha --require=a.js,../x.js`, `gcc -Wl,-o,.git/hooks/x`), and for
+  // a part that is a short option, the rest after each of its leading letters (`-o.git/x`,
+  // `-Wp,-MFAGENTS.md`, `-Dc_args=-I../inc`, `go build -ldflags=-L../lib`). The rest after the
+  // first letter is held to every check; after a later one, where which letter takes the rest
+  // is not known, to the protected names and links, and to the outside check where it starts
+  // with `.` or `~`, or with `/` after at most two letters (`-vC/etc`; `-obuild/app` is a name).)
+  // (Round 6, Opus: and with the quotes and brackets a tool parses off a structured value,
+  // meson's `['-I../inc']`, jest's `{"rootDir":"/x"}`, pytest's `src '/x'`, split on `:` too.)
+  const read = (v: string, depth: number, full: boolean, self: boolean): void => {
+    v = v.replace(/^[\[\]{}'"]+|[\[\]{}'"]+$/g, "");
+    if (!v || depth > 6) return;
+    // (Project review 7, round 1 cross-checks, Sol, Opus: a compiler's `-i...` option with an
+    // absolute path attached, `-isystem-after/x`, `-cxx-isystem/x`, `-ivfsoverlay/x.yaml`: the
+    // path is held to every check. Not any letters, `-obuild/app` is `-o` and a relative name.)
+    const attached = /^-(i[A-Za-z-]+|cxx-isystem|fmodules-cache-path)(\/.*)$/s.exec(v);
+    if (attached) read(attached[2], depth + 1, full, true);
+    if (self) (full ? words : tails).add(v);
+    if (/[\s,:;]/.test(v)) for (const part of v.split(/[\s,:;]+/)) read(part, depth + 1, full, true);
+    if (v.includes("=")) {
+      read(v.slice(v.indexOf("=") + 1), depth + 1, full, true);
+      read(v.slice(v.lastIndexOf("=") + 1), depth + 1, full, true);
+    }
+    if (/^-[^-]/.test(v) && !/[\s,=]/.test(v.slice(0, 2))) {
+      // (A cluster of more letters than the reading follows is not read: it goes to the decider.)
+      if (/^-[A-Za-z]{24}/.test(v)) verdict ??= classify(`${name} ${v.slice(0, 40)}...: an option cluster too long for the check to read`);
+      read(v.slice(2), depth + 1, full, true);
+      for (let k = 3; k < Math.min(v.length, 24) && /^[A-Za-z]+$/.test(v.slice(1, k)); k++) {
+        const rest = v.slice(k);
+        // (Project review 7, round 1, Opus: and after a compiler's long attached option,
+        // `-isystem/x`, `-include/x.h`, `-isysroot/x`.)
+        read(rest, depth + 1, full && (/^[.~]/.test(rest) || (k <= 3 && rest[0] === "/") || (rest[0] === "/" && /^-(isystem|iquote|idirafter|include|imacros|isysroot|iprefix|iwithprefix|iwithprefixbefore|imultilib|isystem-after|iframework|F)$/.test(v.slice(0, k)))), true);
+      }
+    }
+  };
   for (let [k, a] of args.entries()) {
     if (dirWords.has(k)) continue;
     // (A process substitution, `-c <(echo ...)`, `-c<(...)`, reads as `$()` here, in a word with no
@@ -6915,9 +6948,11 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
         };
         const out = w.replace(/\$\{([A-Za-z_]\w*)(?:(:?[-=+])([^}]*))?\}|\$([A-Za-z_]\w*)|\$\{[^}]*\}|\$[^A-Za-z_]/g, (m, n1, op, text, n2) => {
           const n = n1 ?? n2;
-          // (The positionals, `"$@"`, are none in a tool call's shell; one the call sets asks elsewhere.)
-          if (/^\$(\{[@*#1-9]\}|[@*#1-9])$/.test(m)) {
-            if (scope.positionals) bad = true;
+          // (Round 242, Opus, Sol: the positionals, `"$@"`, `$1`, come in by more ways than a `set` word the
+          // check sees, `command set --`, `time set --`, `bash -c '...' _ lnk/x`: one in a script argument is
+          // the decider's, bluntly. Accepted over-ask: `npm test -- "$@"` in a call that sets none.)
+          if (/^\$(\{[@*#0-9]\}|[@*#0-9])$/.test(m)) {
+            bad = true;
             return "";
           }
           if (!n) {
@@ -6934,7 +6969,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       const value = scriptArg ? bashLike(plain) : "";
       if (value === undefined) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time whose value the check cannot read`);
       else if (/[*?[]/.test(value)) verdict ??= classify(`${name} is given ${args[k]}, whose value holds a glob`);
-      else for (const part of [value, ...value.split(/\s+/)]) if (part) words.add(part);
+      // (Round 242, Sol: and each word of the value is read as a written one is, an option's value after `=` or
+      // attached to a short option too, `--config="${R:-lnk/x}"`, `-c"${R:-lnk/x}"`.)
+      else for (const part of [value, ...value.split(/\s+/)]) if (part) read(part, 0, true, !part.startsWith("-"));
       continue;
     }
     a = plain;
@@ -6975,42 +7012,6 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Round 7, Sol: a structured value with an escape the tool decodes, `{"rootDir":"\u002e\u002e"}`,
     // is one the check does not read: it goes to the decider.)
     if (/\\/.test(a) && /[{[]/.test(a)) verdict ??= classify(`${name} ${a.slice(0, 60)}: a structured value with escapes the check does not decode`);
-    // (Round 5, Opus, Sol: one reading of every value, however deep: after the first `=` and after
-    // the last (`--emit=llvm-ir=AGENTS.md`), each blank- or comma-separated part (`pytest -o
-    // "pythonpath=src ../x"`, `mocha --require=a.js,../x.js`, `gcc -Wl,-o,.git/hooks/x`), and for
-    // a part that is a short option, the rest after each of its leading letters (`-o.git/x`,
-    // `-Wp,-MFAGENTS.md`, `-Dc_args=-I../inc`, `go build -ldflags=-L../lib`). The rest after the
-    // first letter is held to every check; after a later one, where which letter takes the rest
-    // is not known, to the protected names and links, and to the outside check where it starts
-    // with `.` or `~`, or with `/` after at most two letters (`-vC/etc`; `-obuild/app` is a name).)
-    // (Round 6, Opus: and with the quotes and brackets a tool parses off a structured value,
-    // meson's `['-I../inc']`, jest's `{"rootDir":"/x"}`, pytest's `src '/x'`, split on `:` too.)
-    const read = (v: string, depth: number, full: boolean, self: boolean): void => {
-      v = v.replace(/^[\[\]{}'"]+|[\[\]{}'"]+$/g, "");
-      if (!v || depth > 6) return;
-      // (Project review 7, round 1 cross-checks, Sol, Opus: a compiler's `-i...` option with an
-      // absolute path attached, `-isystem-after/x`, `-cxx-isystem/x`, `-ivfsoverlay/x.yaml`: the
-      // path is held to every check. Not any letters, `-obuild/app` is `-o` and a relative name.)
-      const attached = /^-(i[A-Za-z-]+|cxx-isystem|fmodules-cache-path)(\/.*)$/s.exec(v);
-      if (attached) read(attached[2], depth + 1, full, true);
-      if (self) (full ? words : tails).add(v);
-      if (/[\s,:;]/.test(v)) for (const part of v.split(/[\s,:;]+/)) read(part, depth + 1, full, true);
-      if (v.includes("=")) {
-        read(v.slice(v.indexOf("=") + 1), depth + 1, full, true);
-        read(v.slice(v.lastIndexOf("=") + 1), depth + 1, full, true);
-      }
-      if (/^-[^-]/.test(v) && !/[\s,=]/.test(v.slice(0, 2))) {
-        // (A cluster of more letters than the reading follows is not read: it goes to the decider.)
-        if (/^-[A-Za-z]{24}/.test(v)) verdict ??= classify(`${name} ${v.slice(0, 40)}...: an option cluster too long for the check to read`);
-        read(v.slice(2), depth + 1, full, true);
-        for (let k = 3; k < Math.min(v.length, 24) && /^[A-Za-z]+$/.test(v.slice(1, k)); k++) {
-          const rest = v.slice(k);
-          // (Project review 7, round 1, Opus: and after a compiler's long attached option,
-          // `-isystem/x`, `-include/x.h`, `-isysroot/x`.)
-          read(rest, depth + 1, full && (/^[.~]/.test(rest) || (k <= 3 && rest[0] === "/") || (rest[0] === "/" && /^-(isystem|iquote|idirafter|include|imacros|isysroot|iprefix|iwithprefix|iwithprefixbefore|imultilib|isystem-after|iframework|F)$/.test(v.slice(0, k)))), true);
-        }
-      }
-    };
     // (An option word itself is no place; its values are.)
     read(a, 0, true, !a.startsWith("-"));
     // (Round 8 cross-checks, Opus, Sol: and each brace alternative as a word of its own, so that

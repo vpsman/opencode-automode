@@ -1060,6 +1060,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   each word of the value placed; another `${...}` operator, a substitution beside other text, or a variable the call
   sets unseen is the decider's. A whole-word substitution keeps round 190's relief. The positionals (`"$@"`, `$1`)
   read as empty, but where the call sets them (`set -- x`, `set x`) they are the decider's (main allows that too).
+- Round 242 (Opus 7, Sol 8): the value read in round 241 was placed whole, so an option's value inside it was not,
+  `npm test -- --config="${f:-lnk/jest.config.js}"`, `-c"${f:-...}"`: each word of the value now goes through the
+  reading a written word does. And the positionals come in by more ways than a `set` word the check sees, `command set
+  --`, `time set --`, `bash -c 'npm test -- "$1"' _ lnk/x` (reproduced with bash and npm; main allows them too):
+  closed bluntly, a positional in a script argument is the decider's. Accepted over-ask: `npm test -- "$@"` in a call
+  that sets none (project review 3's allow becomes an ask).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

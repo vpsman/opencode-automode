@@ -3176,10 +3176,34 @@ test("round 241 (Sol, Opus): a script argument is read as bash makes it, default
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ['npm test -- "${R241_UNSET:-lnk/x.test.js}"', 'npm test -- "$R241_UNSET"lnk/x.test.js', 'npm test -- "${HOME%/}/.cache"', 'npm test -- "$HOME/${R241_UNSET}"']) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['npm test -- "$x"', 'npm test -- "tests/$f"', 'npm run build -- --grep="$x"', 'npm test -- "$(echo x)"', 'npm test -- "$@"', 'set -euo pipefail; npm test -- "$@"']) assert.equal(await decide(c), "allow", c);
+    for (const c of ['npm test -- "$x"', 'npm test -- "tests/$f"', 'npm run build -- --grep="$x"', 'npm test -- "$(echo x)"']) assert.equal(await decide(c), "allow", c);
     assert.notEqual(await decide('set -- lnk/x.test.js; npm test -- "$@"'), "allow");
   } finally {
     for (const f of ["package.json", "tests", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("round 242 (Sol, Opus): a run-time script argument's option value is read, and the positionals are the decider's", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r242o-"));
+  fs.writeFileSync(path.join(outside, "x.test.js"), "");
+  fs.writeFileSync(path.join(outside, "jest.config.js"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node"}}');
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of [
+      'npm test -- --config="${R242_UNSET:-lnk/jest.config.js}"',
+      'npm test -- -c"${R242_UNSET:-lnk/jest.config.js}"',
+      "bash -c 'npm test -- --config \"$1\"' _ lnk/jest.config.js",
+      "sh -c 'npm test -- \"$@\"' sh lnk/x.test.js",
+      'command set -- lnk/x.test.js; npm test -- "$@"',
+      'command -p set -- lnk/x.test.js; npm test -- "$@"',
+      'time set -- lnk/x.test.js; npm test -- "$@"',
+      'npm test -- "$@"',
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ['npm test -- --config="${R242_UNSET:-jest.config.js}"', 'npm test -- "$x"', 'npm run build -- --grep="$x"']) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
