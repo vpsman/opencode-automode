@@ -1076,6 +1076,16 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   Closed bluntly: a variable this process holds, in a script argument, is the decider's under any operator or beside
   any text; only a word that is the one plain reference keeps its relief. Accepted over-asks: `"$HOME/x.test.js"`,
   `"${CI:+--ci}"` in a script argument.
+- Round 245 (Opus 10, Sol 10), no fix. Neon's gate (round 246) could not run (quota); the user chose Mythos alone.
+- Round 246 (Mythos 7): the value read in rounds 241-244 met the place checks but not the credential check,
+  `npm run dev -- --env-file="${E:-.env}"`, `cargo run -- "${CFG:-.env}"`: each word of it (after `=` and an attached
+  short option too) meets `secretIn`/`globSecret`. A moved cargo's clippy hands rustc its words past `--` from the
+  package's directory (`cd src && cargo clippy -- @lnk/args`, reproduced with cargo 1.99): read as `cargo test`'s are,
+  a lint level's value kept. pytest joins a relative `pythonpath`/`cache_dir` override to its rootdir (`cd src &&
+  pytest -o pythonpath=..`): placed only where the call's directory holds a pytest.ini and no word may move the
+  rootdir (an operand, `-c`, `--rootdir`, `-p`), else the decider's (accepted over-ask: a project whose pytest config
+  is in pyproject.toml). And `AUTOMODE_*` names join the shell-given ones; any `+` operator in a script argument is
+  the decider's.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -6086,7 +6086,10 @@ function rootedRunner(name: string, args: string[], scope: Scope, dyn?: (k: numb
       if (GLOBAL_VAL.includes(args[i])) i++;
       else if (!args[i].startsWith("-") && !args[i].startsWith("+")) break;
     }
-    if (!/^(test|t|bench)$/.test(args[i] ?? "")) return undefined;
+    // (Round 246, Mythos: and clippy, which hands rustc its words past `--`, read from the package's directory,
+    // `cd src && cargo clippy -- @lnk/args`.)
+    const clippy = args[i] === "clippy";
+    if (!/^(test|t|bench|clippy)$/.test(args[i] ?? "")) return undefined;
     const end = args.indexOf("--", i);
     const pre = end < 0 ? args.length : end;
     const own = args.slice(0, pre);
@@ -6121,9 +6124,10 @@ function rootedRunner(name: string, args: string[], scope: Scope, dyn?: (k: numb
     const handed: string[] = [];
     for (let k = i + 1; k < pre; k++) {
       if (VAL.includes(own[k])) k++;
-      else if (!own[k].startsWith("-")) handed.push(own[k]);
+      else if (!own[k].startsWith("-") && !clippy) handed.push(own[k]);
     }
-    if (end >= 0) handed.push(...args.slice(end + 1));
+    // (A clippy lint level's value is a lint name, `-W clippy::pedantic`, `-Dwarnings`.)
+    if (end >= 0) handed.push(...args.slice(end + 1).filter((a, k, rest) => !(clippy && (/^-[WADF][\w:-]+$/.test(a) || (/^(-[WADF]|--(warn|allow|deny|forbid))$/.test(rest[k - 1] ?? "") && /^[\w:-]+$/.test(a))))));
     const w = handed.find((a) => !plainHanded(a));
     return w === undefined ? undefined : classify(`cargo ${args[i]} runs its binaries from the package's directory, not where the call stands, where it reads ${w}`);
   }
@@ -6744,6 +6748,28 @@ const PROJECT_VALUE_OPTIONS: Record<string, string[]> = {
 };
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
   if (!scope.root) return undefined;
+  // (Round 246, Mythos: pytest joins a relative `pythonpath` or `cache_dir` override to its rootdir, the ini
+  // file's directory, not to where the call stands, `cd src && pytest -o pythonpath=..`. Placed only where the
+  // call's directory holds a pytest.ini and no word may move the rootdir (an operand, `-c`, `--rootdir`); else
+  // the decider's.)
+  if (name === "pytest") {
+    // (Any word naming the key, whatever spells the override, `-o`, `-vo`, `--override-ini=`, `--overr`.)
+    const relative = args.some((a) => {
+      const m = /(pythonpath|cache_dir)\s*=(.*)$/is.exec(a);
+      return !!m && m[2].split(/\s+/).some((v) => v !== "" && !v.startsWith("/"));
+    });
+    if (relative) {
+      const ini = !!scope.cwd && (() => {
+        try {
+          return fs.statSync(path.join(scope.cwd!, "pytest.ini")).isFile();
+        } catch {
+          return false;
+        }
+      })();
+      const moves = args.some((a, k) => (!a.startsWith("-") && !/^-[A-Za-z]*o$|^--override-ini$/.test(args[k - 1] ?? "")) || /^--(c|config-file|rootdir|inifile)/.test(a) || /^-[A-Za-z]*c/.test(a));
+      if (!ini || moves) return classify("pytest reads a relative pythonpath or cache_dir override from its rootdir, which may not be where the call stands");
+    }
+  }
   // (Project review 7, round 81, Opus, Sol: make's, go's and cargo's `-C`/`--directory` move the tool
   // before it reads its other path words, `cd sub && make -C .. -f ../out/Makefile`: those words
   // are read from there, the directory's own word is not read again, and a directory built at
@@ -6929,7 +6955,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // the environment's value: placed as one.)
       // (Round 240, Opus, Sol: and a name opencode or bash gives the shell, whose value this process does not hold,
       // is the decider's; a value with a glob too; and an unquoted value splits into words, each placed.)
-      const SHELL_GIVEN = /^(AGENT|OPENCODE|OPENCODE_\w+|AI_AGENT|TERM|SHELL|PATH)$/;
+      const SHELL_GIVEN = /^(AGENT|OPENCODE|OPENCODE_\w+|AI_AGENT|TERM|SHELL|PATH|AUTOMODE_\w+)$/;
       if ([...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => SHELL_GIVEN.test(m[1]) || BASH_SETS.test(m[1]))) verdict ??= classify(`${name} is given ${args[k]}, a variable the shell holds a value of that the check does not see`);
       // (Round 241, Sol, Opus: and read as bash makes it, `${f:-lnk/x}`, `"$f"lnk/x`, `${HOME:-.}`: defaults and
       // alternatives taken, the environment's values filled in, unset ones empty; a `${...}` operator the check does
@@ -6967,7 +6993,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
           // (Round 244, Sol, Opus: and any operator, `${MY_TOKEN:+src/}lnk/x`, or text beside the reference,
           // `${MY_TOKEN}lnk/x`: without the value the rest of the word is another path. Only a word that is the one
           // plain reference keeps its relief, a dropped value empties it.)
-          if (v !== undefined && (op || !whole)) {
+          // (Round 246, Mythos: and any `+` operator, whoever holds the name: the session's environment, which the
+          // shell is built from, may hold one this process does not.)
+          if ((v !== undefined && (op || !whole)) || op?.endsWith("+")) {
             bad = true;
             return "";
           }
@@ -6985,7 +7013,15 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       else if (value.split(/\s+/).some((part) => !plainSpelling(part))) verdict ??= classify(`${name} is given ${args[k]}, whose value is in a spelling the check does not read in full`);
       // (Round 242, Sol: and each word of the value is read as a written one is, an option's value after `=` or
       // attached to a short option too, `--config="${R:-lnk/x}"`, `-c"${R:-lnk/x}"`.)
-      else for (const part of [value, ...value.split(/\s+/)]) if (part) read(part, 0, true, !part.startsWith("-"));
+      else {
+        // (Round 246, Mythos: and held to the credential check a written word gets, `--env-file="${E:-.env}"`,
+        // `cargo run -- "${CFG:-.env}"`, after `=` and attached to a short option too.)
+        for (const part of value.split(/\s+/)) {
+          const secret = part ? secretIn(part, scope) ?? (/^-[^-=]./.test(part) ? secretIn(part.slice(2), scope) : undefined) ?? globSecret(part, scope) : undefined;
+          if (secret) return criticalAsk(`${name} reads a credential file: ${secret}`);
+        }
+        for (const part of [value, ...value.split(/\s+/)]) if (part) read(part, 0, true, !part.startsWith("-"));
+      }
       continue;
     }
     a = plain;

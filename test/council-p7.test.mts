@@ -3260,3 +3260,41 @@ test("round 244 (Sol, Opus): a variable this process holds, beside text or under
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 246 (Mythos): a script argument's value meets the credential check, a moved clippy's rustc words and pytest's rootdir overrides are the decider's", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r246o-"));
+  fs.writeFileSync(path.join(outside, "x.test.js"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node","dev":"node"}}');
+  fs.writeFileSync(path.join(repo, "Cargo.toml"), '[package]\nname = "r"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, "pytest.ini"), "[pytest]\n");
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  process.env.R246_ENV = ".env";
+  try {
+    for (const c of [
+      'npm run dev -- --env-file="${R246_UNSET:-.env}"',
+      'cargo run -- "${R246_UNSET:-.env}"',
+      'npm test -- "${R246_UNSET}".env',
+      'npm test -- "$R246_ENV"',
+      'cd src && cargo clippy -- @lnk/args',
+      'cd src && cargo clippy -- -L lnk',
+      'cd src && cargo clippy -- --extern x=lnk/libx.rlib',
+      'cargo clippy --manifest-path t/Cargo.toml -- @ext/args',
+      'cd src && pytest -o pythonpath=..',
+      'cd tests && pytest -o pythonpath=..',
+      'cd src && pytest -vo pythonpath=lnk',
+      'cd src && pytest --override-ini=cache_dir=../c',
+      'pytest t -o pythonpath=ext',
+      'pytest -c other.ini -o pythonpath=src',
+      'npm test -- "${AUTOMODE_CALL:+lnk/x.test.js}"',
+      'npm test -- "${R246_UNSET:+lnk/x.test.js}"',
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ['cargo clippy -- -W clippy::pedantic -Dwarnings', 'cargo clippy', 'pytest -o pythonpath=src', 'pytest -q -o cache_dir=.cache/pytest', 'cd src && pytest -o pythonpath=/usr/lib/x', 'npm test -- "${R246_UNSET:-x.test.js}"']) assert.equal(await decide(c), "allow", c);
+  } finally {
+    delete process.env.R246_ENV;
+    for (const f of ["package.json", "Cargo.toml", "pytest.ini", ".env", "src", "tests", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
