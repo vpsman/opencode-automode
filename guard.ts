@@ -4886,6 +4886,12 @@ function programProblem(name: string, args: string[], cwd?: string, inProject?: 
     if (args.some((a) => /^(-e|-p|--eval|--print)(=|$)/.test(a))) return ask("bun -e/--print runs code given on the command line");
     const at = args.indexOf("run");
     if (at >= 0 && args.slice(0, at).every((a) => a.startsWith("-"))) {
+      // (Round 213, Neon: a valued option before the target takes the next word, `bun run --config
+      // bunfig.toml printenv`: an option there but a known no-value flag or an attached `--x=value` asks.)
+      const firstWord = args.findIndex((a, k) => k > at && (!a.startsWith("-") || a === "-"));
+      const BUN_FLAGS = /^(--bun|--silent|--watch|--hot|--smol|--if-present|--no-install|--no-clear-screen|--workspaces|--parallel|--sequential|--no-orphans|--verbose|-b)$/;
+      const before = args.slice(at + 1, firstWord < 0 ? args.length : firstWord).find((a) => a.startsWith("-") && !a.startsWith("--") ? a.length > 2 || !/^-b$/.test(a) : !BUN_FLAGS.test(a) && !/^--[A-Za-z][\w-]*=/.test(a));
+      if (before !== undefined) return ask(`bun run ${before}: an option before the target may take the next word as its value, so the target is not known`);
       const word = args.slice(at + 1).find((a) => !a.startsWith("-") || a === "-");
       if (word !== undefined) {
         const scripts = (() => {

@@ -2787,3 +2787,21 @@ test("round 211 (Neon): --no-workspaces with a value word, a --prefix whose etc/
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 213 (Neon): bun run's valued option before the target, bun's --workspaces selector, just's VAR=value and module path words", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r213o-"));
+  for (const [f, c] of [["package.json", '{"name":"r","workspaces":["packages/*"],"scripts":{"test":"echo root"}}'], ["packages/a/package.json", '{"name":"a","scripts":{"test":"echo a"}}'], ["bunfig.toml", ""], ["justfile", "default:\n\techo hi\n"], ["sub/justfile", "default:\n\techo s\n"], ["src/.k", ""]]) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), c);
+  }
+  fs.symlinkSync(outside, path.join(repo, "packages", "a", "lnk2"));
+  fs.symlinkSync(outside, path.join(repo, "sub", "lnk2"));
+  fs.symlinkSync(outside, path.join(repo, "lnk"));
+  try {
+    for (const c of ["bun run --config bunfig.toml printenv", "bun run --config bunfig.toml -", "bun run --workspaces test lnk2/x.test.js", "cd src && just VAR=lnk/x", "just -d sub VAR=lnk2/x", "cd src && just lnk/x"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["bun run test", "bun run --silent test", "bun test"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "packages", "bunfig.toml", "justfile", "sub", "src", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

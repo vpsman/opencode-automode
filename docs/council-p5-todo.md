@@ -934,6 +934,14 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   after the recipe to the recipe (`cd src && just test -d lnk/x`). All three also allow on main. The off
   spelling holds only where the next word is not `true`, `false`, `null` or `undefined` (any case) nor a run-time word; the call's own `etc/npmrc` is read;
   just's own options count only before the recipe, as pnpm's, yarn's and bun's do.
+- Round 212 (Opus 10, Sol 10): nothing blocking; to the Neon gate. Known (rare spelling): a glob in the word
+  after `--no-workspaces` (`fals?` with a file named `false`).
+- Round 213 (Neon 6): `bun run --config bunfig.toml printenv` took the option's value for the target, which
+  exists, so the system command was never judged (main allows it too); bun's `--workspaces`, `--parallel`,
+  `--sequential` and attached `-Fa` were not selectors in the moved check; just's first word may be a
+  `VAR=value` override or a module path (`cd src && just VAR=lnk/x`, `just lnk/x`), which the moved check
+  took for the recipe. An option between `bun run` and its target but a known no-value flag or an attached
+  `--x=value` asks; bun's selectors are added; only a plain recipe name is just's own word.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

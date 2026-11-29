@@ -6200,9 +6200,9 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
     const end = args.indexOf("--");
     const pre = end < 0 ? args.length : end;
     const VAL: Record<string, string[]> = { npm: ["-w", "--workspace", "--prefix", "-C"], pnpm: ["-C", "--dir", "-F", "--filter", "--filter-prod"], yarn: ["--cwd"], bun: ["--cwd", "--filter", "-F"], just: ["-f", "--justfile", "-d", "--working-directory"] };
-    const ALONE: Record<string, string[]> = { npm: ["-ws", "--workspaces", "-iwr", "--include-workspace-root"], pnpm: ["-w", "--workspace-root", "-r", "--recursive", "--parallel", "--sequential"], yarn: ["-T", "--top-level"], bun: [], just: [] };
+    const ALONE: Record<string, string[]> = { npm: ["-ws", "--workspaces", "-iwr", "--include-workspace-root"], pnpm: ["-w", "--workspace-root", "-r", "--recursive", "--parallel", "--sequential"], yarn: ["-T", "--top-level"], bun: ["--workspaces", "--parallel", "--sequential"], just: [] };
     const takesValue = (a: string) => VAL[name].includes(a);
-    const withValue = (a: string) => VAL[name].some((o) => a.startsWith(o + "=")) || (/^(npm|pnpm)$/.test(name) && /^-C./.test(a)) || (name === "pnpm" && /^-F./.test(a)) || (name === "just" && /^-[fd]./.test(a));
+    const withValue = (a: string) => VAL[name].some((o) => a.startsWith(o + "=")) || (/^(npm|pnpm)$/.test(name) && /^-C./.test(a)) || (/^(pnpm|bun)$/.test(name) && /^-F./.test(a)) || (name === "just" && /^-[fd]./.test(a));
     const alone = (a: string) => ALONE[name].includes(a);
     // (Round 188, Sol, Opus, closed bluntly as the reading circled: pnpm and yarn give the script every
     // option after its name, so their selectors count only before the first operand; npm's `-C` is
@@ -6385,7 +6385,9 @@ function tempPython(name: string, args: string[], scope: Scope): Verdict | undef
       // lnk/x.test.ts`: its words after the program are read from there.)
       const runsHere = name !== "just" && !selected && ((/^(exec|x|dlx|create|init)$/.test(first) && !(name === "pnpm" && first === "exec")) || (name === "bun" && first === "test"));
       const skip = name !== "just" && (/^(run|run-script|rum|urn)$/.test(first) || (name === "pnpm" && first === "exec")) ? 2 : 1;
-      const own = new Set(pos.slice(0, skip));
+      // (Round 213, Neon: just takes `VAR=value` overrides and module paths in its first words, `just
+      // VAR=lnk/x`, `just lnk/x`: only a plain recipe name is just's own.)
+      const own = new Set(pos.slice(0, skip).filter((i) => name !== "just" || /^[A-Za-z_][\w-]*$/.test(args[i])));
       // (A word built at run time is the program's own argument, `npm test -- "$x"`, by design.)
       // (Round 189, Opus: a variable the call assigns is expanded first, `p=lnk/x; npm test -- $p`; only a
       // word still built at run time keeps its allow.)
