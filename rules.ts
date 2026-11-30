@@ -595,6 +595,13 @@ function blankPathThere(word: string, scope: Scope): boolean {
   return !!p && fs.existsSync(p);
 }
 
+// (Round 263, Opus.) A URL the WHATWG parser would read where the check sees none: it strips leading and trailing
+// controls and blanks and drops every tab and newline, `' file:x'`, `'fi<TAB>le:x'`, whole or after `=`.
+function hiddenUrl(w: string): boolean {
+  const scheme = /(^|=)(file:|[a-z][a-z0-9+.-]*:\/\/)/i;
+  return !scheme.test(w) && /(^|=)[\x00-\x20]*(file:|[a-z][a-z0-9+.-]*:\/\/)/i.test(w.replace(/[\t\n\r]/g, ""));
+}
+
 // The credential file a shell word names, if any. Handles `--file=path`, curl's `@file` and
 // git's `rev:path`. In a command, words with spaces and URLs are text, not paths.
 function secretIn(word: string, scope: Scope, isPath = false, operand = false): string | undefined {
@@ -603,6 +610,9 @@ function secretIn(word: string, scope: Scope, isPath = false, operand = false): 
   // (Round 261, Sol: read as node's own URL parser reads it, `file:home/x` is `/home/x`, `file:.env` is `/.env`, a
   // backslash is a slash: a `file:` word the parser refuses, or with another host, is the decider's, bluntly, as a
   // credential read the check cannot place.)
+  // (Round 263, Opus: and one the URL parser finds behind a blank or a control, or with a tab inside: a credential
+  // read the check cannot place.)
+  if (hiddenUrl(word) && /file:/i.test(word.replace(/[\t\n\r]/g, ""))) return word;
   const fileUrl = /^(?:[^=/]*=)?(file:.*)$/is.exec(word);
   if (fileUrl) {
     let p: string;
@@ -7185,17 +7195,25 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   for (const word of words) {
     // (Round 239, Opus: a variable the call does not set holds the environment's value, `npm test -- $USER`: read
     // with it, as readsExpansionOf does.)
-    let value = word.replace(/^@/, "").replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m, a, b) => (scope.unassigned?.(a ?? b) && process.env[a ?? b] !== undefined ? process.env[a ?? b]! : m));
+    const spelled = word.replace(/^@/, "").replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m, a, b) => (scope.unassigned?.(a ?? b) && process.env[a ?? b] !== undefined ? process.env[a ?? b]! : m));
+    // (Round 263, Opus: a URL the URL parser would find behind a blank or a control, or with a tab or a newline
+    // inside, `' file:home/x/evil.mjs'`, `'fi<TAB>le:...'`, reproduced with node: the decider's.)
+    if (hiddenUrl(spelled)) {
+      verdict ??= classify(`${name} names ${JSON.stringify(spelled)}, a URL in a spelling the check does not read`);
+      continue;
+    }
     // (Round 262, Sol, Opus: a `file:` URL is placed where node's URL parser puts it, `--import file:home/x/evil.mjs`
     // is `/home/x/evil.mjs`, reproduced with npm and node; one the parser refuses is the decider's.)
-    if (/^file:/i.test(value)) {
+    // (Round 263, Sol: and as the literal name it also is, which `pytest -c` opens: both are placed.)
+    const readings = [spelled];
+    if (/^file:/i.test(spelled)) {
       try {
-        value = fileURLToPath(new URL(value));
+        readings.push(fileURLToPath(new URL(spelled)));
       } catch {
-        verdict ??= classify(`${name} names ${value}, a file URL the check cannot place`);
-        continue;
+        verdict ??= classify(`${name} names ${spelled}, a file URL the check cannot place`);
       }
     }
+    for (const value of readings) {
     if (!value || /^[a-z][a-z0-9+.-]*:\/\//i.test(value)) continue;
     // (Round 8, Sol: a `$` or backtick that is text, `'../setup$.js'`, is part of the name;
     // one the check still cannot place goes to the decider.)
@@ -7210,6 +7228,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     const w = walked(value, scope);
     if (w && protectedPlace(w, scope)) return ask(`${name} names ${value}, which leads to ${w}, a protected file or directory it may read as config or write`);
     if (((pathy(value) && !isLocal(p, scope)) || !isLocal(realish(p), scope) || (!!w && !isLocal(w, scope))) && p !== "/dev/null" && !(systemPlace(p) && !/(^|\/)\.\.(\/|$)/.test(value))) verdict ??= classify(`${name} names ${value}, outside the project: a place it may load code or config from, or write`);
+    }
   }
   return verdict;
 }

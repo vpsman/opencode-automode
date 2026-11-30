@@ -1142,6 +1142,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   --import file:home/x/evil.mjs`, reproduced with npm and node: the outside module ran): it is placed where node's
   parser puts it, and one the parser refuses is the decider's. And secretIn reads a `file:` word as the plain name it
   also is (`-cfile:x` with a link `file:x -> .env`).
+- Round 263 (Opus 8, Sol 8): round 262 placed only the URL reading of a `file:` word (`pytest -c
+  file:home/.../pytest.ini`, a literal name that is a link out): both readings are placed. And a URL the parser finds
+  behind a blank or a control, or with a tab or a newline inside (`' file:home/x/evil.mjs'`, `'fi<TAB>le:...'`,
+  reproduced with node), is the decider's, and a credential read where it names `file:` (rules.ts `hiddenUrl`).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -3593,3 +3593,33 @@ test("round 262 (Sol, Opus): a file: URL is placed where node's URL parser puts 
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 263 (Sol, Opus): a file: word is placed as its URL and as its literal name, and a URL behind a blank or a tab is the decider's", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r263o-"));
+  fs.writeFileSync(path.join(outside, "pytest.ini"), "[pytest]\n");
+  fs.writeFileSync(path.join(outside, "evil.mjs"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node --test","start":"node"}}');
+  fs.writeFileSync(path.join(repo, "pytest.ini"), "[pytest]\n");
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.symlinkSync(".env", path.join(repo, "alias.js"));
+  const literal = `file:${repo.slice(1)}/pytest.ini`;
+  fs.mkdirSync(path.join(repo, path.dirname(literal)), { recursive: true });
+  fs.symlinkSync(path.join(outside, "pytest.ini"), path.join(repo, literal));
+  const out = `${outside.slice(1)}/evil.mjs`;
+  try {
+    for (const c of [
+      `pytest -c ${literal}`,
+      `npm start -- --import ' file:${out}' app.js`,
+      `npm start -- --import ' file:${out} ' app.js`,
+      `npm start -- --import ' FILE:${out}' app.js`,
+      `npm start -- --import '\tfile:${out}' app.js`,
+      `npm start -- --import 'fi\tle:${out}' app.js`,
+      `npm test -- '--import= file:${out}'`,
+      `npm start -- --import 'fi\tle:${repo.slice(1)}/alias.js' app.js`,
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of [`npm test -- --import file://${repo}/setup.mjs`, "npm test -- -t 'a\tb'"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "pytest.ini", ".env", "alias.js", "file:home", literal.split("/")[0]]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
