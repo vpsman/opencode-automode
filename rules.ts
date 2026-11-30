@@ -6951,7 +6951,9 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
         // config through links too.)
         // (Round 279, Opus: and one that does not resolve yet, `tests/pkg -> __pycache__/../../../other/pkg`, which the
         // run itself may bring to life, reproduced with unittest.)
-        if (real === undefined || !isLocal(real, scope)) return path.relative(root, p);
+        // (Round 284, Opus: a temp directory another program may fill counts as out, unless this session made it,
+        // `tests/ext -> /tmp/ext`, reproduced with unittest.)
+        if (real === undefined || !isLocal(real, scope) || (inTmp(real) && !(scope.root && within(real, scope.root)) && originOf(real, scope) === undefined)) return path.relative(root, p);
       // (Round 278, Sol, Opus: nothing is passed over but `.git`: config's testpaths, addopts and pythonpath, a
       // PYTHONPATH assignment, a named file's own directory and an in-project link all lead a runner into a directory a
       // skip list would hide. A virtualenv or node_modules in the tree makes the walk find its links out or run past
@@ -7242,7 +7244,11 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     const DIR_OPT = /^(-C|--directory|--dir|--cwd|--prefix|--manifest-path|--rootdir|--root|--project|--config|-c|--confcutdir|--workspace-root)$/;
     for (const [k, a] of args.entries()) {
       const head = a.split("=")[0];
-      const v = DIR_OPT.test(args[k - 1] ?? "") ? a : DIR_OPT.test(head) && a.includes("=") ? a.slice(a.indexOf("=") + 1) : !a.startsWith("-") && !/^-/.test(args[k - 1] ?? "") ? a : undefined;
+      // (Round 284, Sol, Opus: any word there but an output option's value, after a flag or `--` too, `pytest -q
+      // /tmp/x`, `npm test -- /tmp/x`.)
+      const OUT_OPT = /^(-o|-O|--output|--out|--outfile|--outFile|--outdir|--outDir|--out-dir|--out-file|--target-dir|--basetemp|--cache-dir|--junitxml|--junit-xml|--coverage-directory|--coverageDirectory|--report-dir|--reporter-options|--log-file|--json-report-file|--outputFile)$/;
+      if (OUT_OPT.test(args[k - 1] ?? "") || (OUT_OPT.test(head) && a.includes("="))) continue;
+      const v = DIR_OPT.test(args[k - 1] ?? "") ? a : a.startsWith("-") ? (a.includes("=") ? a.slice(a.indexOf("=") + 1) : undefined) : a;
       if (v === undefined || /[$`]/.test(v)) continue;
       const p = resolveWord(v, scope);
       if (tmpOut(p)) return classify(`${name} is pointed at ${v}, in a temp directory another program may have filled`);
@@ -7251,7 +7257,17 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // (The maintainer's decision, after round 283: JS, Go and Rust test runners collect files as Python's do, through
   // any link: in a project holding a link out of it, or too large to walk, the decider's, as round 275 has it for
   // pytest and unittest.)
-  const testRunner = /^(jest|vitest|mocha|ava|tap)$/.test(name) || (/^(npm|pnpm|yarn|bun)$/.test(name) && args.some((a) => /^(test|t|tst)$/.test(a) || /^test[:-]/.test(a))) || (name === "go" && args.includes("test")) || (name === "cargo" && args.some((a) => /^(test|t|nextest|bench)$/.test(a)));
+  // (Round 284, Opus: and an npm-family call that runs a test runner under another name, `yarn run vitest`, or a
+  // script whose text runs one, `npm run unit` with `"unit": "jest"`.)
+  const TEST_TEXT = /\b(jest|vitest|mocha|ava|tap|pytest|unittest|playwright|cypress|karma|jasmine)\b|node\s+(\S+\s+)*--test\b|\bgo\s+test\b|\bcargo\s+(test|t|nextest|bench)\b/;
+  const scriptRunsTests = (): boolean => {
+    let scripts: Record<string, unknown> = {};
+    try {
+      scripts = JSON.parse(fs.readFileSync(path.join(scope.cwd ?? scope.root ?? ".", "package.json"), "utf8")).scripts ?? {};
+    } catch {}
+    return args.some((a) => !a.startsWith("-") && (TEST_TEXT.test(a) || (typeof scripts[a] === "string" && TEST_TEXT.test(scripts[a] as string))));
+  };
+  const testRunner = /^(jest|vitest|mocha|ava|tap)$/.test(name) || (/^(npm|pnpm|yarn|bun)$/.test(name) && (args.some((a) => /^(test|t|tst)$/.test(a) || /^test[:-]/.test(a)) || scriptRunsTests())) || (name === "go" && args.includes("test")) || (name === "cargo" && args.some((a) => /^(test|t|nextest|bench)$/.test(a)));
   if (testRunner && scope.root) {
     const out = projectLinkOut(scope.root, scope);
     if (out !== undefined) return classify(`${name} runs tests in a project holding ${out}, a link out of it that the runner may follow`);
@@ -7564,7 +7580,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
                 } catch {}
                 if (real === undefined) return classify(`${name} loads ${what}, which holds ${p}, a link that does not resolve`);
                 if (isSecretPath(real) || isGuarded(real, scope)) return criticalAsk(`${name} reads a credential file: ${p}`);
-                if (!isLocal(real, scope)) return classify(`${name} loads ${what}, which holds ${p}, a link out of the project`);
+                if (!isLocal(real, scope) || (inTmp(real) && !(scope.root && within(real, scope.root)) && originOf(real, scope) === undefined)) return classify(`${name} loads ${what}, which holds ${p}, a link out of the project`);
               // (A `.bin` holds the executables' links, not modules a require loads.)
               } else if (e.isDirectory() && e.name !== ".bin") stack.push(p);
             }
@@ -7598,7 +7614,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
             try {
               real = fs.realpathSync(pkg);
             } catch {}
-            if (real === undefined || !isLocal(real, scope)) {
+            if (real === undefined || !isLocal(real, scope) || (inTmp(real) && !(scope.root && within(real, scope.root)) && originOf(real, scope) === undefined)) {
               verdict ??= classify(`${name} loads ${bare} from ${pkg}, outside the project or a link that does not resolve`);
               break;
             }

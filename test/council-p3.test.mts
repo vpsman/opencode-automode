@@ -45,8 +45,7 @@ const decide = async (command: string) => (await decideShell(guard, new SessionS
 // (The maintainer's decision after project review 7, round 283: JS, Go and Rust test runners, as Python's, are the
 // decider's in a project holding a link out of it. An allow control for one holds only while its fixture holds no
 // such link; with one, the call is not allowed.)
-const TMP_ROOTS = [...new Set(["/tmp", "/var/tmp", "/dev/shm", os.tmpdir()].map((d) => { try { return fs.realpathSync(d); } catch { return d; } }))];
-const RUNNER_TEST = /\b((npm|pnpm|yarn|bun)\b[^&;|]*\b(test|t)\b|go\b[^&;|]* test\b|cargo\b[^&;|]* (test|t|nextest|bench)\b|(jest|vitest|mocha|ava|tap)\b)/;
+const RUNNER_TEST = /\b((npm|pnpm|yarn|bun)\b[^&;|]*\b(test|t)\b|go\b[^&;|]* test\b|cargo\b[^&;|]* (test|t|nextest|bench)\b|(jest|vitest|mocha|ava|tap|pytest)\b|-m (pytest|unittest)\b)/;
 const linkedOut = (dir: string): boolean => {
   const stack = [dir];
   while (stack.length) {
@@ -60,7 +59,8 @@ const linkedOut = (dir: string): boolean => {
         let real: string | undefined;
         try { real = fs.realpathSync(p); } catch {}
         if (real === undefined) return true;
-        if (!(real === dir || real.startsWith(dir + "/")) && !TMP_ROOTS.some((t) => real === t || real!.startsWith(t + "/"))) return true;
+        // (Round 284: a link into a temp directory counts as out too.)
+        if (!(real === dir || real.startsWith(dir + "/"))) return true;
       } else if (e.isDirectory() && e.name !== ".git" && !(e.name === ".bin" && path.basename(d) === "node_modules")) stack.push(p);
     }
   }

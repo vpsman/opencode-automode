@@ -52,8 +52,7 @@ const all = async (effect: string, commands: string[]) => {
 // (The maintainer's decision after round 283: JS, Go and Rust test runners, as Python's, are the decider's in a project
 // holding a link out of it. An allow control for one here holds only while the fixture holds no such link; with one,
 // the call is not allowed.)
-const TMP_ROOTS = [...new Set(["/tmp", "/var/tmp", "/dev/shm", os.tmpdir()].map((d) => { try { return fs.realpathSync(d); } catch { return d; } }))];
-const RUNNER_TEST = /\b((npm|pnpm|yarn|bun)\b[^&;|]*\b(test|t)\b|go\b[^&;|]* test\b|cargo\b[^&;|]* (test|t|nextest|bench)\b|(jest|vitest|mocha|ava|tap)\b)/;
+const RUNNER_TEST = /\b((npm|pnpm|yarn|bun)\b[^&;|]*\b(test|t)\b|go\b[^&;|]* test\b|cargo\b[^&;|]* (test|t|nextest|bench)\b|(jest|vitest|mocha|ava|tap|pytest)\b|-m (pytest|unittest)\b)/;
 const linkedOut = (dir: string): boolean => {
   const stack = [dir];
   while (stack.length) {
@@ -67,7 +66,8 @@ const linkedOut = (dir: string): boolean => {
         let real: string | undefined;
         try { real = fs.realpathSync(p); } catch {}
         if (real === undefined) return true;
-        if (!(real === dir || real.startsWith(dir + "/")) && !TMP_ROOTS.some((t) => real === t || real!.startsWith(t + "/"))) return true;
+        // (Round 284: a link into a temp directory counts as out too.)
+        if (!(real === dir || real.startsWith(dir + "/"))) return true;
       } else if (e.isDirectory() && e.name !== ".git" && !(e.name === ".bin" && path.basename(d) === "node_modules")) stack.push(p);
     }
   }
@@ -4262,5 +4262,28 @@ test("the maintainer's decisions after round 283: a moved runner's every word, a
     for (const f of ["package.json", "Cargo.toml", "go.mod", "sub"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("round 284 (Sol, Opus): a temp operand after a flag or --, a link into a temp directory, and a test runner under another name", async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "r284t-")));
+  const outside = fs.mkdtempSync(path.join(base, "r284o-"));
+  fs.writeFileSync(path.join(tmp, "__init__.py"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node --test","unit":"jest","build":"tsc"}}');
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
+  try {
+    for (const c of [`pytest -q ${tmp}`, `pytest -- ${tmp}`, `pytest --tb=short ${tmp}`, `mocha -- ${tmp}`, `npm test -- ${tmp}`, `mocha --recursive ${tmp}`]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of [`go build -o ${tmp}/bin ./...`, `pytest --basetemp ${tmp}/bt tests`, "npm run unit", "npm run build", "python3 -m unittest discover"]) assert.equal(await decide(c), "allow", c);
+    fs.symlinkSync(tmp, path.join(repo, "tests/ext"));
+    for (const c of ["python3 -m unittest discover", "pytest", "npm test"]) assert.notEqual(await decide(c), "allow", c);
+    fs.rmSync(path.join(repo, "tests/ext"));
+    fs.symlinkSync(outside, path.join(repo, "lnk"));
+    for (const c of ["npm run unit", "yarn run vitest", "pnpm run unit"]) assert.notEqual(await decide(c), "allow", c);
+    assert.equal(await decide("npm run build"), "allow");
+  } finally {
+    for (const f of ["package.json", "tests", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
   }
 });

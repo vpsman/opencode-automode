@@ -1245,6 +1245,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   275's link walk: a project holding a link out of it, or too large to walk, sends them to the decider (`node_modules/.bin`
   is passed over). Accepted over-asks: the earlier rounds' allow controls for these runners in fixtures that hold a
   link out now expect the decider (the tests' `allowOrLinked` helpers).
+- Round 284 (Opus 8, Sol 8): decision (2) read a temp operand only where no option word came before it (`pytest -q
+  /tmp/x`, `npm test -- /tmp/x`): any word there is the decider's but an output option's value. The link walk took a
+  link into a temp directory for local (`tests/ext -> /tmp/ext`, reproduced with unittest): a temp directory outside
+  the project counts as out, unless this session made it, there and in the package audit. And decision (3) found a
+  test runner by name only (`npm run unit` running `jest`, `yarn run vitest`): an npm-family call whose word or
+  package.json script runs a test runner counts.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
