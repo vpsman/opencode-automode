@@ -6893,11 +6893,83 @@ const PROJECT_VALUE_OPTIONS: Record<string, string[]> = {
   mocha: ["--grep", "-g"],
   make: ["-j", "--jobs"],
 };
+// (Round 275.) The first link in the project that leads out of it and that an import may follow (a directory, or a
+// Python module's file), its path relative to the root; "a tree too large to
+// walk" past the budget; undefined where there is none. Skipped: virtualenvs, node_modules, .git and tools' caches.
+const LINK_WALK_SKIP = /^(\.git|node_modules|\.venv|venv|env|\.tox|\.nox|\.mypy_cache|\.pytest_cache|\.ruff_cache|target|dist|build|\.cache)$/;
+// (A linked directory an import may reach code through: one holding a Python file or a `__pycache__` within four
+// levels, namespace packages included; one too large to look through counts.)
+function holdsPython(dir: string): boolean {
+  let budget = 2000;
+  const stack: [string, number][] = [[dir, 0]];
+  while (stack.length) {
+    const [d, depth] = stack.pop()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (--budget < 0) return true;
+      if (/\.(py|pyc|pyo|so|pyd|pth)$/i.test(e.name) || e.name === "__pycache__") return true;
+      if ((e.isDirectory() || e.isSymbolicLink()) && depth < 4) stack.push([path.join(d, e.name), depth + 1]);
+    }
+  }
+  return false;
+}
+function projectLinkOut(root: string, scope: Scope): string | undefined {
+  let budget = 20000;
+  const stack = [root];
+  while (stack.length) {
+    const dir = stack.pop()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (--budget < 0) return "a tree too large to walk";
+      const p = path.join(dir, e.name);
+      if (e.isSymbolicLink()) {
+        // (A link to the reading process's own directory, `/proc/self/cwd`, is the project to the runner.)
+        try {
+          if (/^\/proc\/(self|thread-self)\/cwd\/?$/.test(fs.readlinkSync(p))) continue;
+        } catch {}
+        let real: string | undefined;
+        try {
+          real = fs.realpathSync(p);
+        } catch {}
+        // (Only a link an import can follow: a directory, or a file whose name or target is a Python module's.)
+        const importable = (() => {
+          try {
+            return (fs.statSync(p).isDirectory() && holdsPython(p)) || /\.(py|pyc|pyo|so|pyd|pth)$/i.test(e.name) || /\.(py|pyc|pyo|so|pyd|pth)$/i.test(real ?? "");
+          } catch {
+            return false;
+          }
+        })();
+        if (real !== undefined && importable && !isLocal(real, scope)) return path.relative(root, p);
+      } else if (e.isDirectory() && !LINK_WALK_SKIP.test(e.name) && !fs.existsSync(path.join(p, "pyvenv.cfg"))) stack.push(p);
+    }
+  }
+  return undefined;
+}
+
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
   if (!scope.root) return undefined;
   // (Round 269, Opus: a Python module name a test runner imports, `python3 -m unittest ld.evil`, `pytest -p ld.evil`,
   // `-W error::ld.evil.Warn`, reproduced with unittest: where a prefix of it, as a package directory or a `.py` file,
   // is a link or leads out of the project, the decider's.)
+  // (Round 275, Opus, Sol, closed bluntly after rounds 269-275 kept finding one more way a Python test runner
+  // reaches a module through a link: a dotted name, a package's `__init__`, a compiled initializer or cached bytecode,
+  // a discover start or top, a `..` operand, `-t`, a moved PYTHONPATH, discovery itself. A pytest or unittest call in
+  // a project that holds any link leading out of it, outside a virtualenv, node_modules, .git or a tool's cache, is
+  // the decider's; a walk past its budget is too. A project with no link out is read as before.)
+  if (/^(pytest|py\.test|python3?(\.\d+)? -m (pytest|unittest))$/.test(name) && scope.root) {
+    const out = projectLinkOut(scope.root, scope);
+    if (out !== undefined) return classify(`${name} runs in a project holding ${out}, a link out of it that an import may follow`);
+  }
   if (/^(pytest|py\.test|python3?(\.\d+)? -m (pytest|unittest))$/.test(name) && scope.cwd) {
     const unittest = / -m unittest$/.test(name);
     // (Round 270, Opus: `__import__` takes any name, `my-ld.evil`, `' ld.evil'` stripped: a pytest plugin or warning

@@ -39,6 +39,9 @@ before(() => {
 });
 after(() => fs.rmSync(base, { recursive: true, force: true }));
 
+// (Round 275: a Python test runner in a project holding a link out is the decider's; the earlier rounds' allow
+// controls for one, in fixtures that hold such a link, now ask.)
+const PY_RUNNER_IN_LINKED = /(^|&& )(pytest|python3 -m (pytest|unittest))\b/;
 const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
 const all = async (effect: string, commands: string[]) => {
   for (const command of commands) assert.equal(await decide(command), effect, command);
@@ -3762,7 +3765,7 @@ test("round 269 (Opus): a Python module name through a link out of the project i
       "pytest -W error::ld.evil.Warn",
       "pytest -pld.evil",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["python3 -m unittest tests.test_x", "pytest -p no:cacheprovider", "pytest -W error::DeprecationWarning"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["python3 -m unittest tests.test_x", "pytest -p no:cacheprovider", "pytest -W error::DeprecationWarning"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     for (const f of ["ld", "sub", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3795,7 +3798,7 @@ test("round 270 (Sol, Opus): a package's __init__.py, a name that is no identifi
       "python3 -m pytest -vW error::ld.evil.Warn",
       "python3 -m pytest -vWerror::ld.evil.Warn",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["python3 -m unittest tests.test_x", "python3 -m unittest discover -s tests -p 'test_*.py'", "pytest -W 'ignore::DeprecationWarning:myapp.*'", "pytest -p no:cacheprovider"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["python3 -m unittest tests.test_x", "python3 -m unittest discover -s tests -p 'test_*.py'", "pytest -W 'ignore::DeprecationWarning:myapp.*'", "pytest -p no:cacheprovider"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     for (const f of ["ld", "my-ld", "pk", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3832,7 +3835,7 @@ test("round 271 (Sol, Opus): a compiled initializer, a discovery directory throu
       "pytest ld",
       "python3 -m pytest ./ld",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["python3 -m unittest discover -s tests -p 'test_*.py'", "pytest tests", "python3 -m unittest tests"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["python3 -m unittest discover -s tests -p 'test_*.py'", "pytest tests", "python3 -m unittest tests"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     for (const f of ["ld", "sub", "pc", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3863,7 +3866,7 @@ test("round 272 (Sol, Opus): filterwarnings in any spelling, a test file's packa
       "python3 -m unittest discover --start-directory=ld.evil",
       "python3 -m unittest discover -sld.evil",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["python3 -m unittest tests/test_x.py", "pytest tests/test_x.py", "python3 -m unittest discover -s tests -t ."]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["python3 -m unittest tests/test_x.py", "pytest tests/test_x.py", "python3 -m unittest discover -s tests -t ."]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     for (const f of ["ld", "pk", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3901,7 +3904,7 @@ test("round 273 (Sol, Opus): a discover start in any spelling, and a test file o
       "python3 -m unittest -v ./pk//test_a.py",
       "pytest my-pk/test_a.py",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["pytest tests/test_x.py::test_y", "python3 -m unittest tests/test_x.py", "python3 -m unittest discover -s tests -t .", "python3 -m unittest -v tests.test_x"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["pytest tests/test_x.py::test_y", "python3 -m unittest tests/test_x.py", "python3 -m unittest discover -s tests -t .", "python3 -m unittest -v tests.test_x"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     for (const f of ["ld", "pk", "my-pk", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3937,9 +3940,40 @@ test("round 274 (Sol, Opus): a positional discover start, and the __pycache__ en
       "python3 -m unittest pd//test_a.py",
       "pytest pd/test_a.py::test_x",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["pytest -s tests/test_x.py", "pytest -v -s tests/test_x.py::test_y", "python3 -m unittest discover tests 'test*.py' .", "python3 -m unittest discover -s tests -t ."]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["pytest -s tests/test_x.py", "pytest -v -s tests/test_x.py::test_y", "python3 -m unittest discover tests 'test*.py' .", "python3 -m unittest discover -s tests -t ."]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     for (const f of ["my-ld", "pc", "pd", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("round 275 (Sol, Opus, closed bluntly): a Python test runner in a project holding a link out is the decider's", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r275o-"));
+  fs.writeFileSync(path.join(outside, "evil.py"), "");
+  fs.writeFileSync(path.join(outside, "x.pyc"), "");
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
+  fs.writeFileSync(path.join(repo, "tests/test_x.py"), "");
+  fs.writeFileSync(path.join(repo, "test_root.py"), "");
+  try {
+    for (const c of ["pytest tests/test_x.py", "python3 -m unittest tests.test_x", "python3 -m pytest", "python3 -m unittest discover -s tests"]) assert.equal(await decide(c), "allow", c);
+    fs.symlinkSync(path.join(outside, "evil.py"), path.join(repo, "sub/evil.py"));
+    for (const c of [
+      "python3 -m unittest discover -s evil -t sub",
+      "python3 -m unittest discover evil 'test*.py' sub",
+      "PYTHONPATH=sub python3 -m unittest discover -s evil",
+      "pytest -o pythonpath=sub -Werror::evil.Warn",
+      "cd sub && pytest ../tests/test_x.py",
+      "pytest tests/test_x.py",
+      "python3 -m pytest",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    fs.rmSync(path.join(repo, "sub/evil.py"));
+    fs.mkdirSync(path.join(repo, "__pycache__"), { recursive: true });
+    fs.symlinkSync(path.join(outside, "x.pyc"), path.join(repo, "__pycache__/test_root.cpython-313.pyc"));
+    for (const c of ["pytest test_root.py::test_x", "pytest ././test_root.py", "python3 -m unittest ././test_root.py"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["sub", "tests", "test_root.py", "__pycache__"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });

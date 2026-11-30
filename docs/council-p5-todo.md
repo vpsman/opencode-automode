@@ -1194,6 +1194,14 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   cached bytecode, reproduced) were not read: discover's first and third positionals are read as its start and top
   options, the path walk holds the `__pycache__` initializers and the operand's compiled entries to the same checks,
   and the start reading is unittest's only (`pytest -s tests/test_x.py` allows again).
+- Round 275 (Opus 8, Sol 8), closed bluntly: rounds 269-275 kept finding one more way a Python test runner reaches a
+  module through a link (a root-level operand's cached bytecode, a discover start under `-t`, `PYTHONPATH=sub`, `cd sub
+  && pytest ../pk/test_a.py`; reproduced with unittest). A pytest or unittest call in a project that holds a link
+  leading out of it that an import may follow (a Python file's link, or a directory link whose target holds Python
+  within four levels; outside a virtualenv, node_modules, .git and tools' caches; a `/proc/self/cwd` link is the
+  project) is the decider's, and so is one whose tree is past the walk's budget (rules.ts `projectLinkOut`,
+  `holdsPython`). This also settles the open discovery-through-a-link item in the strict direction. Accepted
+  over-ask: every Python test run in a project with such a link.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
