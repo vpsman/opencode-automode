@@ -3623,3 +3623,32 @@ test("round 263 (Sol, Opus): a file: word is placed as its URL and as its litera
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 264 (Sol, Opus): the literal reading of file:///x is placed, and a file: URL inside a list is the decider's", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r264o-"));
+  fs.writeFileSync(path.join(outside, "pytest.ini"), "[pytest]\n");
+  fs.writeFileSync(path.join(outside, "evil.mjs"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node --test","start":"node"}}');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.symlinkSync(".env", path.join(repo, "alias.js"));
+  fs.mkdirSync(path.join(repo, "file:/usr/share"), { recursive: true });
+  fs.symlinkSync(path.join(outside, "pytest.ini"), path.join(repo, "file:/usr/share/qa.ini"));
+  const R = outside.slice(1);
+  try {
+    for (const c of [
+      "pytest -c file:///usr/share/qa.ini",
+      `mocha --require a.js,file:${R}/evil.mjs`,
+      `mocha -r a.js,file:${R}/evil.mjs`,
+      `mocha --require=a.js,file:${R}/evil.mjs`,
+      `npm start -- --node-args '--import file:${R}/evil.mjs' app.js`,
+      `npm start -- '--import file:${R}/evil.mjs' app.js`,
+      `npm start -- --node-args '--import fi\tle:${R}/evil.mjs' app.js`,
+      `npm start -- --require 'a.js,fi\tle:${R}/evil.mjs' app.js`,
+      `npm start -- --node-args '--import fi\tle:${repo.slice(1)}/alias.js' app.js`,
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of [`npm test -- --import file://${repo}/setup.mjs`, "mocha --require a.js,b.js", "npm test -- --grep 'profile:x'"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", ".env", "alias.js", "file:"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

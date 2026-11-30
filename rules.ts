@@ -602,6 +602,19 @@ function hiddenUrl(w: string): boolean {
   return !scheme.test(w) && /(^|=)[\x00-\x20]*(file:|[a-z][a-z0-9+.-]*:\/\/)/i.test(w.replace(/[\t\n\r]/g, ""));
 }
 
+// (Round 264, Opus.) A `file:` the tab or newline the URL parser drops hides, `'--import fi<TAB>le:x'`, in a list too.
+const FILE_SCHEME = /(^|[^a-z0-9+.-])file:/i;
+const tabHiddenFile = (w: string) => /[\t\n\r]/.test(w) && FILE_SCHEME.test(w.replace(/[\t\n\r]/g, "")) && !FILE_SCHEME.test(w);
+// (Round 264, Opus.) A `file:` URL the place check cannot place as a word of its own: one entry of a list, `--require
+// a.js,file:/x/evil.mjs`, `'--import file:/x'`, or a second one; only a whole word, or the text right after its first
+// or last `=`, holding the one `file:`, is placed.
+function fileInList(w: string): boolean {
+  const c = w.replace(/[\t\n\r]/g, "");
+  const n = (c.match(/(^|[^a-z0-9+.-])file:/gi) ?? []).length;
+  if (n === 0) return false;
+  return c !== w || n > 1 || ![c, c.slice(c.indexOf("=") + 1), c.slice(c.lastIndexOf("=") + 1)].some((x) => /^file:/i.test(x));
+}
+
 // The credential file a shell word names, if any. Handles `--file=path`, curl's `@file` and
 // git's `rev:path`. In a command, words with spaces and URLs are text, not paths.
 function secretIn(word: string, scope: Scope, isPath = false, operand = false): string | undefined {
@@ -612,7 +625,7 @@ function secretIn(word: string, scope: Scope, isPath = false, operand = false): 
   // credential read the check cannot place.)
   // (Round 263, Opus: and one the URL parser finds behind a blank or a control, or with a tab inside: a credential
   // read the check cannot place.)
-  if (hiddenUrl(word) && /file:/i.test(word.replace(/[\t\n\r]/g, ""))) return word;
+  if ((hiddenUrl(word) && /file:/i.test(word.replace(/[\t\n\r]/g, ""))) || tabHiddenFile(word)) return word;
   const fileUrl = /^(?:[^=/]*=)?(file:.*)$/is.exec(word);
   if (fileUrl) {
     let p: string;
@@ -982,6 +995,7 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
     // (Round 258, Mythos: and with a variable the call sets filled in, as the place check reads it, `A=--env-file=.env;
     // npm start -- "$A"`, `ENVS=.env,.env.local; ... "$ENVS"`, `V=-e; ... "$V.env"`, reproduced with npm.)
     const a = /[$`]/.test(raw) ? expandVars(raw, scope) : raw;
+    if (tabHiddenFile(a)) return a;
     const filled = a !== raw ? secretIn(a, scope) ?? globSecret(a, scope) : undefined;
     if (filled) return filled;
     const secret = shortTailSecret(a, scope);
@@ -1030,6 +1044,7 @@ function shortTailSecret(a: string, scope: Scope, depth = 0): string | undefined
   // `ARGS=--env-file=.env`: the segments after the first and after the last `=`, as the place check reads them.)
   // (A URL's query, `https://h/x?v=.env,dot`, is text, ahead of the list reading: its `v=` is no assignment.)
   if (depth > 3 || webUrl(a)) return undefined;
+  if (tabHiddenFile(a)) return a;
   // (Round 253, Sol, Opus: and each entry of a list a tool splits a value into, on a blank, a comma or a
   // semicolon, `--node-option=env-file=.env,no-warnings`, `--node-args='--env-file=.env --inspect'`, `--node-args='--x
   // --env-file .env'`: each entry read in full, a bare one as a name. Only an option's or an assignment's value, the
@@ -6988,6 +7003,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   const read = (v: string, depth: number, full: boolean, self: boolean): void => {
     v = v.replace(/^[\[\]{}'"]+|[\[\]{}'"]+$/g, "");
     if (!v || depth > 6) return;
+    if (depth === 0 && fileInList(v)) verdict ??= classify(`${name} names ${JSON.stringify(v.slice(0, 80))}, a file URL inside a list or spelling the check does not place`);
     // (Project review 7, round 1 cross-checks, Sol, Opus: a compiler's `-i...` option with an
     // absolute path attached, `-isystem-after/x`, `-cxx-isystem/x`, `-ivfsoverlay/x.yaml`: the
     // path is held to every check. Not any letters, `-obuild/app` is `-o` and a relative name.)
@@ -7214,7 +7230,8 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       }
     }
     for (const value of readings) {
-    if (!value || /^[a-z][a-z0-9+.-]*:\/\//i.test(value)) continue;
+    // (Round 264, Sol: only a URL of another scheme is text; the literal reading of `file:///x` is a name.)
+    if (!value || (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) && !/^file:/i.test(value))) continue;
     // (Round 8, Sol: a `$` or backtick that is text, `'../setup$.js'`, is part of the name;
     // one the check still cannot place goes to the decider.)
     const p = resolveWord(value, scope) ?? (scope.cwd !== undefined && /[$`]/.test(value) ? path.resolve(scope.cwd, expandHome(value)) : undefined);

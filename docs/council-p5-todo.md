@@ -1146,6 +1146,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   file:home/.../pytest.ini`, a literal name that is a link out): both readings are placed. And a URL the parser finds
   behind a blank or a control, or with a tab or a newline inside (`' file:home/x/evil.mjs'`, `'fi<TAB>le:...'`,
   reproduced with node), is the decider's, and a credential read where it names `file:` (rules.ts `hiddenUrl`).
+- Round 264 (Opus 8, Sol 8): the literal reading of `file:///x` was still skipped as a URL (`pytest -c
+  file:///usr/share/qa.ini`, a project link out): only another scheme is text. And a `file:` URL inside a list was
+  never placed (`mocha --require a.js,file:/x/evil.mjs`, `'--import file:/x'`): a `file:` anywhere but the whole
+  word or right after its first or last `=` is the decider's (rules.ts `fileInList`), and one a tab or newline hides
+  in a list is a credential read (`tabHiddenFile`).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
