@@ -6246,7 +6246,9 @@ function rootedRunner(name: string, args: string[], scope: Scope, dyn?: (k: numb
   // `--word=N` and a one-letter `-x` are plain, as in the other moved checks.)
   // (go's flag package reads a single-dash word as one flag name, `-update`, not a letter and its value:
   // for go such a word stays plain.)
-  const plainHanded = (a: string) => a === "--" || /^--[A-Za-z][\w-]*$/.test(a) || /^-[A-Za-z]$/.test(a) || (name === "go" && /^-[A-Za-z][\w-]*$/.test(a)) || /^--[A-Za-z][\w-]*=\d+$/.test(a) || runTime.has(a);
+  // (The maintainer's decision, after round 283: every word a moved runner hands on is the decider's, a flag and a
+  // literal path too, `cd src && npm test -- src/a.test.js`, `cd sub && cargo test -- --nocapture`.)
+  const plainHanded = (a: string) => a === "--" || (runTime.has(a) && false);
   if (name === "cargo") {
     const GLOBAL_VAL = ["-C", "--config", "-Z", "--color"];
     let i = 0;
@@ -6298,7 +6300,7 @@ function rootedRunner(name: string, args: string[], scope: Scope, dyn?: (k: numb
       else if (!own[k].startsWith("-") && !clippy) handed.push(own[k]);
     }
     // (A clippy lint level's value is a lint name, `-W clippy::pedantic`, `-Dwarnings`.)
-    if (end >= 0) handed.push(...args.slice(end + 1).filter((a, k, rest) => !(clippy && (/^-[WADF][\w:-]+$/.test(a) || (/^(-[WADF]|--(warn|allow|deny|forbid))$/.test(rest[k - 1] ?? "") && /^[\w:-]+$/.test(a))))));
+    if (end >= 0) handed.push(...args.slice(end + 1).filter((a, k, rest) => !(clippy && (/^-[WADF][\w:-]+$/.test(a) || /^(-[WADF]|--(warn|allow|deny|forbid))$/.test(a) || (/^(-[WADF]|--(warn|allow|deny|forbid))$/.test(rest[k - 1] ?? "") && /^[\w:-]+$/.test(a))))));
     const w = handed.find((a) => !plainHanded(a));
     return w === undefined ? undefined : classify(`cargo ${args[i]} runs its binaries from the package's directory, not where the call stands, where it reads ${w}`);
   }
@@ -6733,7 +6735,10 @@ function tempPython(name: string, args: string[], scope: Scope, dyn?: (k: number
       // (A word built at run time is the program's own argument, `npm test -- "$x"`, by design.)
       // (Round 189, Opus: a variable the call assigns is expanded first, `p=lnk/x; npm test -- $p`; only a
       // word still built at run time keeps its allow.)
-      const rest = args.filter((a, i) => !own.has(i) && !used.has(i) && a !== "--" && !/^--[A-Za-z][\w-]*$/.test(a) && !/^-[A-Za-z]$/.test(a) && !(envRunTime(a, scope) && (!dyn || dyn(i))));
+      // (The maintainer's decision, after round 283: every word a moved runner hands on, flags included.)
+      // (Before `--` a flag is the runner's own, `npm -v`; after it, every word is the script's.)
+      const dashAt = args.indexOf("--");
+      const rest = args.filter((a, i) => !own.has(i) && !used.has(i) && a !== "--" && !((dashAt < 0 || i < dashAt) && (/^--[A-Za-z][\w-]*$/.test(a) || /^-[A-Za-z]$/.test(a))));
       if (!runsHere && rest.length) return classify(`${name} runs from another directory than the call stands in, where it reads ${rest[0]}`);
     }
   }
@@ -6951,7 +6956,8 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
       // PYTHONPATH assignment, a named file's own directory and an in-project link all lead a runner into a directory a
       // skip list would hide. A virtualenv or node_modules in the tree makes the walk find its links out or run past
       // its budget: the decider's.)
-      } else if (e.isDirectory() && e.name !== ".git") stack.push(p);
+      // (A `.bin` holds executables' links, which no runner collects as tests.)
+      } else if (e.isDirectory() && e.name !== ".git" && !(e.name === ".bin" && path.basename(dir) === "node_modules")) stack.push(p);
     }
   }
   return undefined;
@@ -7225,6 +7231,31 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // decider, whatever else it names.)
   if (/^(prettier|eslint)$/.test(name) && args.some((w) => /^--?(with-node-modules|no-ignore|ignore-path|ignore-pattern|no-ignore-pattern)(=|$)/.test(w))) return classify(`${name} with an option that changes what it ignores: what it reaches then is not walked`);
   if (scope.cwd !== undefined && !isLocal(scope.cwd, scope)) return classify(`${name} runs in ${scope.cwd}, outside the project, where it reads that directory's code and config`);
+  // (The maintainer's decision, after round 283: a runner pointed at a temp directory outside the project, which
+  // another program may have filled, is the decider's: its working directory there, `cd /tmp/x && npm test`, `make -C
+  // /tmp/x`; a directory or manifest option there, `npm test --prefix /tmp/x`, `cargo test --manifest-path
+  // /tmp/x/Cargo.toml`; or an operand there, `pytest /tmp/x`. An output option's value, `go build -o /tmp/bin`, is no
+  // place it reads code from.)
+  const tmpOut = (p: string | undefined) => !!p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined;
+  if (tmpOut(scope.cwd)) return classify(`${name} runs in ${scope.cwd}, a temp directory another program may have filled`);
+  {
+    const DIR_OPT = /^(-C|--directory|--dir|--cwd|--prefix|--manifest-path|--rootdir|--root|--project|--config|-c|--confcutdir|--workspace-root)$/;
+    for (const [k, a] of args.entries()) {
+      const head = a.split("=")[0];
+      const v = DIR_OPT.test(args[k - 1] ?? "") ? a : DIR_OPT.test(head) && a.includes("=") ? a.slice(a.indexOf("=") + 1) : !a.startsWith("-") && !/^-/.test(args[k - 1] ?? "") ? a : undefined;
+      if (v === undefined || /[$`]/.test(v)) continue;
+      const p = resolveWord(v, scope);
+      if (tmpOut(p)) return classify(`${name} is pointed at ${v}, in a temp directory another program may have filled`);
+    }
+  }
+  // (The maintainer's decision, after round 283: JS, Go and Rust test runners collect files as Python's do, through
+  // any link: in a project holding a link out of it, or too large to walk, the decider's, as round 275 has it for
+  // pytest and unittest.)
+  const testRunner = /^(jest|vitest|mocha|ava|tap)$/.test(name) || (/^(npm|pnpm|yarn|bun)$/.test(name) && args.some((a) => /^(test|t|tst)$/.test(a) || /^test[:-]/.test(a))) || (name === "go" && args.includes("test")) || (name === "cargo" && args.some((a) => /^(test|t|nextest|bench)$/.test(a)));
+  if (testRunner && scope.root) {
+    const out = projectLinkOut(scope.root, scope);
+    if (out !== undefined) return classify(`${name} runs tests in a project holding ${out}, a link out of it that the runner may follow`);
+  }
   const pathy = (w: string) => /^(\/|~|\.)/.test(w) || w.includes("/");
   const words = new Set<string>();
   const tails = new Set<string>();

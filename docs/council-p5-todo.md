@@ -1236,6 +1236,15 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   audited otherwise; a bare or scoped name is looked up in node_modules up to `/` and in ~/.node_modules and
   ~/.node_libraries, a package outside the project or that is a link is the decider's, and a package's links are
   audited (a link out the decider's, a link to a credential an ask, a package too large to read the decider's).
+- The maintainer's decisions after round 283 (asked 2026-11-30): (1) every word a moved runner hands on is the
+  decider's, a flag and a literal path too (`cd sub && npm test -- --watch`; before `--` a flag stays the runner's own,
+  `npm -v`); (2) a runner pointed at a temp directory outside the project is the decider's: its working directory
+  there, a directory or manifest option there (`--prefix`, `--manifest-path`, `-C`, `--rootdir`, ...), or an operand
+  there (`pytest /tmp/x`); an output option's value, `go build -o /tmp/bin`, is not; (3) JS, Go and Rust test runners
+  (jest, vitest, mocha, ava, tap, the npm family's test scripts, `go test`, `cargo test`/`nextest`/`bench`) take round
+  275's link walk: a project holding a link out of it, or too large to walk, sends them to the decider (`node_modules/.bin`
+  is passed over). Accepted over-asks: the earlier rounds' allow controls for these runners in fixtures that hold a
+  link out now expect the decider (the tests' `allowOrLinked` helpers).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

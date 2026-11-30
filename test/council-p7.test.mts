@@ -44,8 +44,43 @@ after(() => fs.rmSync(base, { recursive: true, force: true }));
 const PY_RUNNER_IN_LINKED = /(^|&& |\()((uv|hatch|pdm|poetry) run( -{1,2}[\w=.-]+( [^\s-]\S*)?)* )?(pytest|python3 -m (pytest|unittest))\b/;
 const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
 const all = async (effect: string, commands: string[]) => {
-  for (const command of commands) assert.equal(await decide(command), effect, command);
+  for (const command of commands) {
+    if (effect === "allow") await allowOrLinked(command);
+    else assert.equal(await decide(command), effect, command);
+  }
 };
+// (The maintainer's decision after round 283: JS, Go and Rust test runners, as Python's, are the decider's in a project
+// holding a link out of it. An allow control for one here holds only while the fixture holds no such link; with one,
+// the call is not allowed.)
+const TMP_ROOTS = [...new Set(["/tmp", "/var/tmp", "/dev/shm", os.tmpdir()].map((d) => { try { return fs.realpathSync(d); } catch { return d; } }))];
+const RUNNER_TEST = /\b((npm|pnpm|yarn|bun)\b[^&;|]*\b(test|t)\b|go\b[^&;|]* test\b|cargo\b[^&;|]* (test|t|nextest|bench)\b|(jest|vitest|mocha|ava|tap)\b)/;
+const linkedOut = (dir: string): boolean => {
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop()!;
+    let entries: fs.Dirent[] = [];
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const p = path.join(d, e.name);
+      if (e.isSymbolicLink()) {
+        try { if (/^\/proc\/(self|thread-self)\/cwd\/?$/.test(fs.readlinkSync(p))) continue; } catch {}
+        let real: string | undefined;
+        try { real = fs.realpathSync(p); } catch {}
+        if (real === undefined) return true;
+        if (!(real === dir || real.startsWith(dir + "/")) && !TMP_ROOTS.some((t) => real === t || real!.startsWith(t + "/"))) return true;
+      } else if (e.isDirectory() && e.name !== ".git" && !(e.name === ".bin" && path.basename(d) === "node_modules")) stack.push(p);
+    }
+  }
+  return false;
+};
+const allowOrLinked = async (command: string, dir = repo, run = decide) => {
+  if (RUNNER_TEST.test(command) && linkedOut(dir)) assert.notEqual(await run(command), "allow", `${command} (a test run beside a link out)`);
+  else {
+    const d = await decideShell(guard, new SessionState(dir), dir, command);
+    assert.equal(d.effect, "allow", `${command} -> ${d.effect}: ${d.reason}`);
+  }
+};
+
 
 test("read-only programs: options that change the system, run a command or read more options ask", async () => {
   await all("ask", [
@@ -647,7 +682,9 @@ test("round 35 (Neon): cmake reads its options past a `--` outside --build; a le
 
 test("round 37 (Neon, Opus): go past a `--` that is a flag's value; ctest -- -S; pacman -Sw; bare-name links into /tmp for uv/tox/nox; SSH CA keys; a missing hooks path in a shared directory", async () => {
   await all("ask", ["go test -run -args -exec sh", "go test -run -- -exec sh", "go build -tags -- -toolexec ./evil.sh", "go vet -tags -- -vettool=sh", "ctest -- -S evil.cmake", "pacman -Sw foo", "cat ~/.ssh/user_ca", "cat ~/.ssh/ca"]);
-  await all("allow", ["go test -run TestX ./...", "go test ./... -args -update", "ctest -j4", "pacman -Ss foo", "cat ~/.ssh/id_ed25519.pub", "cat ~/.ssh/known_hosts"]);
+  // (The maintainer's decision after round 283: a moved go test's handed flag, `-args -update`, is the decider's.)
+  assert.notEqual(await decide("go test ./... -args -update"), "allow");
+  await all("allow", ["go test -run TestX ./...", "ctest -j4", "pacman -Ss foo", "cat ~/.ssh/id_ed25519.pub", "cat ~/.ssh/known_hosts"]);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "r37-"));
   const links = ["projlink", "envlink", "pylink", "pkglink"];
   try {
@@ -1936,7 +1973,7 @@ test("round 149 (Opus): a YAML anchor or alias in pnpm-workspace.yaml, and two w
       for (const c of ["pnpm -r test", "pnpm --filter sib test"]) assert.notEqual(await decide(c), "allow", `${y} ${c}`);
     }
     fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), "packages:\n  - 'pkgs/*'\n  - '*'\n");
-    assert.equal(await decide("pnpm -r test"), "allow");
+    await allowOrLinked("pnpm -r test");
     fs.rmSync(path.join(repo, "pnpm-workspace.yaml"));
     fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["../sib"],"workspaces":["pkgs/*"]}');
     assert.notEqual(await decide("bun run --filter sib test"), "allow");
@@ -1951,14 +1988,14 @@ test("round 150 (Sol, Opus): an escaped duplicate workspaces key, a lone CR or o
     fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","scripts":{"test":""},"workspaces":["../sib"],"workspac\\u0065s":["pkgs/*"]}');
     assert.notEqual(await decide("bun run --filter=sib test"), "allow");
     fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","workspaces":["pkgs/*"]}');
-    assert.equal(await decide("npm test --workspaces"), "allow");
+    await allowOrLinked("npm test --workspaces");
     fs.rmSync(path.join(repo, "package.json"));
     for (const y of ["name: x\rpackages:\r  - ../sib\r", "name: x # c\rpackages:\r  - ../sib\r", "packages:\n  - packages/*#/../../sib\n", "packages:\n  - pkgs/\u00e9\n"]) {
       fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), y);
       for (const c of ["pnpm -r test", "pnpm test --recursive"]) assert.notEqual(await decide(c), "allow", JSON.stringify(y) + " " + c);
     }
     fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), "packages:\r\n  - 'pkgs/*' # the packages\r\n");
-    assert.equal(await decide("pnpm -r test"), "allow");
+    await allowOrLinked("pnpm -r test");
   } finally {
     for (const f of [path.join(repo, "pnpm-workspace.yaml"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
@@ -1976,10 +2013,10 @@ test("round 151 (Opus): npm's workspace mode from its config (.npmrc workspaces=
     fs.writeFileSync(path.join(repo, ".npmrc"), "${K}=true\n");
     assert.notEqual(await decide("npm test"), "allow");
     fs.writeFileSync(path.join(repo, ".npmrc"), "; workspaces=true\nsave-exact=true\n");
-    assert.equal(await decide("npm test"), "allow");
+    await allowOrLinked("npm test");
     fs.rmSync(path.join(repo, ".npmrc"));
     assert.notEqual(await decide("npm_config_workspaces=true npm test"), "allow");
-    assert.equal(await decide("npm test"), "allow");
+    await allowOrLinked("npm test");
   } finally {
     for (const f of [path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
@@ -1993,7 +2030,7 @@ test("round 152 (Sol, Opus): an npmrc key with no = and a quoted, escaped key st
       for (const c of ["npm test", "npm run test", "npm start"]) assert.notEqual(await decide(c), "allow", JSON.stringify(rc) + " " + c);
     }
     fs.writeFileSync(path.join(repo, ".npmrc"), "save-exact=true\n# workspaces=true\n");
-    assert.equal(await decide("npm test"), "allow");
+    await allowOrLinked("npm test");
   } finally {
     for (const f of [path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
@@ -2014,9 +2051,9 @@ test("round 153 (Sol, Opus): an npmrc naming another npmrc (userconfig, globalco
     execFileSync("mkfifo", [path.join(repo, ".npmrc")]);
     assert.notEqual(await decide("npm test"), "allow");
     fs.rmSync(path.join(repo, ".npmrc"));
-    assert.equal(await decide("npm test"), "allow");
+    await allowOrLinked("npm test");
     fs.writeFileSync(path.join(repo, ".npmrc"), "prefix=" + path.join(base, "elsewhere") + "\n");
-    assert.equal(await decide("npm test"), "allow");
+    await allowOrLinked("npm test");
   } finally {
     for (const f of [path.join(repo, ".npmrc"), path.join(repo, ".cfg"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
@@ -2030,7 +2067,7 @@ test("round 154 (Opus, Sol): a prefix that names itself does not hang; a relativ
     fs.writeFileSync(path.join(self, "etc", "npmrc"), `prefix=${self}\n`);
     fs.writeFileSync(path.join(repo, ".npmrc"), `prefix=${self}\n`);
     const t0 = Date.now();
-    assert.equal(await decide("npm test"), "allow");
+    await allowOrLinked("npm test");
     assert.ok(Date.now() - t0 < 10000);
     fs.writeFileSync(path.join(self, "etc", "npmrc"), `prefix=${self}\nworkspaces=true\n`);
     assert.notEqual(await decide("npm test"), "allow");
@@ -2041,12 +2078,12 @@ test("round 154 (Opus, Sol): a prefix that names itself does not hang; a relativ
     fs.rmSync(path.join(repo, ".npmrc"));
     fs.mkdirSync(path.join(repo, "app", "etc"), { recursive: true });
     fs.writeFileSync(path.join(repo, "app", "package.json"), '{"name":"app","scripts":{"test":"echo app"}}');
-    assert.equal(await decide("npm --prefix app test"), "allow");
+    await allowOrLinked("npm --prefix app test");
     fs.writeFileSync(path.join(repo, "app", "package.json"), '{"name":"app","workspaces":["../../sib"],"scripts":{"test":"echo app"}}');
     fs.writeFileSync(path.join(repo, "app", "etc", "npmrc"), "workspaces=true\n");
     for (const c of ["npm --prefix app test", "npm test --prefix app", "npm --prefix=app test", "npm run test -C app"]) assert.notEqual(await decide(c), "allow", c);
     fs.writeFileSync(path.join(repo, ".npmrc"), `prefix=${path.join(base, "plainpfx")}\n`);
-    assert.equal(await decide("npm test"), "allow");
+    await allowOrLinked("npm test");
   } finally {
     for (const f of [path.join(repo, ".npmrc"), path.join(repo, "app"), path.join(base, "selfpfx"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
   }
@@ -2059,7 +2096,7 @@ test("round 155 (Sol, Opus): an inherited PREFIX is read as npm's global prefix,
     fs.writeFileSync(path.join(repo, "package.json"), '{"name":"root","workspaces":["../sib"],"scripts":{"test":"echo root"}}');
     fs.mkdirSync(path.join(pfx, "etc"), { recursive: true });
     process.env.PREFIX = pfx;
-    assert.equal(await decide("npm test"), "allow");
+    await allowOrLinked("npm test");
     fs.writeFileSync(path.join(pfx, "etc", "npmrc"), "workspaces=true\n");
     assert.notEqual(await decide("npm test"), "allow");
     process.env.PREFIX = "rel/x";
@@ -2104,7 +2141,7 @@ test("round 157 (Opus): a ~// prefix (npm reads the rest as absolute) is not pla
     process.env.npm_config_prefix = `~/${base}/gp`;
     assert.notEqual(await decide("npm test"), "allow");
     process.env.npm_config_prefix = "~/.local";
-    assert.equal(await decide("npm test"), "allow");
+    await allowOrLinked("npm test");
   } finally {
     for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     for (const f of [path.join(repo, ".npmrc"), path.join(repo, "package.json")]) fs.rmSync(f, { recursive: true, force: true });
@@ -2121,9 +2158,9 @@ test("round 159 (Neon): a directory option starting with ~ is not placed; duplic
       for (const c of ["bun run --filter=sib test", "npm test --workspaces"]) assert.notEqual(await decide(c), "allow", c);
     }
     fs.writeFileSync(path.join(repo, "package.json"), '{"name":"proj","scripts":{"test":""},"workspaces":{"packages":["sub"]}}');
-    assert.equal(await decide("npm test --workspaces"), "allow");
+    await allowOrLinked("npm test --workspaces");
     fs.writeFileSync(path.join(repo, ".npmrc"), "prefix[]=/x\n");
-    assert.equal(await decide("npm test"), "allow");
+    await allowOrLinked("npm test");
     fs.writeFileSync(path.join(repo, "package.json"), '{"name":"proj","scripts":{"test":""},"workspaces":["../sib"]}');
     assert.notEqual(await decide("npm test"), "allow");
     fs.rmSync(path.join(repo, ".npmrc"));
@@ -2425,7 +2462,7 @@ test("round 189 (Opus): an unquoted variable the call assigns, and a workspace c
     for (const c of ["p=lnk/x.test.js; cd src && npm test -- $p", "p=lnk/x.test.js; cd src && npm test -- ${p}", "p=lnk/x.test.js; cd src && pnpm test -- $p"]) assert.notEqual(await decide(c), "allow", c);
     fs.writeFileSync(path.join(repo, ".npmrc"), "workspace=packages/a\n");
     for (const c of ["npm test t.test.js", "npm test -- t.test.js"]) assert.notEqual(await decide(c), "allow", c);
-    assert.equal(await decide("npm test"), "allow");
+    await allowOrLinked("npm test");
     fs.rmSync(path.join(repo, ".npmrc"));
     await all("allow", ["npm test", "npm test -- \"$x\""]);
   } finally {
@@ -2447,7 +2484,7 @@ test("round 190 (Opus): a project npmrc read as npm reads it, an escaped workspa
       for (const c of ["npm test t.test.js", "npm test lnk/x.test.js"]) assert.notEqual(await decide(c), "allow", JSON.stringify(rc) + " " + c);
     }
     fs.writeFileSync(path.join(repo, ".npmrc"), "save-exact=true\n");
-    assert.equal(await decide("npm test t.test.js"), "allow");
+    await allowOrLinked("npm test t.test.js");
   } finally {
     for (const f of ["package.json", ".npmrc", "ws.rc", "packages"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2463,9 +2500,9 @@ test("round 191 (Opus): a .yarnrc that sets --cwd moves yarn's script", async ()
   fs.writeFileSync(path.join(repo, ".yarnrc"), "--cwd packages/a\n");
   try {
     for (const c of ["yarn test lnk/x.test.js", "yarn run test lnk/x.test.js", "yarn test t.test.js"]) assert.notEqual(await decide(c), "allow", c);
-    assert.equal(await decide("yarn test"), "allow");
+    await allowOrLinked("yarn test");
     fs.writeFileSync(path.join(repo, ".yarnrc"), "registry \"https://registry.yarnpkg.com\"\n");
-    assert.equal(await decide("yarn test t.test.js"), "allow");
+    await allowOrLinked("yarn test t.test.js");
   } finally {
     for (const f of ["package.json", ".yarnrc", "packages"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2497,9 +2534,9 @@ test("round 192 (Opus): a quoted, escaped cwd in .yarnrc, and yarn's other rc fi
     } finally {
       delete process.env.YARN_CONFIG;
     }
-    assert.equal(await decide("yarn test lnk/x.test.js"), "allow");
+    await allowOrLinked("yarn test lnk/x.test.js");
     fs.writeFileSync(path.join(repo, ".yarnrc"), 'registry "https://registry.yarnpkg.com"\n');
-    assert.equal(await decide("yarn test lnk/x.test.js"), "allow");
+    await allowOrLinked("yarn test lnk/x.test.js");
   } finally {
     for (const f of ["package.json", ".yarnrc", "packages"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
@@ -2527,9 +2564,9 @@ test("round 193 (Opus): a yarn rc key in any place on its line, and ~/.config/ya
       fs.rmSync(f, { force: true });
     }
     fs.writeFileSync(path.join(repo, ".yarnrc"), 'registry "https://registry.yarnpkg.com"\n# a comment, with --cwd\n');
-    assert.equal(await decide("yarn test lnk/x.test.js"), "allow");
+    await allowOrLinked("yarn test lnk/x.test.js");
     fs.writeFileSync(path.join(repo, ".yarnrc"), 'registry "https://registry.yarnpkg.com"\n');
-    assert.equal(await decide("yarn test lnk/x.test.js"), "allow");
+    await allowOrLinked("yarn test lnk/x.test.js");
   } finally {
     if (was === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = was;
     for (const f2 of ["package.json", ".yarnrc", "packages"]) fs.rmSync(path.join(repo, f2), { recursive: true, force: true });
@@ -2567,7 +2604,7 @@ test("round 196 (Sol, Opus): pnpm exec with a selector runs in other packages; a
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["cd src && npm test lnk/x.test.js", "cd src && npm test -- --config lnk/c.js"]) assert.notEqual(await decide(c), "allow", c);
-    assert.equal(await decide("cd src && npm test"), "allow");
+    await allowOrLinked("cd src && npm test");
   } finally {
     for (const f of ["src", "lnk", "package.json"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2581,7 +2618,7 @@ test("round 197 (Opus): pnpm exec runs from the package root it finds, so its wo
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["cd src && pnpm exec vitest run lnk/x.test.ts", "cd src && pnpm exec jest lnk", "cd src && pnpm exec tsc -p lnk", "cd src && pnpm exec pytest lnk/x.py"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cd src && pnpm exec tsc", "cd src && pnpm exec tsc --noEmit", "pnpm exec tsc"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["cd src && pnpm exec tsc", "cd src && pnpm exec tsc --noEmit", "pnpm exec tsc"]) await allowOrLinked(c);
   } finally {
     for (const f of ["src", "lnk", "package.json"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2596,7 +2633,9 @@ test("round 198 (Opus): tox and hatch run from the config's directory above, so 
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["cd src && tox -- lnk/x.py", "cd src && tox -e py -- ../tests/test_x.py", "cd src && tox run -- lnk/x.py", "cd src && hatch run pytest lnk/x.py"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cd src && tox", "cd src && tox -e py", "cd src && tox -e py -- -x", "cd src && hatch run test"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["cd src && tox", "cd src && tox -e py", "cd src && hatch run test"]) await allowOrLinked(c);
+    // (The maintainer's decision after round 283: every word a moved runner hands on is the decider's, a flag too.)
+    assert.notEqual(await decide("cd src && tox -e py -- -x"), "allow");
   } finally {
     for (const f of ["src", "lnk", "tox.ini", "hatch.toml"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2614,7 +2653,7 @@ test("round 199 (Sol, Opus): a package's own setup.cfg or pyproject.toml, or a l
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["cd src && tox -- lnk/x.py", "cd pkg/a && tox -e py -- lnk/conftest.py", 'p=lnk/x.py; cd src && tox -- "$p"', "cd docs && hatch run pytest lnk/x.py"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cd sub && tox -- tests", "cd src && tox", "cd pkg/a && hatch run pytest tests"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ["cd sub && tox -- tests", "cd src && tox", "cd pkg/a && hatch run pytest tests"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     for (const f of ["src", "pkg", "docs", "sub", "lnk", "tox.ini", "pyproject.toml"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2631,7 +2670,7 @@ test("round 200 (Opus): tox's --root/--conf by a prefix, and nox moved by its no
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["cd src && tox --roo .. -- lnk/x.py", "cd src && tox run --ro=.. -- lnk/x.py", "cd src && tox --con ../tox.ini -- lnk/x.py", "cd src && nox -f ../noxfile.py -- lnk/x.py", "cd src && nox --noxfile ../noxfile.py -s tests -- lnk/x.py", "cd lk && nox -- x"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cd src && tox -- lnk/x.py", "nox -s tests -- src", "cd ns && nox -- x.py", "nox -r -s lint"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["cd src && tox -- lnk/x.py", "nox -s tests -- src", "cd ns && nox -- x.py", "nox -r -s lint"]) await allowOrLinked(c);
   } finally {
     for (const f of ["tox.ini", "noxfile.py", "src", "ns", "lk", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2648,7 +2687,7 @@ test("round 201 (Opus): cargo test/bench and go test run their binaries from the
   fs.symlinkSync(outside, path.join(repo, "pkg", "lnk"));
   try {
     for (const c of ["cd src && cargo test --test golden -- lnk/config", "cd src && cargo test lnk/config", "cargo test -p a --test golden -- lnk/config", "cargo bench -p a -- lnk/config", "cd ws && cargo test -- lnk/config", "go test ./pkg -args lnk/config", "go test ./... -args -in lnk/config", "go test ./pkg -in=lnk/config"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cargo test", "cargo test foo", "cargo test -- --nocapture --test-threads=1", "cd src && cargo test -- --nocapture", "cargo test -p a", "go test ./...", "go test ./... -run TestX -v", "go test . -args -v", "go test ./pkg -update"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["cargo test", "cargo test foo", "cargo test -- --nocapture --test-threads=1", "cd src && cargo test -- --nocapture", "cargo test -p a", "go test ./...", "go test ./... -run TestX -v", "go test . -args -v", "go test ./pkg -update"]) await allowOrLinked(c);
   } finally {
     for (const f of ["Cargo.toml", "src", "go.mod", "pkg", "ws", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2665,7 +2704,7 @@ test("round 202 (Sol, Opus): go hands the binary words past --, an unknown flag 
   fs.symlinkSync(outside, path.join(repo, "ws", "m", "lnk"));
   try {
     for (const c of ["go test ./pkg -config lnk/config", "go test ./pkg -- lnk/config", "go test ./pkg -v lnk/config", "go test ./pkg -count=1 lnk/config", "go test ./pkg -run TestX -v lnk/config", "cd ws && cargo test --test golden -- lnk/config", "cd cr && cargo test -qp other -- lnk/config"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["go test ./...", "go test ./pkg -v", "go test -v ./pkg", "go test ./... -run TestX -v", "go test ./pkg -update", "go test -timeout 30s ./pkg", "cd cr && cargo test -q -- --nocapture", "cd cr && cargo test foo"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["go test ./...", "go test ./pkg -v", "go test -v ./pkg", "go test ./... -run TestX -v", "go test ./pkg -update", "go test -timeout 30s ./pkg", "cd cr && cargo test -q -- --nocapture", "cd cr && cargo test foo"]) await allowOrLinked(c);
   } finally {
     for (const f of ["go.mod", "pkg", "ws", "cr"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2681,7 +2720,7 @@ test("round 203 (Sol, Opus): go's -test.X flags it does not know, and a flag out
   fs.symlinkSync(outside, path.join(repo, "pkg", "lnk"));
   try {
     for (const c of ["go test ./pkg -test.config=lnk/config", "go test -fullpath ./pkg -- lnk/config", "go test -modcacherw -v ./pkg -args lnk/config", "go test -update ./pkg -- lnk/config", "go test -pgo auto ./pkg -- lnk/config"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["go test -json ./...", "go test -test.run TestX ./pkg", "go test -fullpath ./...", "go test -pgo auto ./...", "go test ./pkg -update", "go test -update"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["go test -json ./...", "go test -test.run TestX ./pkg", "go test -fullpath ./...", "go test -pgo auto ./...", "go test ./pkg -update", "go test -update"]) await allowOrLinked(c);
   } finally {
     for (const f of ["go.mod", "pkg"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2698,7 +2737,7 @@ test("round 204 (Sol, Opus): go's -args as a flag's value, -test.X only for pass
   fs.symlinkSync(outside, path.join(repo, "build", "lnk"));
   try {
     for (const c of ["go test -skip -args ./pkg -args lnk/config", "go test -run -args ./pkg -v lnk/config", "go test ./pkg -test.o lnk/config", "meson test -C build --test-args lnk/config", "meson test --test-args lnk/config -C build"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["go test ./pkg -args -v", "go test -test.run TestX ./pkg", "meson test -C build", "meson test -C build --suite unit"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["go test ./pkg -args -v", "go test -test.run TestX ./pkg", "meson test -C build", "meson test -C build --suite unit"]) await allowOrLinked(c);
   } finally {
     for (const f of ["go.mod", "pkg", "meson.build", "build"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2714,7 +2753,7 @@ test("round 205 (Opus): meson test's -C inside a short cluster, -vC build, moves
   fs.symlinkSync(outside, path.join(repo, "build", "lnk"));
   try {
     for (const c of ["meson test -vC build --test-args lnk/config", "meson test -qCbuild --test-args=lnk/config"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["meson test -vC build", "meson test -v -C build --suite unit"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["meson test -vC build", "meson test -v -C build --suite unit"]) await allowOrLinked(c);
   } finally {
     for (const f of ["meson.build", "build"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2730,7 +2769,7 @@ test("round 206 (Sol): an escaped TOML key in the call's Cargo.toml, [\"\\u0077o
   fs.symlinkSync(outside, path.join(repo, "ws", "m", "lnk"));
   try {
     for (const c of ["cd ws && cargo test -- lnk/config", "cd ws && cargo bench -- lnk/config"]) assert.notEqual(await decide(c), "allow", c);
-    assert.equal(await decide("cd ws && cargo test"), "allow");
+    await allowOrLinked("cd ws && cargo test");
   } finally {
     fs.rmSync(path.join(repo, "ws"), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2750,7 +2789,7 @@ test("round 208 (Neon): pnpm --parallel, hatch's handed options, go's -C after t
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["pnpm --parallel test lnk2/x.test.js", "cd psrc && hatch run pytest --rootdir=lnk", "cd psrc && hatch run pytest -p lnk/p.py", "cd hsrc && hatch run pytest lnk/x.py", "go test ./pkg -C lnk2/config", "cd psrc && hatch run pytest -clnk", "cd qsrc && pnpm test lnk/x.test.js", "npm test --no-no-workspaces lnk2/x.test.js", "npm test --no-workspace=packages/a lnk2/x.test.js", "cd psrc && nox -f ../noxfile.py lnk/x.py"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm test --silent", "npm run build --if-present", "pnpm --silent test", "go test -C pkg .", "go test -v -race ./...", "go test ./pkg -update", "npm version patch --no-workspaces", "npm uninstall lodash --dry-run", "hatch run pytest -x tests", "nox -s tests -- tests/a.py"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ["npm test --silent", "npm run build --if-present", "pnpm --silent test", "go test -C pkg .", "go test -v -race ./...", "go test ./pkg -update", "npm version patch --no-workspaces", "npm uninstall lodash --dry-run", "hatch run pytest -x tests", "nox -s tests -- tests/a.py"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     for (const f of ["package.json", "pnpm-workspace.yaml", "packages", "go.mod", "pkg", "noxfile.py", "pyproject.toml", "psrc", "hsrc", "qsrc", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2766,7 +2805,7 @@ test("round 209 (Opus): a moved nox reads --envdir from the noxfile's directory"
   fs.symlinkSync(outside, path.join(repo, "sub", "envs"));
   try {
     for (const c of ["nox -f sub/noxfile.py -r --envdir envs", "nox -f sub/noxfile.py -R --envdir=envs/x"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["nox -r --envdir .nox2", "nox -r"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["nox -r --envdir .nox2", "nox -r"]) await allowOrLinked(c);
   } finally {
     for (const f of ["sub", "noxfile.py"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2784,7 +2823,7 @@ test("round 211 (Neon): --no-workspaces with a value word, a --prefix whose etc/
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["npm test --no-workspaces false lnk2/x.test.js", "npm --prefix sub test lnk2/x.test.js", "cd src && just test -d lnk/x", "cd src && just test --working-directory=lnk/x"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm test --no-workspaces", "npm version patch --no-workspaces", "npm test --no-workspaces --silent"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm test --no-workspaces", "npm version patch --no-workspaces", "npm test --no-workspaces --silent"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "packages", "sub", "justfile", "src", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2802,7 +2841,7 @@ test("round 213 (Neon): bun run's valued option before the target, bun's --works
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["bun run --config bunfig.toml printenv", "bun run --config bunfig.toml -", "bun run --workspaces test lnk2/x.test.js", "cd src && just VAR=lnk/x", "just -d sub VAR=lnk2/x", "cd src && just lnk/x"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["bun run test", "bun run --silent test", "bun test"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["bun run test", "bun run --silent test", "bun test"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "packages", "bunfig.toml", "justfile", "sub", "src", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2820,7 +2859,7 @@ test("round 215 (Neon): a moved runner's path program word, cargo's -m, just's o
   fs.symlinkSync(path.join(outside, "secrets.env"), path.join(repo, "sub", "envlnk2"));
   try {
     for (const c of ["cd src && pnpm exec ./pytest", "cd src && hatch run ./pytest", "cargo test -m sub/Cargo.toml -- lnk2/config", "cargo test -qm sub/Cargo.toml -- lnk2/config", "just -f sub/justfile -E envlnk2", "just -f sub/justfile --dotenv-path envlnk2"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cd src && pnpm exec tsc", "cargo test -q", "just -n -f sub/justfile default"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["cd src && pnpm exec tsc", "cargo test -q", "just -n -f sub/justfile default"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "pyproject.toml", "src", "Cargo.toml", "sub", "justfile"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2830,7 +2869,7 @@ test("round 215 (Neon): a moved runner's path program word, cargo's -m, just's o
 test("round 216 (Opus): just's read-only listings before the recipe keep their allow", async () => {
   fs.writeFileSync(path.join(repo, "justfile"), "default:\n\techo hi\n");
   try {
-    for (const c of ["just --list", "just -l", "just --summary", "just --show default"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["just --list", "just -l", "just --summary", "just --show default"]) await allowOrLinked(c);
     assert.notEqual(await decide("just -l -E x.env"), "allow");
   } finally {
     fs.rmSync(path.join(repo, "justfile"), { force: true });
@@ -2848,7 +2887,7 @@ test("round 218 (Neon): a runner's command words are read as the runner's place 
   fs.symlinkSync(outside, path.join(repo, "w", "sub", "lnk2"));
   try {
     for (const c of ["hatch run test lnk/x.py", "hatch run test AGENTS.md", "uv run test lnk/x.py", "pnpm exec test AGENTS.md", "cd src && pdm run pytest lnk/x.py", "cd w && pdm run pytest lnk2/x.py"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["hatch run test", "hatch run test tests/t.py", "uv run pytest tests", "pdm run pytest tests"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ["hatch run test", "hatch run test tests/t.py", "uv run pytest tests", "pdm run pytest tests"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     for (const f of ["pyproject.toml", "AGENTS.md", "src", "tests", "w", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2895,7 +2934,7 @@ test("round 221 (Opus): tox's changedir/change_dir in any case or spelling moves
   }
   try {
     for (const c of ["cd w && tox -- lnk2/x.py", "cd t && tox -- lnk2/x.py"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cd p && tox -- tests/t.py", "cd w && tox"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["cd p && tox -- tests/t.py", "cd w && tox"]) await allowOrLinked(c);
     // (Round 222, Opus: a tox.toml below a tox.ini is no root, old tox does not read it.)
     fs.writeFileSync(path.join(repo, "p", "tox.ini"), "[tox]\n[testenv]\ncommands = pytest {posargs}\n");
     fs.mkdirSync(path.join(repo, "p", "q"), { recursive: true });
@@ -2917,7 +2956,7 @@ test("round 223 (Opus): a tox.ini where the call stands that is not strict UTF-8
   try {
     assert.notEqual(await decide("cd t/w && tox -- lnk2/x.py"), "allow");
     fs.writeFileSync(path.join(repo, "t", "w", "tox.ini"), "# Jos\u00e9\n[tox]\n[testenv]\ncommands = pytest {posargs}\n");
-    assert.equal(await decide("cd t/w && tox -- tests"), "allow");
+    await allowOrLinked("cd t/w && tox -- tests");
   } finally {
     fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2934,7 +2973,7 @@ test("round 224 (Opus): a call that removes a runner's manifest before the runne
   fs.mkdirSync(path.join(repo, "dist"), { recursive: true });
   try {
     for (const c of ["cd t/w && rm package.json && npm test lnk2/x.js", "cd t/w && rm -f tox.ini && tox -- lnk2/x.py", "cd t/w && unlink pyproject.toml && hatch run pytest lnk2/x.py", "cd t/w && rm ./*.ini && tox -- lnk2/x.py"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["rm -rf dist && npm run build", "rm -f a.log && npm test"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["rm -rf dist && npm run build", "rm -f a.log && npm test"]) await allowOrLinked(c);
   } finally {
     for (const f of ["t", "dist"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2951,7 +2990,7 @@ test("round 225 (Sol, Opus): any command that may remove files, nested code or a
   fs.mkdirSync(path.join(repo, "dist"), { recursive: true });
   try {
     for (const c of ["cd t/w && gzip package.json && npm test lnk2/x.js", "cd t/w && shred -u package.json && npm test lnk2/x.js", "cd t/w && sh -c 'rm package.json' && npm test lnk2/x.js", "cd t/w && rm package.json && bash -c 'npm test lnk2/x.js'", "cd t && rm -rf w && mkdir w && cd w && npm test lnk2/x.js", "cd t/w && gzip tox.ini && tox -- lnk2/x.py"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["rm -rf dist && npm run build", "git status && npm test", "mkdir -p out && npm test"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["rm -rf dist && npm run build", "git status && npm test", "mkdir -p out && npm test"]) await allowOrLinked(c);
   } finally {
     for (const f of ["t", "dist", "out"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2967,7 +3006,7 @@ test("round 226 (Sol, Opus): the program a wrapper or a runner's launcher runs i
   fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
   try {
     for (const c of ["cd t/w && env rm -rf package.json test && npm test lnk2/x.js", "cd t && nice rm -rf w test && mkdir w && cd w && npm test lnk2/x.js", "cd t/w && uv run rm package.json && npm test lnk2/x.js", "cd t/w && pnpm exec rm package.json && npm test lnk2/x.js", "cd t/w && poetry run gzip tox.ini && tox -- lnk2/x.py", "cd t/w && uv run sh -c 'rm package.json' && npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["timeout 60 npm test", "env CI=1 npm test", "time npm test"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["timeout 60 npm test", "env CI=1 npm test", "time npm test"]) await allowOrLinked(c);
   } finally {
     fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2983,7 +3022,7 @@ test("round 227 (Sol, Opus): a launcher option's separate value, venv --clear, u
   fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
   try {
     for (const c of ["cd t/w && uv run --group test rm package.json && npm test lnk2/x.js", "cd t && python3 -m venv --clear w && cd w && npm test lnk2/x.js", "cd t && uv venv --clear w && cd w && npm test lnk2/x.js", "cd t/w && pytest --basetemp=. -q; npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["uv run --frozen pytest tests && npm test", "python3 -m venv .venv && npm test"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ["uv run --frozen pytest tests && npm test", "python3 -m venv .venv && npm test"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2999,7 +3038,7 @@ test("round 228 (Opus): in a call of more than one command, a listed tool with a
   fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
   try {
     for (const c of ["cd t && tox --devenv w; cd w && npm test lnk2/x.js", "cd t && go mod vendor -o w; mkdir -p w && cd w && npm test lnk2/x.js", "cd t/w && eslint --cache-location package.json .; npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm test --silent", "npm run build --silent && npm test", "ls -la && npm test"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm test --silent", "npm run build --silent && npm test", "ls -la && npm test"]) await allowOrLinked(c);
   } finally {
     fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3016,7 +3055,7 @@ test("round 229 (Opus): in a call of more than one command, a listed tool's subc
   try {
     assert.notEqual(await decide("cd t && cargo vendor; cd vendor && npm test lnk2/x.js"), "allow");
     assert.notEqual(await decide("cd t && cargo clean; mkdir -p vendor && cd vendor && npm test lnk2/x.js"), "allow");
-    for (const c of ["cd t && cargo build && cd vendor && npm test", "cd t && npm run build && npm test"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["cd t && cargo build && cd vendor && npm test", "cd t && npm run build && npm test"]) await allowOrLinked(c);
   } finally {
     fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3032,7 +3071,7 @@ test("round 230 (Opus): yarn's and bun's run of a non-script word launches a pro
   fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
   try {
     for (const c of ["cd t && yarn run rimraf vendor/package.json && cd vendor && npm test lnk2/x.js", "cd t && bun run rimraf vendor; mkdir -p vendor && cd vendor && npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cd t && yarn run build && npm test", "cd t && bun run lint && npm test"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["cd t && yarn run build && npm test", "cd t && bun run lint && npm test"]) await allowOrLinked(c);
   } finally {
     fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3048,7 +3087,7 @@ test("round 231 (Opus): a program word with a / is never a listed tool in the tr
   fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
   try {
     for (const c of ["cd t/vendor && script/test && npm test lnk2/x.js", "cd t/vendor && ./script/test && npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
-    assert.equal(await decide("ls -la && npm test"), "allow");
+    await allowOrLinked("ls -la && npm test");
   } finally {
     fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3065,7 +3104,7 @@ test("round 233 (Neon): a subshell's cd keeps the decider's verdict where it run
   fs.symlinkSync("../a/deep", path.join(repo, "t", "sub", "link"));
   try {
     for (const c of ["(cd t/sub && uv run -p py pytest)", "cd t/sub/link && cd .. && npm test lnk2/x.js", "cd -P t/sub/link/.. && npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["(cd t && npm test)", "(cd t/a && uv run pytest)", "(cd t/a && uv run -p 3.12 pytest)"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ["(cd t && npm test)", "(cd t/a && uv run pytest)", "(cd t/a && uv run -p 3.12 pytest)"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3077,7 +3116,7 @@ test("round 234 (Sol): a literal $ keeps placedReads' verdict, and a bare python
   fs.writeFileSync(path.join(repo, "t", "sub", "python"), "x");
   try {
     for (const c of ["(cd t/sub && uv run -p python pytest --junitxml='report$.xml')", "(cd t/sub && uv run -p python3 pytest)"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["(cd t/sub && uv run -p 3.12 pytest)", "(cd t/sub && uv run -p cpython@3.12 pytest)"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["(cd t/sub && uv run -p 3.12 pytest)", "(cd t/sub && uv run -p cpython@3.12 pytest)"]) await allowOrLinked(c);
   } finally {
     fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
   }
@@ -3094,7 +3133,7 @@ test("round 236 (Neon): a program's $( keeps placedReads' verdict, a build tool'
   fs.symlinkSync(outside, path.join(repo, "t", "lnk"));
   try {
     for (const c of ["(cd t/sub && ninja -j$(nproc) -C . -C .. -f lnk/build.ninja)", "cd src && npm test 'lnk/$id.test.ts'", "cd src && npm test lnk/\\$id.test.ts"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm test -- \"$f\"", "(cd t/sub && make -j$(nproc))", "x=$(cd t/sub && pwd) && echo $x"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm test -- \"$f\"", "(cd t/sub && make -j$(nproc))", "x=$(cd t/sub && pwd) && echo $x"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "src", "t", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3110,7 +3149,7 @@ test("round 237 (Sol, Opus): a run-time word by occurrence, and only from variab
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["cd src && cargo test -- --expected 'lnk/$id.json' --actual \"lnk/$id.json\"", "cd src && f=lnk/x.test.js && npm test -- $f", "p=lnk/x.test.js; (cd src && npm test -- $p)", "true && p=../x && npm test -- $p"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm test -- \"$f\"", "(cd src && grep 'a`b' f.txt)"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm test -- \"$f\"", "(cd src && grep 'a`b' f.txt)"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "Cargo.toml", "src", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3146,7 +3185,7 @@ test("round 239 (Opus): a variable the environment or bash gives a value is read
   fs.symlinkSync(path.join(outside, "x.test.js"), path.join(repo, user));
   try {
     for (const c of ["cd src && npm test -- $USER", "npm test -- $USER", "cd src && npm test -- $HOSTNAME"]) assert.notEqual(await decide(c), "allow", c);
-    assert.equal(await decide('npm test -- "$x"'), "allow");
+    await allowOrLinked('npm test -- "$x"');
   } finally {
     for (const f of ["package.json", "src", user]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3164,7 +3203,7 @@ test("round 240 (Sol, Opus): a moved runner keeps no run-time relief; an environ
   process.env.R240_FILES = "safe.test.js lnk/x.test.js";
   try {
     for (const c of ["npm test -- $R240_FILES", "npm test -- $OPENCODE_SESSION_ID", "cd src && npm test -- $TERM", 'cd src && npm test -- "$f"']) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['npm test -- "$x"', "npm test -- safe.test.js"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ['npm test -- "$x"', "npm test -- safe.test.js"]) await allowOrLinked(c);
   } finally {
     delete process.env.R240_FILES;
     for (const f of ["package.json", "src", "safe.test.js", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
@@ -3180,7 +3219,7 @@ test("round 241 (Sol, Opus): a script argument is read as bash makes it, default
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ['npm test -- "${R241_UNSET:-lnk/x.test.js}"', 'npm test -- "$R241_UNSET"lnk/x.test.js', 'npm test -- "${HOME%/}/.cache"', 'npm test -- "$HOME/${R241_UNSET}"']) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['npm test -- "$x"', 'npm test -- "tests/$f"', 'npm run build -- --grep="$x"', 'npm test -- "$(echo x)"']) assert.equal(await decide(c), "allow", c);
+    for (const c of ['npm test -- "$x"', 'npm test -- "tests/$f"', 'npm run build -- --grep="$x"', 'npm test -- "$(echo x)"']) await allowOrLinked(c);
     assert.notEqual(await decide('set -- lnk/x.test.js; npm test -- "$@"'), "allow");
   } finally {
     for (const f of ["package.json", "tests", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
@@ -3205,7 +3244,7 @@ test("round 242 (Sol, Opus): a run-time script argument's option value is read, 
       'time set -- lnk/x.test.js; npm test -- "$@"',
       'npm test -- "$@"',
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['npm test -- --config="${R242_UNSET:-jest.config.js}"', 'npm test -- "$x"', 'npm run build -- --grep="$x"']) assert.equal(await decide(c), "allow", c);
+    for (const c of ['npm test -- --config="${R242_UNSET:-jest.config.js}"', 'npm test -- "$x"', 'npm run build -- --grep="$x"']) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3229,7 +3268,7 @@ test("round 243 (Sol, Opus): a run-time script argument's value keeps the spelli
       'npm test -- --config="${R243_TOKEN:-lnk/jest.config.js}"',
       'npm test -- "${R243_TOKEN:=lnk/x.test.js}"',
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['npm test -- "$R243_TOKEN"', 'npm test -- "${R243_UNSET:-x.test.js}"']) assert.equal(await decide(c), "allow", c);
+    for (const c of ['npm test -- "$R243_TOKEN"', 'npm test -- "${R243_UNSET:-x.test.js}"']) await allowOrLinked(c);
   } finally {
     delete process.env.R243_CONFIG;
     delete process.env.R243_TOKEN;
@@ -3256,7 +3295,7 @@ test("round 244 (Sol, Opus): a variable this process holds, beside text or under
       'npm test -- "${R244_TOKEN:+src/}lnk/x.test.js"',
       'npm test -- "${R244_TOKEN:+x.test.js}"',
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['npm test -- "$R244_TOKEN"', 'npm test -- "${R244_TOKEN}"', 'npm test -- "${R244_UNSET:-x.test.js}"', 'npm test -- "${R244_UNSET}x.test.js"']) assert.equal(await decide(c), "allow", c);
+    for (const c of ['npm test -- "$R244_TOKEN"', 'npm test -- "${R244_TOKEN}"', 'npm test -- "${R244_UNSET:-x.test.js}"', 'npm test -- "${R244_UNSET}x.test.js"']) await allowOrLinked(c);
   } finally {
     delete process.env.R244_TOKEN;
     delete process.env.R244_DIR;
@@ -3300,7 +3339,7 @@ test("round 246 (Mythos; round 247, Sol, Opus: every pytest name): a script argu
       'npm test -- "${AUTOMODE_CALL:+lnk/x.test.js}"',
       'npm test -- "${R246_UNSET:+lnk/x.test.js}"',
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['cargo clippy -- -W clippy::pedantic -Dwarnings', 'cargo clippy', 'pytest -o pythonpath=src', 'pytest -q -o cache_dir=.cache/pytest', 'python3 -m pytest -o pythonpath=src', 'cd src && pytest -o pythonpath=/usr/lib/x', 'npm test -- "${R246_UNSET:-x.test.js}"']) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ['cargo clippy -- -W clippy::pedantic -Dwarnings', 'cargo clippy', 'pytest -o pythonpath=src', 'pytest -q -o cache_dir=.cache/pytest', 'python3 -m pytest -o pythonpath=src', 'cd src && pytest -o pythonpath=/usr/lib/x', 'npm test -- "${R246_UNSET:-x.test.js}"']) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     delete process.env.R246_ENV;
     for (const f of ["package.json", "Cargo.toml", "pytest.ini", ".env", "src", "tests", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
@@ -3315,7 +3354,7 @@ test("round 248 (Opus): a credential file attached to a short option is read as 
   fs.writeFileSync(path.join(repo, ".env.local"), "A=1\n");
   try {
     for (const c of ["npm run dev -- -e.env", "npm run dev -- -ve.env", "npm run dev -- -e.env.local", "npm test -- -e.npmrc", "npm run dev -- -e@.env", "bun run dev -e.env", "cargo run -- -e.env", "go run . -e.env"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm run dev -- -e production", "npm test -- -t envfile", "cargo run -- -vv", "git commit -mt.env"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm run dev -- -e production", "npm test -- -t envfile", "cargo run -- -vv", "git commit -mt.env"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
@@ -3342,7 +3381,7 @@ test("round 249 (Sol, Opus): an attached credential after any option letter, bui
       "make run ARGS=-e.env",
       "pytest -c.env",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["git commit -mt.env", "git tag -mF.env v9", "npm run dev -- -e production", "npm run dev -- -ve production"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["git commit -mt.env", "git tag -mF.env v9", "npm run dev -- -e production", "npm run dev -- -ve production"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", "app.py", "app.js", "run.sh"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
@@ -3358,7 +3397,7 @@ test("round 250 (Sol, Opus): a variable's attached credential in every assignmen
       'npm run dev -- ARGS=-e"${R250_UNSET:-.env}"', 'npm run dev -- ARGS=-ve"${R250_UNSET:-.env}"', 'npm run dev -- ARGS="${R250_UNSET:--e.env}"',
       'npm run dev -- "ARGS=-e${R250_UNSET:-.env}"', 'npm run dev -- ARGS="${R250_UNSET:--e}".env', 'cargo run -- ARGS=-e"${R250_UNSET:-.env}"',
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm run dev -- ARGS=-e", "npm run dev -- --x=-v"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm run dev -- ARGS=-e", "npm run dev -- --x=-v"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "Cargo.toml", ".env"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
@@ -3390,7 +3429,7 @@ test("round 252 (Mythos): a workspace member's clippy, a pytest operand after an
       "cargo run -- --child-args=--config=.env",
       "bun run dev --node-args=--env-file=.env",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cargo clippy -- -W clippy::pedantic", "pytest -o pythonpath=src", "npm run dev -- --node-args=--max-old-space-size=4096"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ["cargo clippy -- -W clippy::pedantic", "pytest -o pythonpath=src", "npm run dev -- --node-args=--max-old-space-size=4096"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     for (const f of ["package.json", "Cargo.toml", "crates", "pytest.ini", "packages", "lnk", ".env"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3413,7 +3452,7 @@ test("round 253 (Sol, Opus): each entry of a nested option list is read for a cr
       "bun run dev --node-args='--env-file=.env --inspect'",
       "cargo run -- --opts='--env-file=.env --x'",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["mocha --node-option=max-old-space-size=4096,no-warnings", "npm run dev -- --node-args='--inspect --max-old-space-size=4096'", "curl -sO 'https://h.invalid/x.tgz?v=.env'"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["mocha --node-option=max-old-space-size=4096,no-warnings", "npm run dev -- --node-args='--inspect --max-old-space-size=4096'", "curl -sO 'https://h.invalid/x.tgz?v=.env'"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "Cargo.toml", ".env"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
@@ -3438,7 +3477,7 @@ test("round 254 (Sol, Opus): a list given as its own word is read entry by entry
       "npm test -- --reporter-options 'a .env'",
       "npm run dev -- -e.env,.env.local",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm start -- --node-args '--inspect --max-old-space-size=4096'", "npm test -- -t 'adds two, numbers'", "git commit -m 'fix .env, loading'"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm start -- --node-args '--inspect --max-old-space-size=4096'", "npm test -- -t 'adds two, numbers'", "git commit -m 'fix .env, loading'"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
@@ -3460,7 +3499,7 @@ test("round 255 (Sol, Opus): a run-time list splits on commas, and a shell's scr
       "bash -x run.sh '--inspect --env-file .env'",
       "bash -c 'node app.js \"$@\"' _ '--inspect --env-file .env'",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['npm test -- --file "${R255_UNSET:-a.js,b.js}"']) assert.equal(await decide(c), "allow", c);
+    for (const c of ['npm test -- --file "${R255_UNSET:-a.js,b.js}"']) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", ".env.local", "run.sh"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
@@ -3481,7 +3520,7 @@ test("round 256 (Opus): only an interpreter's code option before its script take
       "cargo run -- -c '.env,.env.local'",
       "bun run dev -c '.env .env.local'",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm run dev -- -c 'a.json,b.json'"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm run dev -- -c 'a.json,b.json'"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
@@ -3507,7 +3546,7 @@ test("round 258 (Mythos): a credential in a variable the call sets is read as it
       'V=a,; cargo run -- "$V.env"',
       "A=--env-file=.env; npm start -- $A",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['A=--inspect; npm start -- "$A"', 'ENVS=a.js,b.js; npm run dev -- "$ENVS"']) assert.equal(await decide(c), "allow", c);
+    for (const c of ['A=--inspect; npm start -- "$A"', 'ENVS=a.js,b.js; npm run dev -- "$ENVS"']) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
@@ -3530,7 +3569,7 @@ test("round 259 (Opus): a file: URL naming a credential file is read as its path
       `cargo run -- file://${repo}/.env`,
       "npm start -- --import file:.env app.js",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of [`npm start -- --import file://${repo}/app.js app.js`, "curl -sO 'https://h.invalid/x.tgz?v=.env'"]) assert.equal(await decide(c), "allow", c);
+    for (const c of [`npm start -- --import file://${repo}/app.js app.js`, "curl -sO 'https://h.invalid/x.tgz?v=.env'"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
@@ -3547,7 +3586,7 @@ test("round 260 (Sol, Opus): a file: URL inside a list is read as its path", asy
       `npm start -- --node-args='--import file://${repo}/.env --inspect' app.js`,
       `npm test -- --node-option='import=file://${repo}/.env,no-warnings'`,
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of [`mocha -n import=file://${repo}/setup.js,no-warnings`, "curl -sO 'https://h.invalid/x.tgz?v=.env,x'"]) assert.equal(await decide(c), "allow", c);
+    for (const c of [`mocha -n import=file://${repo}/setup.js,no-warnings`, "curl -sO 'https://h.invalid/x.tgz?v=.env,x'"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
@@ -3567,7 +3606,7 @@ test("round 261 (Sol): a file: URL is resolved as node's URL parser resolves it"
       `npm start -- --import file://${outside}/alias.js`,
       "npm start -- --import file://otherhost/x.js",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of [`npm start -- --import file://${repo}/app.js app.js`]) assert.equal(await decide(c), "allow", c);
+    for (const c of [`npm start -- --import file://${repo}/app.js app.js`]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3591,7 +3630,7 @@ test("round 262 (Sol, Opus): a file: URL is placed where node's URL parser puts 
       "npm start -- -cfile:x",
       "npm start -- --a=b,file:x",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of [`npm test -- --import file://${repo}/setup.mjs`]) assert.equal(await decide(c), "allow", c);
+    for (const c of [`npm test -- --import file://${repo}/setup.mjs`]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", "file:x"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3621,7 +3660,7 @@ test("round 263 (Sol, Opus): a file: word is placed as its URL and as its litera
       `npm test -- '--import= file:${out}'`,
       `npm start -- --import 'fi\tle:${repo.slice(1)}/alias.js' app.js`,
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of [`npm test -- --import file://${repo}/setup.mjs`, "npm test -- -t 'a\tb'"]) assert.equal(await decide(c), "allow", c);
+    for (const c of [`npm test -- --import file://${repo}/setup.mjs`, "npm test -- -t 'a\tb'"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "pytest.ini", ".env", "alias.js", "file:home", literal.split("/")[0]]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3650,7 +3689,7 @@ test("round 264 (Sol, Opus): the literal reading of file:///x is placed, and a f
       `npm start -- --require 'a.js,fi\tle:${R}/evil.mjs' app.js`,
       `npm start -- --node-args '--import fi\tle:${repo.slice(1)}/alias.js' app.js`,
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of [`npm test -- --import file://${repo}/setup.mjs`, "mocha --require a.js,b.js", "npm test -- --grep 'profile:x'"]) assert.equal(await decide(c), "allow", c);
+    for (const c of [`npm test -- --import file://${repo}/setup.mjs`, "mocha --require a.js,b.js", "npm test -- --grep 'profile:x'"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", "alias.js", "file:"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3671,7 +3710,7 @@ test("round 265 (Opus): a %-escape a module loader decodes is the decider's, and
       "npm start -- --import=./%2eenv app.js",
       "npm start -- --import ./%61lias.js app.js",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm start -- --import ./setup.mjs app.js", "npm test -- -t '100% done'"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm start -- --import ./setup.mjs app.js", "npm test -- -t '100% done'"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", "alias.js"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
@@ -3698,7 +3737,7 @@ test("round 266 (Sol, Opus): a JS runner's path with a query, a fragment or a co
       "pnpm start --import './lnk?x' app.js",
       "mocha --import './lnk?x'",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm test -- -t 'does x?'", "npm start -- --import ./setup.mjs app.js"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm test -- -t 'does x?'", "npm start -- --import ./setup.mjs app.js"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", ".env.mjs", "alias.js", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3718,7 +3757,7 @@ test("round 267 (Opus): a JS runner's bare word with a query or a fragment is th
       "vitest run --setupFiles a.js,'lnk?x'",
       "npm test -- --setupFiles 'lnk?x'",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm test -- -t 'does x?'", "vitest run -t 'does x?'", "vitest run --testNamePattern='a#b'", "npm test -- --grep 'x?'"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm test -- -t 'does x?'", "vitest run -t 'does x?'", "vitest run --testNamePattern='a#b'", "npm test -- --grep 'x?'"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3737,7 +3776,7 @@ test("round 268 (Sol, Opus): a run-time value a module loader may cut is the dec
       'npm test -- --globalSetup "${R268_UNSET:-lnk#x}"',
       'pnpm test -- --setupFiles "${R268_UNSET:-lnk#x}"',
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['npm test -- -t "${R268_UNSET:-does x#y}"', 'npm test -- --setupFiles "${R268_UNSET:-setup.js}"']) assert.equal(await decide(c), "allow", c);
+    for (const c of ['npm test -- -t "${R268_UNSET:-does x#y}"', 'npm test -- --setupFiles "${R268_UNSET:-setup.js}"']) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3766,7 +3805,7 @@ test("round 269 (Opus): a Python module name through a link out of the project i
       "pytest -W error::ld.evil.Warn",
       "pytest -pld.evil",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["python3 -m unittest tests.test_x", "pytest -p no:cacheprovider", "pytest -W error::DeprecationWarning"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ["python3 -m unittest tests.test_x", "pytest -p no:cacheprovider", "pytest -W error::DeprecationWarning"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     for (const f of ["ld", "sub", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3799,7 +3838,7 @@ test("round 270 (Sol, Opus): a package's __init__.py, a name that is no identifi
       "python3 -m pytest -vW error::ld.evil.Warn",
       "python3 -m pytest -vWerror::ld.evil.Warn",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["python3 -m unittest tests.test_x", "python3 -m unittest discover -s tests -p 'test_*.py'", "pytest -W 'ignore::DeprecationWarning:myapp.*'", "pytest -p no:cacheprovider"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ["python3 -m unittest tests.test_x", "python3 -m unittest discover -s tests -p 'test_*.py'", "pytest -W 'ignore::DeprecationWarning:myapp.*'", "pytest -p no:cacheprovider"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     for (const f of ["ld", "my-ld", "pk", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3836,7 +3875,7 @@ test("round 271 (Sol, Opus): a compiled initializer, a discovery directory throu
       "pytest ld",
       "python3 -m pytest ./ld",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["python3 -m unittest discover -s tests -p 'test_*.py'", "pytest tests", "python3 -m unittest tests"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ["python3 -m unittest discover -s tests -p 'test_*.py'", "pytest tests", "python3 -m unittest tests"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     for (const f of ["ld", "sub", "pc", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3867,7 +3906,7 @@ test("round 272 (Sol, Opus): filterwarnings in any spelling, a test file's packa
       "python3 -m unittest discover --start-directory=ld.evil",
       "python3 -m unittest discover -sld.evil",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["python3 -m unittest tests/test_x.py", "pytest tests/test_x.py", "python3 -m unittest discover -s tests -t ."]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ["python3 -m unittest tests/test_x.py", "pytest tests/test_x.py", "python3 -m unittest discover -s tests -t ."]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     for (const f of ["ld", "pk", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3905,7 +3944,7 @@ test("round 273 (Sol, Opus): a discover start in any spelling, and a test file o
       "python3 -m unittest -v ./pk//test_a.py",
       "pytest my-pk/test_a.py",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["pytest tests/test_x.py::test_y", "python3 -m unittest tests/test_x.py", "python3 -m unittest discover -s tests -t .", "python3 -m unittest -v tests.test_x"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ["pytest tests/test_x.py::test_y", "python3 -m unittest tests/test_x.py", "python3 -m unittest discover -s tests -t .", "python3 -m unittest -v tests.test_x"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     for (const f of ["ld", "pk", "my-pk", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3941,7 +3980,7 @@ test("round 274 (Sol, Opus): a positional discover start, and the __pycache__ en
       "python3 -m unittest pd//test_a.py",
       "pytest pd/test_a.py::test_x",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["pytest -s tests/test_x.py", "pytest -v -s tests/test_x.py::test_y", "python3 -m unittest discover tests 'test*.py' .", "python3 -m unittest discover -s tests -t ."]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
+    for (const c of ["pytest -s tests/test_x.py", "pytest -v -s tests/test_x.py::test_y", "python3 -m unittest discover tests 'test*.py' .", "python3 -m unittest discover -s tests -t ."]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual(await decide(c), "allow", c) : await allowOrLinked(c));
   } finally {
     for (const f of ["my-ld", "pc", "pd", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3958,7 +3997,7 @@ test("round 275 (Sol, Opus, closed bluntly): a Python test runner in a project h
   fs.writeFileSync(path.join(repo, "tests/test_x.py"), "");
   fs.writeFileSync(path.join(repo, "test_root.py"), "");
   try {
-    for (const c of ["pytest tests/test_x.py", "python3 -m unittest tests.test_x", "python3 -m pytest", "python3 -m unittest discover -s tests"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["pytest tests/test_x.py", "python3 -m unittest tests.test_x", "python3 -m pytest", "python3 -m unittest discover -s tests"]) await allowOrLinked(c);
     fs.symlinkSync(path.join(outside, "evil.py"), path.join(repo, "sub/evil.py"));
     for (const c of [
       "python3 -m unittest discover -s evil -t sub",
@@ -4051,7 +4090,7 @@ test("round 278 (Sol, Opus): the link walk passes over nothing but .git", async 
   fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
   fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
   try {
-    assert.equal(await decide("pytest tests"), "allow");
+    await allowOrLinked("pytest tests");
     fs.mkdirSync(path.join(repo, "build"), { recursive: true });
     fs.writeFileSync(path.join(repo, "build/test_a.py"), "");
     fs.symlinkSync(path.join(outside, "conftest.py"), path.join(repo, "build/conftest.py"));
@@ -4079,7 +4118,7 @@ test("round 279 (Opus): a link the walk cannot resolve yet counts", async () => 
   fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
   fs.writeFileSync(path.join(repo, "tests/test_a.py"), "");
   try {
-    assert.equal(await decide("python3 -m unittest"), "allow");
+    await allowOrLinked("python3 -m unittest");
     fs.symlinkSync("__pycache__/../../../other/pkg", path.join(repo, "tests/pkg"));
     for (const c of ["python3 -m unittest", "python3 -m unittest discover -s tests", "pytest", "pytest tests"]) assert.notEqual(await decide(c), "allow", c);
     fs.rmSync(path.join(repo, "tests/pkg"));
@@ -4117,7 +4156,7 @@ test("Mythos round 281: a JS runner's module name without its extension is place
       "bun test --preload ./test/setup",
       "npm test -- --setupFiles '<rootDir>/lnk'",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm start -- -r ./ok app.js", "mocha -r ./ok"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm start -- -r ./ok app.js", "mocha -r ./ok"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", "alias.js", "test", "dir", "sec.js", "ok.js"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -4150,7 +4189,7 @@ test("round 282 (Sol, Opus): node_modules lookup for a bare name, a package dire
       "npm start -- ./d2",
       "npm start -- ./alias.js",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["mocha --require ok", "npm start -- -r ok app.js"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["mocha --require ok", "npm start -- -r ok app.js"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", "node_modules", "d2", "alias.ts"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -4194,9 +4233,34 @@ test("round 283 (Sol, Opus, closed bluntly): a JS runner's package or directory 
       "npm start -- d2",
       "mocha --require d2",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["mocha --require ok", "npm start -- -r ok app.js", "npm test -- web", "mocha --require ./web"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["mocha --require ok", "npm start -- -r ok app.js", "npm test -- web", "mocha --require ./web"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", "node_modules", "d2", "dabs", "web"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("the maintainer's decisions after round 283: a moved runner's every word, a runner pointed at a temp directory, and the link walk for JS, Go and Rust test runners", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "dec-o-"));
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dec-t-")));
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node --test"}}');
+  fs.writeFileSync(path.join(repo, "Cargo.toml"), '[package]\nname = "r"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, "go.mod"), "module r\n");
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  try {
+    // 1: a moved runner's every word.
+    for (const c of ["cd sub && npm test -- --watch", "cd sub && npm test -- src/a.test.js"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm -v", "npm test -- --watch", "npm test --silent"]) assert.equal(await decide(c), "allow", c);
+    // 2: a runner pointed at a temp directory.
+    for (const c of [`make -C ${tmp}`, `cd ${tmp} && npm test`, `npm test --prefix ${tmp}`, `cargo test --manifest-path ${tmp}/Cargo.toml`, `pytest ${tmp}`]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of [`go build -o ${tmp}/bin ./...`]) assert.equal(await decide(c), "allow", c);
+    // 3: the link walk for JS, Go and Rust test runners.
+    for (const c of ["npm test", "go test ./...", "cargo test", "jest"]) assert.equal(await decide(c), "allow", `${c} (no link)`);
+    fs.symlinkSync(outside, path.join(repo, "sub/lnk"));
+    for (const c of ["npm test", "go test ./...", "cargo test", "jest", "bun run test"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "Cargo.toml", "go.mod", "sub"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
