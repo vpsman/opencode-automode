@@ -4475,3 +4475,17 @@ test("round 297 (Mythos): a place the reader resolves into a temp directory is t
   for (const c of ["pnpm -s view react version", "pnpm --silent info react", "pnpm --loglevel=error view react", "pnpm view react", "pnpm ls", "cd /tmp && pnpm ls"]) assert.notEqual(await decideHome(c), "allow", c);
   for (const c of ["pnpm -v", "pnpm --version", "npm ls", "npm view react"]) assert.equal(await decideHome(c), "allow", c);
 });
+
+test("round 298 (Sol, Opus): a write target's value is exempt by position, not by text", async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "r298t-")));
+  fs.mkdirSync(path.join(tmp, "lib"));
+  fs.symlinkSync(path.join(tmp, "lib"), path.join(repo, "out"));
+  fs.symlinkSync(tmp, path.join(repo, "lnk2"));
+  try {
+    for (const c of ["go build -o out -ldflags=-Lout ./cmd/...", "gcc -o lnk2/d -Ilnk2/d a.c", "gcc -Ilnk2/d a.c"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["go build -o out .", "gcc -o lnk2/d a.c", "go build -o /tmp/bin ."]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["out", "lnk2"]) fs.rmSync(path.join(repo, f), { force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

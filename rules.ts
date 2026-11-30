@@ -7287,12 +7287,16 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // (Round 297, Mythos: and every place the reader below resolves into a temp directory outside the project, through
   // a link, `..`, a file URL or an environment value, `make -flnk/Makefile`, `-f../tmp/x/Makefile`, `--import
   // file:tmp/x.mjs`, `npm test -- $MYT` (reproduced with make), but a pure write target's value.)
+  // (Round 298, Sol, Opus: by position, not by text: a value is a write target's only where no other word holds it,
+  // `go build -o out -ldflags=-Lout`, `gcc -o alias.h -includealias.h`.)
   const outVals = new Set<string>();
+  const outAt = new Set<number>();
   for (const [k, a] of args.entries()) {
-    if (OUT_OPT.test(args[k - 1] ?? "")) outVals.add(a);
-    else if (OUT_OPT.test(a.split("=")[0]) && a.includes("=")) outVals.add(a.slice(a.indexOf("=") + 1));
+    if (OUT_OPT.test(args[k - 1] ?? "")) (outVals.add(a), outAt.add(k));
+    else if (OUT_OPT.test(a.split("=")[0]) && a.includes("=")) (outVals.add(a.slice(a.indexOf("=") + 1)), outAt.add(k));
   }
-  const tmpPlace = (value: string, ...ps: (string | undefined)[]) => !outVals.has(value) && ps.some(tmpOut);
+  const outOnly = (value: string) => outVals.has(value) && args.every((a, k) => outAt.has(k) || OUT_OPT.test(a) || !a.includes(value));
+  const tmpPlace = (value: string, ...ps: (string | undefined)[]) => !outOnly(value) && ps.some(tmpOut);
   {
     const DIR_OPT = /^(-C|--directory|--dir|--cwd|--prefix|--manifest-path|--rootdir|--root|--project|--config|-c|--confcutdir|--workspace-root)$/;
     for (const [k, a] of args.entries()) {
