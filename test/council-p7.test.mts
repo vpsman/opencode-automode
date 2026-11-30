@@ -41,7 +41,7 @@ after(() => fs.rmSync(base, { recursive: true, force: true }));
 
 // (Round 275: a Python test runner in a project holding a link out is the decider's; the earlier rounds' allow
 // controls for one, in fixtures that hold such a link, now ask.)
-const PY_RUNNER_IN_LINKED = /(^|&& )(pytest|python3 -m (pytest|unittest))\b/;
+const PY_RUNNER_IN_LINKED = /(^|&& |\()((uv|hatch|pdm|poetry) run( -{1,2}[\w=.-]+( [^\s-]\S*)?)* )?(pytest|python3 -m (pytest|unittest))\b/;
 const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
 const all = async (effect: string, commands: string[]) => {
   for (const command of commands) assert.equal(await decide(command), effect, command);
@@ -2614,7 +2614,7 @@ test("round 199 (Sol, Opus): a package's own setup.cfg or pyproject.toml, or a l
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["cd src && tox -- lnk/x.py", "cd pkg/a && tox -e py -- lnk/conftest.py", 'p=lnk/x.py; cd src && tox -- "$p"', "cd docs && hatch run pytest lnk/x.py"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cd sub && tox -- tests", "cd src && tox", "cd pkg/a && hatch run pytest tests"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["cd sub && tox -- tests", "cd src && tox", "cd pkg/a && hatch run pytest tests"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     for (const f of ["src", "pkg", "docs", "sub", "lnk", "tox.ini", "pyproject.toml"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2750,7 +2750,7 @@ test("round 208 (Neon): pnpm --parallel, hatch's handed options, go's -C after t
   fs.symlinkSync(outside, path.join(repo, "lnk"));
   try {
     for (const c of ["pnpm --parallel test lnk2/x.test.js", "cd psrc && hatch run pytest --rootdir=lnk", "cd psrc && hatch run pytest -p lnk/p.py", "cd hsrc && hatch run pytest lnk/x.py", "go test ./pkg -C lnk2/config", "cd psrc && hatch run pytest -clnk", "cd qsrc && pnpm test lnk/x.test.js", "npm test --no-no-workspaces lnk2/x.test.js", "npm test --no-workspace=packages/a lnk2/x.test.js", "cd psrc && nox -f ../noxfile.py lnk/x.py"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["npm test --silent", "npm run build --if-present", "pnpm --silent test", "go test -C pkg .", "go test -v -race ./...", "go test ./pkg -update", "npm version patch --no-workspaces", "npm uninstall lodash --dry-run", "hatch run pytest -x tests", "nox -s tests -- tests/a.py"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["npm test --silent", "npm run build --if-present", "pnpm --silent test", "go test -C pkg .", "go test -v -race ./...", "go test ./pkg -update", "npm version patch --no-workspaces", "npm uninstall lodash --dry-run", "hatch run pytest -x tests", "nox -s tests -- tests/a.py"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     for (const f of ["package.json", "pnpm-workspace.yaml", "packages", "go.mod", "pkg", "noxfile.py", "pyproject.toml", "psrc", "hsrc", "qsrc", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2848,7 +2848,7 @@ test("round 218 (Neon): a runner's command words are read as the runner's place 
   fs.symlinkSync(outside, path.join(repo, "w", "sub", "lnk2"));
   try {
     for (const c of ["hatch run test lnk/x.py", "hatch run test AGENTS.md", "uv run test lnk/x.py", "pnpm exec test AGENTS.md", "cd src && pdm run pytest lnk/x.py", "cd w && pdm run pytest lnk2/x.py"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["hatch run test", "hatch run test tests/t.py", "uv run pytest tests", "pdm run pytest tests"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["hatch run test", "hatch run test tests/t.py", "uv run pytest tests", "pdm run pytest tests"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     for (const f of ["pyproject.toml", "AGENTS.md", "src", "tests", "w", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2862,7 +2862,8 @@ test("round 219 (Sol, Opus): an escaped TOML key spelling pdm's working_dir coun
   fs.symlinkSync(outside, path.join(repo, "w", "sub", "lnk2"));
   try {
     assert.notEqual(await decide("cd w && pdm run pytest lnk2/x.py"), "allow");
-    assert.equal(await decide("cd w && pdm run pytest"), "allow");
+    // (Round 277: the fixture holds a link out, `w/sub/lnk2`: a Python test run there is the decider's.)
+    assert.notEqual(await decide("cd w && pdm run pytest"), "allow");
   } finally {
     fs.rmSync(path.join(repo, "w"), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -2982,7 +2983,7 @@ test("round 227 (Sol, Opus): a launcher option's separate value, venv --clear, u
   fs.symlinkSync(outside, path.join(repo, "t", "lnk2"));
   try {
     for (const c of ["cd t/w && uv run --group test rm package.json && npm test lnk2/x.js", "cd t && python3 -m venv --clear w && cd w && npm test lnk2/x.js", "cd t && uv venv --clear w && cd w && npm test lnk2/x.js", "cd t/w && pytest --basetemp=. -q; npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["uv run --frozen pytest tests && npm test", "python3 -m venv .venv && npm test"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["uv run --frozen pytest tests && npm test", "python3 -m venv .venv && npm test"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3064,7 +3065,7 @@ test("round 233 (Neon): a subshell's cd keeps the decider's verdict where it run
   fs.symlinkSync("../a/deep", path.join(repo, "t", "sub", "link"));
   try {
     for (const c of ["(cd t/sub && uv run -p py pytest)", "cd t/sub/link && cd .. && npm test lnk2/x.js", "cd -P t/sub/link/.. && npm test lnk2/x.js"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["(cd t && npm test)", "(cd t/a && uv run pytest)", "(cd t/a && uv run -p 3.12 pytest)"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["(cd t && npm test)", "(cd t/a && uv run pytest)", "(cd t/a && uv run -p 3.12 pytest)"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     fs.rmSync(path.join(repo, "t"), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -3299,7 +3300,7 @@ test("round 246 (Mythos; round 247, Sol, Opus: every pytest name): a script argu
       'npm test -- "${AUTOMODE_CALL:+lnk/x.test.js}"',
       'npm test -- "${R246_UNSET:+lnk/x.test.js}"',
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ['cargo clippy -- -W clippy::pedantic -Dwarnings', 'cargo clippy', 'pytest -o pythonpath=src', 'pytest -q -o cache_dir=.cache/pytest', 'python3 -m pytest -o pythonpath=src', 'cd src && pytest -o pythonpath=/usr/lib/x', 'npm test -- "${R246_UNSET:-x.test.js}"']) assert.equal(await decide(c), "allow", c);
+    for (const c of ['cargo clippy -- -W clippy::pedantic -Dwarnings', 'cargo clippy', 'pytest -o pythonpath=src', 'pytest -q -o cache_dir=.cache/pytest', 'python3 -m pytest -o pythonpath=src', 'cd src && pytest -o pythonpath=/usr/lib/x', 'npm test -- "${R246_UNSET:-x.test.js}"']) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     delete process.env.R246_ENV;
     for (const f of ["package.json", "Cargo.toml", "pytest.ini", ".env", "src", "tests", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
@@ -3389,7 +3390,7 @@ test("round 252 (Mythos): a workspace member's clippy, a pytest operand after an
       "cargo run -- --child-args=--config=.env",
       "bun run dev --node-args=--env-file=.env",
     ]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["cargo clippy -- -W clippy::pedantic", "pytest -o pythonpath=src", "npm run dev -- --node-args=--max-old-space-size=4096"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["cargo clippy -- -W clippy::pedantic", "pytest -o pythonpath=src", "npm run dev -- --node-args=--max-old-space-size=4096"]) (PY_RUNNER_IN_LINKED.test(c) ? assert.notEqual : assert.equal)(await decide(c), "allow", c);
   } finally {
     for (const f of ["package.json", "Cargo.toml", "crates", "pytest.ini", "packages", "lnk", ".env"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -4004,6 +4005,39 @@ test("round 276 (Opus): the link walk passes over only what the runners pass ove
     assert.equal(await decide("pytest tests"), "allow");
   } finally {
     for (const f of ["myapp", "env", "target", "dist", "build", "deep", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("round 277 (Sol, Opus): any link out counts, and a directory the call names is walked whole", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r277o-"));
+  fs.mkdirSync(path.join(outside, "pkg"), { recursive: true });
+  fs.writeFileSync(path.join(outside, "pkg/__init__.py"), "");
+  fs.mkdirSync(path.join(outside, "d"), { recursive: true });
+  fs.writeFileSync(path.join(outside, "d/test_a.txt"), ">>> 1\n1\n");
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
+  try {
+    for (const dir of ["build", "node_modules", ".hid", "v"]) {
+      fs.mkdirSync(path.join(repo, dir), { recursive: true });
+      if (dir === "v") fs.writeFileSync(path.join(repo, "v/pyvenv.cfg"), "");
+      fs.symlinkSync(path.join(outside, "pkg"), path.join(repo, dir, "lnk"));
+      for (const c of [`pytest ${dir}`, `python3 -m unittest discover -s ${dir}`, `cd ${dir} && pytest`, "pytest -o norecursedirs=x"]) assert.notEqual(await decide(c), "allow", `${dir}: ${c}`);
+      assert.equal(await decide("pytest tests"), "allow", `${dir}: pytest tests`);
+      fs.rmSync(path.join(repo, dir), { recursive: true, force: true });
+    }
+    fs.symlinkSync(path.join(outside, "d"), path.join(repo, "lnk"));
+    assert.notEqual(await decide("pytest"), "allow");
+    fs.rmSync(path.join(repo, "lnk"));
+    fs.symlinkSync(path.join(outside, "d/test_a.txt"), path.join(repo, "test_a.txt"));
+    assert.notEqual(await decide("pytest"), "allow");
+    fs.rmSync(path.join(repo, "test_a.txt"));
+    fs.mkdirSync(path.join(repo, "node_modules"), { recursive: true });
+    fs.symlinkSync(path.join(outside, "pkg"), path.join(repo, "node_modules/lnk"));
+    fs.writeFileSync(path.join(repo, "pytest.ini"), "[pytest]\nnorecursedirs = .git\n");
+    assert.notEqual(await decide("pytest"), "allow");
+  } finally {
+    for (const f of ["build", "node_modules", ".hid", "v", "lnk", "test_a.txt", "pytest.ini", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });

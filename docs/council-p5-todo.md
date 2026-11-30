@@ -1206,6 +1206,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   recurses into any package and pytest into `env` and `target` (`myapp/env/lnk`, reproduced): it passes over only
   pytest's default norecursedirs, `.git` and a virtualenv, and only where it holds no `__init__.py`; and a linked tree
   deeper than `holdsPython` reads counts as holding Python.
+- Round 277 (Opus 7, Sol 8): the walk's two filters did not match what the runners read: a directory the call names
+  is collected though pytest would pass it over (`pytest build`, `discover -s build`, reproduced; `-o
+  norecursedirs=x`), and pytest reads `test*.txt` doctests and its config through links, not only modules. Any link
+  out counts now, whatever it holds; the skips hold only where neither the call nor a project config names
+  `norecursedirs`, and every directory the call names (operands, a discover start or top, the working directory) is
+  walked whole.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

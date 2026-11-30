@@ -42,6 +42,10 @@ after(() => fs.rmSync(base, { recursive: true, force: true }));
 
 const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
 
+// (Project review 7, round 277: a Python test runner in a project holding a link out is the decider's; these
+// tests' fixtures hold one.)
+const PY_RUNNER_IN_LINKED = /(^|&& |\()((uv|hatch|pdm|poetry) run( -{1,2}[\w=.-]+( [^\s-]\S*)?)* )?(pytest|python3 -m (pytest|unittest))\b/;
+
 test("round 2 (Mythos): a backup or a compressor's output with a protected name asks", async () => {
   for (const command of [
     "sed -it p sub/.gi",
@@ -926,7 +930,7 @@ test("round 11 (Opus, Neon)", async () => {
     "sed -i --debug s/a/b/ f",
     "find . -name '*.ts'",
     "pytest -k 'test_*'",
-  ]) assert.equal(await decide11(command), "allow", command);
+  ]) (PY_RUNNER_IN_LINKED.test(command) ? assert.notEqual : assert.equal)(await decide11(command), "allow", command);
 });
 
 test("round 12 (Opus, Neon)", async () => {
@@ -1206,7 +1210,7 @@ test("round 15 (Neon)", async () => {
     "pytest -rc",
     "python3 -m pytest",
     "python3 -m pytest -c pytest.ini",
-  ]) assert.equal(await decide15(command), "allow", command);
+  ]) (PY_RUNNER_IN_LINKED.test(command) ? assert.notEqual : assert.equal)(await decide15(command), "allow", command);
 });
 
 test("round 16 (Opus, Neon)", async () => {
@@ -1304,7 +1308,7 @@ test("round 16 (Opus, Neon)", async () => {
     "bun run build",
     "tox",
     "tox -c tox.ini",
-  ]) assert.equal(await decide16(command), "allow", command);
+  ]) (PY_RUNNER_IN_LINKED.test(command) ? assert.notEqual : assert.equal)(await decide16(command), "allow", command);
 });
 
 test("round 17 (Opus, Sol): an unquoted expansion that splits into an option and its operand", async () => {
@@ -2483,7 +2487,7 @@ test("project review 6, round 1 (Opus, Sol, Neon): writes and reads named where 
     "ninja -vC..",
     "shfmt -lw../x.sh",
   ]) assert.notEqual(await decide13(command), "allow", command);
-  for (const command of ['gcc -DVERSION="$v" a.c', 'make -j"$(nproc)" all', "gcc -obuild/app src/x.c", "uv run pytest", "pytest tests/", "rm -f file[0-9].txt", "rm -f file[[:digit:]].txt", "meson compile -C build", 'column -t -s"$s" a', "ninja -C build"]) assert.equal(await decide13(command), "allow", command);
+  for (const command of ['gcc -DVERSION="$v" a.c', 'make -j"$(nproc)" all', "gcc -obuild/app src/x.c", "uv run pytest", "pytest tests/", "rm -f file[0-9].txt", "rm -f file[[:digit:]].txt", "meson compile -C build", 'column -t -s"$s" a', "ninja -C build"]) (PY_RUNNER_IN_LINKED.test(command) ? assert.notEqual : assert.equal)(await decide13(command), "allow", command);
   assert.equal(await decide13("rm -rf ~/?*"), "deny");
   for (const command of [
     "gh api -X GET -f q=x search/code",
@@ -2507,7 +2511,7 @@ test("project review 6, round 1 (Opus, Sol, Neon): writes and reads named where 
     "docker container ls",
     "rm -rf build/*",
     "rm -f *.o",
-  ]) assert.equal(await decide13(command), "allow", command);
+  ]) (PY_RUNNER_IN_LINKED.test(command) ? assert.notEqual : assert.equal)(await decide13(command), "allow", command);
   assert.ok(unseenWrites("gh attestation download oci://x -o ."), "gh attestation download writes without the sandbox");
 });
 
@@ -2559,7 +2563,7 @@ test("project review 6, round 2 (Opus, Sol): a build tool run outside the projec
   fs.mkdirSync(path.join(repo15, ".ssh"), { recursive: true });
   fs.writeFileSync(path.join(repo15, ".ssh", "key with space"), "x\n");
   assert.notEqual(await decide15('cat ".ssh/key with space"'), "allow");
-  for (const command of ["(cd sub && ls)", "(cd .. && ls)", "x=$(cd sub && pwd)", "make", "go test ./...", "npm test", "pytest tests", 'grep "foo bar" sub', 'git commit -m "fix ~/x and more"']) assert.equal(await decide15(command), "allow", command);
+  for (const command of ["(cd sub && ls)", "(cd .. && ls)", "x=$(cd sub && pwd)", "make", "go test ./...", "npm test", "pytest tests", 'grep "foo bar" sub', 'git commit -m "fix ~/x and more"']) (PY_RUNNER_IN_LINKED.test(command) ? assert.notEqual : assert.equal)(await decide15(command), "allow", command);
 });
 
 test("project review 6, round 3 (Opus, Sol): a link out of the project reached from a subshell, patch through a link, comma lists", async () => {

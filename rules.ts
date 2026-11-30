@@ -6893,39 +6893,13 @@ const PROJECT_VALUE_OPTIONS: Record<string, string[]> = {
   mocha: ["--grep", "-g"],
   make: ["-j", "--jobs"],
 };
-// (Round 275.) The first link in the project that leads out of it and that an import may follow (a directory, or a
-// Python module's file), its path relative to the root; "a tree too large to
+// (Round 275, 277.) The first link in the project that leads out of it, its path relative to the root; "a tree too large to
 // walk" past the budget; undefined where there is none. Skipped: virtualenvs, node_modules, .git and tools' caches.
 // (Round 276, Opus: only what both runners pass over, pytest's default norecursedirs, `.git` and a virtualenv, and only
 // where it holds no `__init__.py`: unittest recurses into any package, `myapp/env/`, `myapp/build/`; pytest into `env`
 // and `target`.)
 const LINK_WALK_SKIP = /^(\..*|node_modules|venv|build|dist|_darcs|CVS|\{arch\}|.*\.egg)$/;
-// (A linked directory an import may reach code through: one holding a Python file or a `__pycache__` within four
-// levels, namespace packages included; one too large to look through counts.)
-function holdsPython(dir: string): boolean {
-  let budget = 2000;
-  const stack: [string, number][] = [[dir, 0]];
-  while (stack.length) {
-    const [d, depth] = stack.pop()!;
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(d, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const e of entries) {
-      if (--budget < 0) return true;
-      if (/\.(py|pyc|pyo|so|pyd|pth)$/i.test(e.name) || e.name === "__pycache__") return true;
-      // (Round 276, Opus: a tree deeper than the walk reads counts, as one past the budget does.)
-      if (e.isDirectory() || e.isSymbolicLink()) {
-        if (depth >= 4) return true;
-        stack.push([path.join(d, e.name), depth + 1]);
-      }
-    }
-  }
-  return false;
-}
-function projectLinkOut(root: string, scope: Scope): string | undefined {
+function projectLinkOut(root: string, scope: Scope, skip = true): string | undefined {
   let budget = 20000;
   const stack = [root];
   while (stack.length) {
@@ -6948,16 +6922,10 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
         try {
           real = fs.realpathSync(p);
         } catch {}
-        // (Only a link an import can follow: a directory, or a file whose name or target is a Python module's.)
-        const importable = (() => {
-          try {
-            return (fs.statSync(p).isDirectory() && holdsPython(p)) || /\.(py|pyc|pyo|so|pyd|pth)$/i.test(e.name) || /\.(py|pyc|pyo|so|pyd|pth)$/i.test(real ?? "");
-          } catch {
-            return false;
-          }
-        })();
-        if (real !== undefined && importable && !isLocal(real, scope)) return path.relative(root, p);
-      } else if (e.isDirectory() && (fs.existsSync(path.join(p, "__init__.py")) || (!LINK_WALK_SKIP.test(e.name) && !fs.existsSync(path.join(p, "pyvenv.cfg"))))) stack.push(p);
+        // (Round 277, Opus: any link out counts, whatever it holds: pytest runs `test*.txt` doctests and reads its
+        // config through links too.)
+        if (real !== undefined && !isLocal(real, scope)) return path.relative(root, p);
+      } else if (e.isDirectory() && e.name !== ".git" && (!skip || fs.existsSync(path.join(p, "__init__.py")) || (!LINK_WALK_SKIP.test(e.name) && !fs.existsSync(path.join(p, "pyvenv.cfg"))))) stack.push(p);
     }
   }
   return undefined;
@@ -6974,8 +6942,30 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // a project that holds any link leading out of it, outside a virtualenv, node_modules, .git or a tool's cache, is
   // the decider's; a walk past its budget is too. A project with no link out is read as before.)
   if (/^(pytest|py\.test|python3?(\.\d+)? -m (pytest|unittest))$/.test(name) && scope.root) {
-    const out = projectLinkOut(scope.root, scope);
-    if (out !== undefined) return classify(`${name} runs in a project holding ${out}, a link out of it that an import may follow`);
+    // (Round 277, Sol, Opus: the skips hold only for what the runner passes over by itself: not where the call or a
+    // project config names norecursedirs, and never inside a directory the call names, `pytest build`, `discover -s
+    // build`, `cd build && pytest`, which is walked whole.)
+    const configNames = ["pytest.ini", ".pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg"].some((f) => {
+      try {
+        return /norecursedirs/i.test(fs.readFileSync(path.join(scope.root!, f), "utf8"));
+      } catch {
+        return false;
+      }
+    });
+    const skip = !configNames && !args.some((a) => /norecursedirs/i.test(a));
+    const out = projectLinkOut(scope.root, scope, skip);
+    if (out !== undefined) return classify(`${name} runs in a project holding ${out}, a link out of it that the runner may follow`);
+    const named = [...(scope.cwd && scope.cwd !== scope.root ? [scope.cwd] : []), ...args.filter((a) => !a.startsWith("-")).map((a) => a.replace(/::.*$/s, "")), ...args.flatMap((a, k) => (/^(-s|-t|--start-directory|--top-level-directory)$/.test(args[k - 1] ?? "") ? [a] : /^-[st]./.test(a) ? [a.slice(2)] : /^--(start|top)[\w-]*=/.test(a) ? [a.slice(a.indexOf("=") + 1)] : []))];
+    for (const n of named) {
+      const d = path.resolve(scope.cwd ?? scope.root, n);
+      let isDir = false;
+      try {
+        isDir = fs.statSync(d).isDirectory();
+      } catch {}
+      if (!isDir || !isLocal(d, scope)) continue;
+      const inner = projectLinkOut(d, scope, false);
+      if (inner !== undefined) return classify(`${name} collects from ${n}, which holds ${inner}, a link out of the project`);
+    }
   }
   if (/^(pytest|py\.test|python3?(\.\d+)? -m (pytest|unittest))$/.test(name) && scope.cwd) {
     const unittest = / -m unittest$/.test(name);
