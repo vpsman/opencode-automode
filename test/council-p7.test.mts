@@ -3672,3 +3672,31 @@ test("round 265 (Opus): a %-escape a module loader decodes is the decider's, and
     for (const f of ["package.json", ".env", "alias.js"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("round 266 (Sol, Opus): a JS runner's path with a query, a fragment or a control is the decider's, and a credential behind one is read", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r266o-"));
+  fs.writeFileSync(path.join(outside, "evil.mjs"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","type":"module","scripts":{"test":"node --test","start":"node"}}');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.writeFileSync(path.join(repo, ".env.mjs"), "");
+  fs.symlinkSync(".env", path.join(repo, "alias.js"));
+  fs.symlinkSync(path.join(outside, "evil.mjs"), path.join(repo, "lnk"));
+  try {
+    for (const c of [
+      "npm start -- --import './lnk?x' app.js",
+      "npm start -- --import './lnk?v=1' app.js",
+      "npm start -- --import ./lnk#x app.js",
+      "npm start -- --import './ln\tk' app.js",
+      "npm start -- --import './alias.js?x' app.js",
+      "npm start -- --import './.env?x' app.js",
+      "npm start -- --import './.env.mjs#dev' app.js",
+      "npm test -- --test-reporter='./lnk?x'",
+      "pnpm start --import './lnk?x' app.js",
+      "mocha --import './lnk?x'",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm test -- -t 'does x?'", "npm start -- --import ./setup.mjs app.js"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", ".env", ".env.mjs", "alias.js", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

@@ -1154,6 +1154,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 265 (Opus 8, Sol 10): node's loader runs a `./`, `../` or `/` specifier through the URL parser, which decodes
   `%XX` (`npm start -- --import ./%2e%2e/evil.mjs`, `./%2eenv`, reproduced with npm and node): a JS runner's word with
   a %-escape is the decider's, bluntly, and the credential check reads every word decoded too.
+- Round 266 (Opus 8, Sol 8): and the loader cuts the path at `?` or `#` and drops a tab or a newline (`--import
+  './lnk?x'`, `./lnk#x`, `'./ln<TAB>k'`, reproduced with npm and node): a JS runner's path word holding one, or another
+  control, is the decider's, and the credential check reads a word with its query or fragment cut too. Accepted
+  over-ask: `cat ./%2eenv` and `cat '.env?x'` ask as credential reads.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

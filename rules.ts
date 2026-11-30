@@ -1014,6 +1014,10 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
     const decoded = percentDecoded(a);
     const unescaped = decoded !== a ? secretIn(decoded, scope) ?? globSecret(decoded, scope) ?? shortTailSecret(decoded, scope) : undefined;
     if (unescaped) return unescaped;
+    // (Round 266, Sol, Opus: and with a query or a fragment cut and tabs and newlines dropped, `./alias.js?x`, `./.env#dev`.)
+    const cut = decoded.replace(/[\t\n\r]/g, "").replace(/[?#].*$/s, "");
+    const urlish = cut !== decoded && cut ? secretIn(cut, scope) ?? shortTailSecret(cut, scope) : undefined;
+    if (urlish) return urlish;
     const secret = shortTailSecret(a, scope);
     if (secret) return secret;
     // (Round 254, Sol, Opus: and a list given as its own word, `--node-args '--inspect --env-file .env'`: each entry,
@@ -7023,6 +7027,10 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // `--import ./%2e%2e/evil.mjs` is `../evil.mjs`, reproduced with npm and node: a JS runner's word with an escape is
     // the decider's, bluntly.)
     if (depth === 0 && JS_RUNNERS.test(name) && /%[0-9A-Fa-f]{2}/.test(v)) verdict ??= classify(`${name} names ${JSON.stringify(v.slice(0, 80))}, a word with a %-escape a module loader decodes`);
+    // (Round 266, Sol, Opus: and cuts a path at `?` or `#` and drops a tab or a newline, `--import './lnk?x'`,
+    // `./lnk#x`, `'./ln<TAB>k'`, reproduced with npm and node: a JS runner's path word holding one, or another
+    // control, is the decider's. Only a path-like word, so a test name `-t 'does x?'` keeps its reading.)
+    if (depth === 0 && JS_RUNNERS.test(name) && /[?#\x00-\x1f]/.test(v) && (/\//.test(v) || /^(--?[\w-]+=)?[.~]/.test(v))) verdict ??= classify(`${name} names ${JSON.stringify(v.slice(0, 80))}, a path a module loader cuts at a query, a fragment or a control`);
     if (depth === 0 && fileInList(v)) verdict ??= classify(`${name} names ${JSON.stringify(v.slice(0, 80))}, a file URL inside a list or spelling the check does not place`);
     // (Project review 7, round 1 cross-checks, Sol, Opus: a compiler's `-i...` option with an
     // absolute path attached, `-isystem-after/x`, `-cxx-isystem/x`, `-ivfsoverlay/x.yaml`: the
