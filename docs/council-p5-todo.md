@@ -1216,6 +1216,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `PYTHONPATH=build/lib` assignment, reproduced; a named file's own directory; an in-project link into a skipped
   directory): the walk passes over nothing but `.git` now. Accepted over-ask: a project with an in-tree virtualenv or
   node_modules (whose links lead out, or whose size passes the budget) sends its Python test runs to the decider.
+- Round 279 (Opus 8, Sol 10): the walk passed over a link it could not resolve yet (`tests/pkg ->
+  __pycache__/../../../other/pkg`, which the run brings to life, reproduced with unittest): a dangling link counts, and
+  a named one is tested as a link before it is resolved.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

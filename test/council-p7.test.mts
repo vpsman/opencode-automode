@@ -4073,3 +4073,19 @@ test("round 278 (Sol, Opus): the link walk passes over nothing but .git", async 
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 279 (Opus): a link the walk cannot resolve yet counts", async () => {
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
+  fs.writeFileSync(path.join(repo, "tests/test_a.py"), "");
+  try {
+    assert.equal(await decide("python3 -m unittest"), "allow");
+    fs.symlinkSync("__pycache__/../../../other/pkg", path.join(repo, "tests/pkg"));
+    for (const c of ["python3 -m unittest", "python3 -m unittest discover -s tests", "pytest", "pytest tests"]) assert.notEqual(await decide(c), "allow", c);
+    fs.rmSync(path.join(repo, "tests/pkg"));
+    fs.symlinkSync("nowhere/x", path.join(repo, "dangling"));
+    assert.notEqual(await decide("pytest dangling"), "allow");
+  } finally {
+    for (const f of ["tests", "dangling"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});

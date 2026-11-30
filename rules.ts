@@ -6920,7 +6920,9 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
         } catch {}
         // (Round 277, Opus: any link out counts, whatever it holds: pytest runs `test*.txt` doctests and reads its
         // config through links too.)
-        if (real !== undefined && !isLocal(real, scope)) return path.relative(root, p);
+        // (Round 279, Opus: and one that does not resolve yet, `tests/pkg -> __pycache__/../../../other/pkg`, which the
+        // run itself may bring to life, reproduced with unittest.)
+        if (real === undefined || !isLocal(real, scope)) return path.relative(root, p);
       // (Round 278, Sol, Opus: nothing is passed over but `.git`: config's testpaths, addopts and pythonpath, a
       // PYTHONPATH assignment, a named file's own directory and an in-project link all lead a runner into a directory a
       // skip list would hide. A virtualenv or node_modules in the tree makes the walk find its links out or run past
@@ -7039,8 +7041,10 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       const p = path.resolve(scope.cwd, d);
       let out = false;
       try {
+        // (Round 279, Opus: the link test first, so a dangling named link counts too.)
+        out = fs.lstatSync(p.replace(/\/+$/, "")).isSymbolicLink();
         const real = fs.realpathSync(p);
-        out = fs.lstatSync(p.replace(/\/+$/, "")).isSymbolicLink() || (!isLocal(real, scope) && real !== "/dev/null" && !systemPlace(real));
+        out ||= !isLocal(real, scope) && real !== "/dev/null" && !systemPlace(real);
       } catch {}
       if (out) return classify(`${name} collects from ${d}, a link or a place outside the project`);
     }
