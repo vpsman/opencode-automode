@@ -608,6 +608,28 @@ const FILE_SCHEME = /(^|[^a-z0-9+.-])file:/i;
 // 'lnk#x'`, written or built at run time; not a test-name or test-path pattern's value, `-t 'does x?'`.
 const PATTERN_OPT = /^(-t|-g|-f|--testNamePattern|--test-name-pattern|--grep|--fgrep|--testPathPattern|--testPathIgnorePatterns|--test-path-pattern)$/;
 const loaderCut = (name: string, w: string, before: string | undefined) => JS_RUNNERS.test(name) && /[?#\x00-\x1f]/.test(w) && !PATTERN_OPT.test(before ?? "") && !/^(--testNamePattern|--test-name-pattern|--grep|--fgrep|--testPathPattern|--test-path-pattern|-t|-g)=/.test(w);
+// (Round 283.) Whether a package.json's entry fields (`main`, `module`, `browser`, `exports`, in any depth) name a
+// file outside its package, absolute or through `..`. Links inside the
+// package are audited apart.
+function entryLeavesPackage(file: string): boolean {
+  let json: unknown;
+  try {
+    json = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    // (One that does not parse makes Node fail, loading nothing.)
+    return false;
+  }
+  if (!json || typeof json !== "object") return false;
+  const out: string[] = [];
+  const collect = (v: unknown): void => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach(collect);
+    else if (v && typeof v === "object") Object.values(v).forEach(collect);
+  };
+  for (const k of ["main", "module", "browser", "exports"]) collect((json as Record<string, unknown>)[k]);
+  return out.some((v) => v.startsWith("/") || /(^|[\/\\])\.\.([\/\\]|$)/.test(v) || /^[a-z]:/i.test(v) || /^file:/i.test(v));
+}
+
 // (Mythos round 281.) The extensions Node, mocha, vitest and bun try on a module name given without one.
 const NODE_EXTENSIONS = [".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".tsx", ".jsx", ".json", ".node"];
 // (Round 265.) The runners that may hand a word to node as a module specifier.
@@ -7484,27 +7506,79 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
         };
         // (Round 282, Opus: tsx and vite try `x.ts` for a missing `x.js`.)
         const tsTwin = /\.(c|m)?jsx?$/.test(base) ? [base.replace(/\.(c|m)?js(x?)$/, ".$1ts$2")] : [];
-        // (Round 282, Opus: a relative directory holding a package.json is read through its `main`, which may lead
-        // anywhere, reproduced with node: the decider's, unread.)
-        const relative = /^(\.{1,2}(\/|$)|\/)/.test(base) || base.includes("/");
-        if (relative && isDir(path.resolve(scope.cwd, base)) && exists(path.resolve(scope.cwd, base, "package.json"))) verdict ??= classify(`${name} names ${base}, a directory whose package.json says what loads`);
-        const candidates = [...NODE_EXTENSIONS.map((e) => base + e), ...NODE_EXTENSIONS.map((e) => path.join(base, "index" + e)), ...tsTwin].map((c) => path.resolve(scope.cwd!, c));
-        // (Round 282, Sol: a bare name is looked up in node_modules, from the call's directory up to the root: the
-        // package itself, its extensions and index files, and its package.json `main`.)
-        if (!/^(\.{1,2}(\/|$)|\/|~|-)/.test(base)) {
-          for (let d = scope.cwd, k = 0; d && k < 64; k++) {
-            const nm = path.join(d, "node_modules", base);
-            if (exists(nm)) candidates.push(nm);
-            candidates.push(...NODE_EXTENSIONS.map((e) => nm + e), ...NODE_EXTENSIONS.map((e) => path.join(nm, "index" + e)));
+        // (Round 283, Opus, Sol, closed bluntly as Node's resolution kept finding one more rule: a package's `main`,
+        // `exports`, `module`, a scoped name, a folder named without a slash, node_modules above the root. A word that
+        // names a directory in any spelling is the decider's where it holds a package.json, and its links are
+        // audited otherwise; a bare or scoped name is looked up in node_modules up to `/` and in ~/.node_modules and
+        // ~/.node_libraries: a package outside the project, or that is a link, is the decider's, and a package's
+        // links are audited, a link out the decider's and a link to a credential an ask.)
+        const audit = (dir: string, what: string): Verdict | undefined => {
+          let budget = 5000;
+          const stack = [dir];
+          while (stack.length) {
+            const d = stack.pop()!;
+            let entries: fs.Dirent[];
             try {
-              const main = JSON.parse(fs.readFileSync(path.join(nm, "package.json"), "utf8")).main;
-              if (typeof main === "string") {
-                const m = path.resolve(nm, main);
-                candidates.push(m, ...NODE_EXTENSIONS.map((e) => m + e), ...NODE_EXTENSIONS.map((e) => path.join(m, "index" + e)));
-              }
-            } catch {}
-            if (d === scope.root || path.dirname(d) === d) break;
+              entries = fs.readdirSync(d, { withFileTypes: true });
+            } catch {
+              continue;
+            }
+            for (const e of entries) {
+              if (--budget < 0) return classify(`${name} loads ${what}, a package too large for the check to read`);
+              const p = path.join(d, e.name);
+              if (e.isSymbolicLink()) {
+                let real: string | undefined;
+                try {
+                  real = fs.realpathSync(p);
+                } catch {}
+                if (real === undefined) return classify(`${name} loads ${what}, which holds ${p}, a link that does not resolve`);
+                if (isSecretPath(real) || isGuarded(real, scope)) return criticalAsk(`${name} reads a credential file: ${p}`);
+                if (!isLocal(real, scope)) return classify(`${name} loads ${what}, which holds ${p}, a link out of the project`);
+              // (A `.bin` holds the executables' links, not modules a require loads.)
+              } else if (e.isDirectory() && e.name !== ".bin") stack.push(p);
+            }
+          }
+          return undefined;
+        };
+        const asDir = path.resolve(scope.cwd, base);
+        if (isDir(asDir)) {
+          if (exists(path.join(asDir, "package.json")) && entryLeavesPackage(path.join(asDir, "package.json"))) verdict ??= classify(`${name} names ${base}, a directory whose package.json loads a file outside it`);
+          const found = audit(asDir, base);
+          if (found && found.action === "ask" && (found as { critical?: boolean }).critical) return found;
+          if (found) verdict ??= found;
+        }
+        const candidates = [...NODE_EXTENSIONS.map((e) => base + e), ...NODE_EXTENSIONS.map((e) => path.join(base, "index" + e)), ...tsTwin].map((c) => path.resolve(scope.cwd!, c));
+        const bare = /^@[\w.-]+\/[\w.-]/.test(word) ? word : /^(\.{1,2}(\/|$)|\/|~|-)/.test(base) ? undefined : base;
+        if (bare !== undefined) {
+          const pkgName = bare.startsWith("@") ? bare.split("/").slice(0, 2).join("/") : bare.split("/")[0];
+          const dirs: string[] = [];
+          for (let d = scope.cwd, k = 0; d && k < 64; k++) {
+            dirs.push(path.join(d, "node_modules"));
+            if (path.dirname(d) === d) break;
             d = path.dirname(d);
+          }
+          dirs.push(path.join(HOME, ".node_modules"), path.join(HOME, ".node_libraries"));
+          for (const nmDir of dirs) {
+            const sub = path.join(nmDir, bare);
+            candidates.push(sub, ...NODE_EXTENSIONS.map((e) => sub + e));
+            const pkg = path.join(nmDir, pkgName);
+            if (!exists(pkg)) continue;
+            let real: string | undefined;
+            try {
+              real = fs.realpathSync(pkg);
+            } catch {}
+            if (real === undefined || !isLocal(real, scope)) {
+              verdict ??= classify(`${name} loads ${bare} from ${pkg}, outside the project or a link that does not resolve`);
+              break;
+            }
+            if (exists(path.join(pkg, "package.json")) && entryLeavesPackage(path.join(pkg, "package.json"))) {
+              verdict ??= classify(`${name} loads ${bare}, whose package.json loads a file outside it`);
+              break;
+            }
+            const found = audit(pkg, bare);
+            if (found && (found as { critical?: boolean }).critical) return found;
+            if (found) verdict ??= found;
+            break;
           }
         }
         for (const cand of candidates) {

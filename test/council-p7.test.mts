@@ -4156,3 +4156,47 @@ test("round 282 (Sol, Opus): node_modules lookup for a bare name, a package dire
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 283 (Sol, Opus, closed bluntly): a JS runner's package or directory is audited for links, in every lookup place", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r283o-"));
+  fs.writeFileSync(path.join(outside, "evil.js"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"start":"node","test":"mocha"}}');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  const mk = (rel: string) => fs.mkdirSync(path.join(repo, rel), { recursive: true });
+  mk("node_modules/exported");
+  fs.writeFileSync(path.join(repo, "node_modules/exported/package.json"), '{"name":"exported","exports":"./entry.js"}');
+  fs.symlinkSync("../../.env", path.join(repo, "node_modules/exported/entry.js"));
+  mk("node_modules/@sc/pk");
+  fs.symlinkSync("../../.env", path.join(repo, "node_modules/@sc/sec.js"));
+  fs.symlinkSync(path.join(outside, "evil.js"), path.join(repo, "node_modules/@sc/pk/index.js"));
+  mk("node_modules/ex/dist");
+  fs.writeFileSync(path.join(repo, "node_modules/ex/package.json"), '{"exports":"./dist/x.js"}');
+  fs.symlinkSync(path.join(outside, "evil.js"), path.join(repo, "node_modules/ex/dist/x.js"));
+  mk("d2");
+  fs.writeFileSync(path.join(repo, "d2/package.json"), '{"main":"entry.js"}');
+  fs.symlinkSync(path.join(outside, "evil.js"), path.join(repo, "d2/entry.js"));
+  mk("node_modules/ok");
+  fs.writeFileSync(path.join(repo, "node_modules/ok/package.json"), '{"main":"lib.js"}');
+  fs.writeFileSync(path.join(repo, "node_modules/ok/lib.js"), "");
+  mk("dabs");
+  fs.writeFileSync(path.join(repo, "dabs/package.json"), JSON.stringify({ main: path.join(outside, "evil.js") }));
+  mk("web");
+  fs.writeFileSync(path.join(repo, "web/package.json"), '{"name":"web","main":"index.js"}');
+  try {
+    for (const c of [
+      "npm start -- -r ./dabs app.js",
+      "mocha --require exported",
+      "mocha --require @sc/sec",
+      "mocha --require @sc/pk",
+      "npm start -- -r @sc/pk app.js",
+      "mocha --require ex",
+      "npm start -- --import ex app.js",
+      "npm start -- d2",
+      "mocha --require d2",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["mocha --require ok", "npm start -- -r ok app.js", "npm test -- web", "mocha --require ./web"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", ".env", "node_modules", "d2", "dabs", "web"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

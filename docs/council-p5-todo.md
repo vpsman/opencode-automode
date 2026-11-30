@@ -1230,6 +1230,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `main` (`-r ./d2`, reproduced with node, `.env` printed), tsx and vite try `x.ts` for `x.js`: the node_modules lookup
   is followed up to the root (extensions, index files and `main`), a relative directory holding a package.json is the
   decider's unread, and a `.js` word's `.ts` twin is a candidate too.
+- Round 283 (Opus 6, Sol 8), closed bluntly: Node's resolution kept finding one more rule (a package's `exports`, a
+  scoped `@sc/pk` name, a folder named without a slash, node_modules above the root; reproduced with node). A JS
+  runner's word naming a directory in any spelling is the decider's where it holds a package.json and its links are
+  audited otherwise; a bare or scoped name is looked up in node_modules up to `/` and in ~/.node_modules and
+  ~/.node_libraries, a package outside the project or that is a link is the decider's, and a package's links are
+  audited (a link out the decider's, a link to a credential an ask, a package too large to read the decider's).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
