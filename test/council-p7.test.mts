@@ -3720,3 +3720,22 @@ test("round 267 (Opus): a JS runner's bare word with a query or a fragment is th
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 268 (Sol, Opus): a run-time value a module loader may cut is the decider's too", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r268o-"));
+  fs.writeFileSync(path.join(outside, "evil.mjs"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","type":"module","scripts":{"test":"vitest run"}}');
+  fs.symlinkSync(path.join(outside, "evil.mjs"), path.join(repo, "lnk"));
+  try {
+    for (const c of [
+      'npm test -- --setupFiles "${R268_UNSET:-lnk#x}"',
+      'npm test -- --setupFiles="${R268_UNSET:-lnk#x}"',
+      'npm test -- --globalSetup "${R268_UNSET:-lnk#x}"',
+      'pnpm test -- --setupFiles "${R268_UNSET:-lnk#x}"',
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ['npm test -- -t "${R268_UNSET:-does x#y}"', 'npm test -- --setupFiles "${R268_UNSET:-setup.js}"']) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

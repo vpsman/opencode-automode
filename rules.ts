@@ -604,6 +604,10 @@ function hiddenUrl(w: string): boolean {
 
 // (Round 264, Opus.) A `file:` the tab or newline the URL parser drops hides, `'--import fi<TAB>le:x'`, in a list too.
 const FILE_SCHEME = /(^|[^a-z0-9+.-])file:/i;
+// (Round 267, 268.) A JS runner's word a module loader may cut at a query, a fragment or a control, `--setupFiles
+// 'lnk#x'`, written or built at run time; not a test-name or test-path pattern's value, `-t 'does x?'`.
+const PATTERN_OPT = /^(-t|-g|-f|--testNamePattern|--test-name-pattern|--grep|--fgrep|--testPathPattern|--testPathIgnorePatterns|--test-path-pattern)$/;
+const loaderCut = (name: string, w: string, before: string | undefined) => JS_RUNNERS.test(name) && /[?#\x00-\x1f]/.test(w) && !PATTERN_OPT.test(before ?? "") && !/^(--testNamePattern|--test-name-pattern|--grep|--fgrep|--testPathPattern|--test-path-pattern|-t|-g)=/.test(w);
 // (Round 265.) The runners that may hand a word to node as a module specifier.
 const JS_RUNNERS = /^(npm|pnpm|yarn|bun|npx|pnpx|bunx|deno|node|nodejs|tsx|ts-node|mocha|jest|vitest|ava|tap)$/;
 // (Round 265, Opus.) A word as the URL parser decodes it, `./%2eenv` is `./.env`; the word itself where it holds no
@@ -7163,6 +7167,8 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       const value = scriptArg ? bashLike(plain) : "";
       if (value === undefined) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time whose value the check cannot read`);
       else if (/[*?[]/.test(value)) verdict ??= classify(`${name} is given ${args[k]}, whose value holds a glob`);
+      // (Round 268, Sol, Opus: and round 267's reading of a value built at run time, `--setupFiles "${S:-lnk#x}"`.)
+      else if (loaderCut(name, value, args[k - 1])) verdict ??= classify(`${name} is given ${args[k]}, whose value a module loader may cut at a query, a fragment or a control`);
       // (Round 243, Sol: and a value whose spelling a written word's gate sends to the decider, a quote, a
       // backslash, a `~user`, `--config="$CFG"` holding `{"rootDir":"\u006cnk"}`, goes there too.)
       else if (value.split(/\s+/).some((part) => !plainSpelling(part))) verdict ??= classify(`${name} is given ${args[k]}, whose value is in a spelling the check does not read in full`);
@@ -7222,8 +7228,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Round 267, Opus: a bare name with `?` or `#` too, `vitest run --setupFiles 'lnk?x'`: vite cuts the id at `?`
     // or `#` and follows the link. Every JS runner word holding one, or a control, is the decider's but a test-name or
     // test-path pattern's value, `-t 'does x?'`, `--grep 'a#b'`.)
-    const PATTERN_OPT = /^(-t|-g|-f|--testNamePattern|--test-name-pattern|--grep|--fgrep|--testPathPattern|--testPathIgnorePatterns|--test-path-pattern)$/;
-    if (JS_RUNNERS.test(name) && /[?#\x00-\x1f]/.test(a) && !PATTERN_OPT.test(args[k - 1] ?? "") && !/^(--testNamePattern|--test-name-pattern|--grep|--fgrep|--testPathPattern|--test-path-pattern|-t|-g)=/.test(a)) verdict ??= classify(`${name} is given ${JSON.stringify(a.slice(0, 80))}, a word a module loader may cut at a query, a fragment or a control`);
+    if (loaderCut(name, a, args[k - 1])) verdict ??= classify(`${name} is given ${JSON.stringify(a.slice(0, 80))}, a word a module loader may cut at a query, a fragment or a control`);
     // (An option word itself is no place; its values are.)
     read(a, 0, true, !a.startsWith("-"));
     // (Round 8 cross-checks, Opus, Sol: and each brace alternative as a word of its own, so that

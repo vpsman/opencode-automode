@@ -1162,6 +1162,8 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   vite cuts its id at `?`/`#` (`vitest run --setupFiles 'lnk?x'`): every JS runner word holding `?`, `#` or a control is
   the decider's but a test-name or test-path pattern's value (`-t 'does x?'`). Accepted over-ask: a positional
   pattern with `?` (`jest 'foo?'`).
+- Round 268 (Opus 8, Sol 8): round 267's reading missed a value built at run time (`npm test -- --setupFiles
+  "${S:-lnk#x}"`): the same test (rules.ts `loaderCut`) holds for the filled-in value.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
