@@ -4437,3 +4437,13 @@ test("round 293 (Opus, Sol): pytest's other names stay unknown programs, and a p
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 294 (Opus): `bundle -V` is Bundler's verbose, and yarn with options alone installs", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"postinstall":"x"}}');
+  try {
+    for (const c of ["bundle -V", "cd /tmp && bundle -V", "yarn --frozen-lockfile", "yarn --immutable", "yarn --frozen-lockfile --silent", "yarn --offline --immutable", "yarn -s --immutable", "yarn -V"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["bundle --version", "bundle --help", "yarn -v", "yarn --version", "yarn --help", "npm --version", "pdm -V"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "package.json"), { force: true });
+  }
+});

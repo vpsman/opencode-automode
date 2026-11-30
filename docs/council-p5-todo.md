@@ -1405,3 +1405,7 @@ status --json hosts`. Relieved by review 7: `n=5; head -n$n a`, `cmake -DCMAKE_B
   (`-o addopts=`, `@file`, `--pyargs`, abbreviations, change time): the renaming is dropped, they stay unknown
   programs, the decider's. A project tool's lone help or version word returned before its places were read
   (`cd ../outside && ctest -V`, ctest's `-V` being verbose): it is read after them.
+- Round 294 (Opus 8, Sol 10): `bundle -V` (Bundler's verbose, whose default command installs) took the lone help or
+  version shortcut as a runner: a runner known only as one takes `--version` and `--help` alone. `yarn
+  --frozen-lockfile`, `yarn --immutable` were read as options with no subcommand, which install nothing: for yarn
+  they install, as bare `yarn` does; only `-v`, `--version`, `-h`, `--help` alone stay.

@@ -4045,10 +4045,13 @@ export function withoutGlobals(manager: string, args: string[]): string[] | unde
 function installProblem(manager: string, managerArgs: string[], placeOk?: (dir: string) => boolean): string | undefined {
   // A version or help query alone installs nothing. (Round 37, Mythos: with more words `-v` is
   // verbose for pip, cargo and uv, `pip -v install x`; the subcommand is read as usual.)
-  if (managerArgs.length === 1 && /^(-v|-V|--version|-h|--help)$/.test(managerArgs[0])) return undefined;
+  // (Round 294, Opus: yarn with no subcommand installs, and classic ignores an option it does not know: for it only
+  // `-v`, `--version`, `-h`, `--help` alone.)
+  if (managerArgs.length === 1 && (manager === "yarn" ? /^(-v|--version|-h|--help)$/ : /^(-v|-V|--version|-h|--help)$/).test(managerArgs[0])) return undefined;
   const at = afterGlobals(manager, managerArgs, placeOk);
   // Options with no subcommand at all (`npm --version`) install nothing.
-  if (typeof at === "string") return managerArgs.some((a) => !a.startsWith("-")) ? at : undefined;
+  // (Round 294, Opus: but yarn's do, `yarn --frozen-lockfile`, `yarn --immutable`, the CI install.)
+  if (typeof at === "string") return managerArgs.some((a) => !a.startsWith("-")) ? at : manager === "yarn" ? "yarn without a subcommand installs packages" : undefined;
   const sub = managerArgs[at];
   // The traversal finds the program a runner subcommand runs only right after the manager.
   if (at > 0 && sub !== undefined && RUNNERS[manager] === sub) return `${manager} with options before its subcommand`;

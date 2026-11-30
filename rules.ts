@@ -4980,7 +4980,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // no project root only npm's and pnpm's `--version`.)
   // (Round 293, Sol: and a project tool's only after its places are read, `cd ../outside && ctest -V` runs tests
   // there, ctest's `-V` being verbose.)
-  if (args.length === 1 && /^(--version|--help|-V|-h)$/.test(args[0]) && (PROJECT_TOOLS.has(name) ? (scope.root ? !/^(pytest|jest|vitest|mocha|ava|tap)$/.test(name) : /^(npm|pnpm)$/.test(name) && args[0] === "--version") : READ_ONLY.has(name) || !!SUBCOMMANDS[name] || !!RUNNERS[name] || INTERPRETERS.has(name))) {
+  // (Round 294, Opus: a runner known only as one takes the long words alone, `bundle -V` being Bundler's verbose,
+  // which installs.)
+  if (args.length === 1 && /^(--version|--help|-V|-h)$/.test(args[0]) && (PROJECT_TOOLS.has(name) ? (scope.root ? !/^(pytest|jest|vitest|mocha|ava|tap)$/.test(name) : /^(npm|pnpm)$/.test(name) && args[0] === "--version") : READ_ONLY.has(name) || !!SUBCOMMANDS[name] || INTERPRETERS.has(name) || (!!RUNNERS[name] && args[0].startsWith("--")))) {
     const places = PROJECT_TOOLS.has(name) ? projectToolPlaces(name, args, scope, dyn) : undefined;
     return places ? worst(verdict, places) : verdict;
   }
