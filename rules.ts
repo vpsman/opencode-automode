@@ -7283,7 +7283,11 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // place it reads code from.)
   const tmpOut = (p: string | undefined) => !!p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined;
   if (tmpOut(scope.cwd)) return classify(`${name} runs in ${scope.cwd}, a temp directory another program may have filled`);
-  const OUT_OPT = new RegExp(`^(${/^(go|gcc|g\+\+|cc|c\+\+|clang|clang\+\+)$/.test(name) ? "-o|" : ""}--junitxml|--junit-xml|--outputFile|--outfile|--json-report-file|--basetemp)$`);
+  // (Round 303, Opus, closed bluntly as the write-target reading kept circling (rounds 297-303): clang's
+  // `-Xopenmp-target=T -o /tmp/x/evil.c` takes `-o` as a value with an `=` already given, compiling the file after
+  // it: a C compiler's `-o` is no write target; go build's `-o` stays, as go's flag package reads `=` as a complete
+  // value (accepted over-ask: `gcc -o /tmp/a a.c`).)
+  const OUT_OPT = new RegExp(`^(${name === "go" ? "-o|" : ""}--junitxml|--junit-xml|--outputFile|--outfile|--json-report-file|--basetemp)$`);
   // (Round 297, Mythos: and every place the reader below resolves into a temp directory outside the project, through
   // a link, `..`, a file URL or an environment value, `make -flnk/Makefile`, `-f../tmp/x/Makefile`, `--import
   // file:tmp/x.mjs`, `npm test -- $MYT` (reproduced with make), but a pure write target's value.)

@@ -1324,6 +1324,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 302 (Opus 8, Sol 10), closed bluntly as go test's own words kept circling (rounds 299-302; `go test . -v -run
   -o extra -o /tmp/x/cfg`, where `-o` is `-run`'s value): go test's words exempt no write target, only go build's
   `-o` (accepted over-ask: `go test -o /tmp/t.test ./...`).
+- Round 303 (Opus 8, Sol 10), closed bluntly as the write-target reading kept circling (rounds 297-303): clang's
+  `-Xopenmp-target=T -o /tmp/x/evil.c` takes `-o` as a value though an `=` is given, compiling the file after it: a C
+  compiler's `-o` is no write target (accepted over-ask: `gcc -o /tmp/a a.c`); go build's `-o` and pytest's and
+  jest's report options stay.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
