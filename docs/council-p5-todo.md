@@ -1167,6 +1167,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 269 (Opus 8, Sol 10): a Python module name a test runner imports was never placed (`python3 -m unittest
   ld.evil`, `pytest -p ld.evil`, `-W error::ld.evil.Warn`, reproduced with unittest): where a prefix of it, as a
   package directory or a `.py` file, is a link or leads out of the project, the decider's.
+- Round 270 (Opus 8, Sol 8): round 269 left out a package's `__init__.py` (`python3 -m unittest pk.ok`, reproduced),
+  skipped a name that is no identifier (`-p my-ld.evil`, `' ld.evil'`, which `__import__` takes), and did not read `-W`
+  in a cluster (`-vW ...`): each prefix's `__init__.py` and compiled siblings are checked, a pytest plugin or warning
+  category that is no plain dotted identifier is the decider's, and so is a cluster holding `W`. Open for the
+  maintainer: modules a test runner's discovery collects through a link (`python3 -m pytest` collecting
+  `tests/test_evil.py -> /outside/evil.py`; main allows it too).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

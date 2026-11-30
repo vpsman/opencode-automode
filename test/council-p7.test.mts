@@ -3768,3 +3768,36 @@ test("round 269 (Opus): a Python module name through a link out of the project i
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 270 (Sol, Opus): a package's __init__.py, a name that is no identifier, and -W in a cluster", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r270o-"));
+  fs.writeFileSync(path.join(outside, "__init__.py"), "");
+  fs.writeFileSync(path.join(outside, "evil.py"), "");
+  fs.symlinkSync(outside, path.join(repo, "ld"));
+  fs.symlinkSync(outside, path.join(repo, "my-ld"));
+  fs.mkdirSync(path.join(repo, "pk"), { recursive: true });
+  fs.symlinkSync(path.join(outside, "evil.py"), path.join(repo, "pk/__init__.py"));
+  fs.writeFileSync(path.join(repo, "pk/ok.py"), "");
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
+  fs.writeFileSync(path.join(repo, "tests/test_x.py"), "");
+  try {
+    for (const c of [
+      "python3 -m unittest pk.ok",
+      "python3 -m unittest pk",
+      "python3 -m pytest -p pk.ok",
+      "pytest -p pk",
+      "pytest -W error::pk.Warn",
+      "python3 -m pytest -p my-ld.evil",
+      "python3 -m pytest -W 'error::my-ld.evil.Warn'",
+      "python3 -m pytest -p ' ld.evil'",
+      "python3 -m pytest -W 'error:: ld.evil.Warn'",
+      "python3 -m pytest -vW error::ld.evil.Warn",
+      "python3 -m pytest -vWerror::ld.evil.Warn",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["python3 -m unittest tests.test_x", "python3 -m unittest discover -s tests -p 'test_*.py'", "pytest -W 'ignore::DeprecationWarning:myapp.*'", "pytest -p no:cacheprovider"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["ld", "my-ld", "pk", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

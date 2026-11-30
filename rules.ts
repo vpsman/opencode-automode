@@ -6900,19 +6900,35 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // is a link or leads out of the project, the decider's.)
   if (/^(pytest|py\.test|python3?(\.\d+)? -m (pytest|unittest))$/.test(name) && scope.cwd) {
     const unittest = / -m unittest$/.test(name);
+    // (Round 270, Opus: `__import__` takes any name, `my-ld.evil`, `' ld.evil'` stripped: a pytest plugin or warning
+    // category that is no plain dotted identifier is the decider's; a unittest operand, which also takes patterns and
+    // paths, keeps its other readings. And `-W` in a short cluster, `-vW x`, is the decider's.)
     const modules: string[] = [];
+    const strict: string[] = [];
     for (const [k, a] of args.entries()) {
-      if (unittest && !a.startsWith("-")) modules.push(a);
-      if (/^(-p|--plugin)$/.test(args[k - 1] ?? "") && !a.startsWith("-")) modules.push(a.replace(/^no:/, ""));
-      if (/^-p[^-]/.test(a)) modules.push(a.slice(2).replace(/^no:/, ""));
+      if (unittest && !a.startsWith("-") && !/^(-p|--pattern|-s|--start-directory|-t|--top-level-directory|-k)$/.test(args[k - 1] ?? "")) modules.push(a);
+      if (/^(-p|--plugin)$/.test(args[k - 1] ?? "") && !unittest) strict.push(a.replace(/^no:/, ""));
+      if (/^-p[^-]/.test(a) && !unittest) strict.push(a.slice(2).replace(/^no:/, ""));
+      if (!unittest && /^-[A-Za-z]+W/.test(a)) return classify(`${name} ${a}: a -W in an option cluster the check does not read`);
       const w = /^(-W|--pythonwarnings)$/.test(args[k - 1] ?? "") ? a : /^-W./.test(a) ? a.slice(2) : /^--pythonwarnings=/.test(a) ? a.slice(a.indexOf("=") + 1) : undefined;
-      if (w !== undefined) modules.push(...w.split(":").slice(2, 4));
+      // (Only the category is imported; the module field is a regex.)
+      if (w !== undefined) strict.push(w.split(":")[2] ?? "");
     }
-    for (const mod of modules) {
+    for (const mod of strict) if (mod !== "" && !/^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/.test(mod)) return classify(`${name} imports ${JSON.stringify(mod)}, a module name the check does not place`);
+    for (const mod of [...modules, ...strict]) {
       if (!/^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/.test(mod)) continue;
       const parts = mod.split(".");
       for (let i = 1; i <= parts.length; i++) {
-        for (const rel of [parts.slice(0, i).join("/"), parts.slice(0, i).join("/") + ".py"]) {
+        // (Round 270, Sol, Opus: and a package's `__init__.py`, which runs first, and a compiled module beside it.)
+        const stem = parts.slice(0, i).join("/");
+        const siblings = (() => {
+          try {
+            return fs.readdirSync(path.resolve(scope.cwd!, path.dirname(stem))).filter((e) => e.startsWith(path.basename(stem) + ".")).map((e) => path.join(path.dirname(stem), e));
+          } catch {
+            return [];
+          }
+        })();
+        for (const rel of [stem, stem + ".py", stem + "/__init__.py", ...siblings]) {
           const p = path.resolve(scope.cwd, rel);
           let link = false;
           try {
