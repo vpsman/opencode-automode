@@ -4355,3 +4355,28 @@ test("round 287 (Sol, Opus): node --test takes the link walk, yarn and bun keep 
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 288 (Opus): the link walk covers every allowedPaths directory", async () => {
+  const A = fs.realpathSync(fs.mkdtempSync(path.join(base, "r288a-")));
+  const outside = fs.mkdtempSync(path.join(base, "r288o-"));
+  fs.writeFileSync(path.join(outside, "evil.test.js"), "");
+  fs.mkdirSync(path.join(A, "tests"), { recursive: true });
+  fs.mkdirSync(path.join(A, "pkg"), { recursive: true });
+  fs.writeFileSync(path.join(A, "pkg/__init__.py"), "");
+  const guardA: Guard = { ...guard, allowedPaths: [A] };
+  const decideA = async (c: string) => (await decideShell(guardA, new SessionState(repo), repo, c)).effect;
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  try {
+    for (const c of [`cd ${A} && node --test`, `cd ${A} && pytest`, "node --test", "pytest"]) assert.equal(await decideA(c), "allow", `${c} (no link)`);
+    fs.symlinkSync(path.join(outside, "evil.test.js"), path.join(A, "tests/a.test.js"));
+    for (const c of [`cd ${A} && node --test`, `cd ${A} && pytest`, `cd ${A} && python3 -m unittest`, "node --test", "pytest"]) assert.notEqual(await decideA(c), "allow", c);
+    fs.rmSync(path.join(A, "tests/a.test.js"));
+    fs.symlinkSync(path.join(A, "pkg"), path.join(repo, "tests/ext"));
+    fs.symlinkSync(path.join(outside, "evil.test.js"), path.join(A, "pkg/test_e.py"));
+    for (const c of ["python3 -m unittest", "pytest", "npm test"]) assert.notEqual(await decideA(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "tests"), { recursive: true, force: true });
+    fs.rmSync(A, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

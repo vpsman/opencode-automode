@@ -6930,7 +6930,9 @@ const PROJECT_VALUE_OPTIONS: Record<string, string[]> = {
 // large to walk" past the budget; undefined where there is none. Only `.git` is passed over.
 function projectLinkOut(root: string, scope: Scope): string | undefined {
   let budget = 20000;
-  const stack = [root];
+  // (Round 288, Opus: and every allowedPaths directory, which counts as the project and which a link may lead into,
+  // `cd A && node --test`, `tests/ext -> A/pkg`, reproduced with node and unittest.)
+  const stack = [root, ...scope.allowed.filter((d) => !within(d, root))];
   while (stack.length) {
     const dir = stack.pop()!;
     let entries: fs.Dirent[];
@@ -7291,11 +7293,17 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     if (k < 0) return false;
     if (k > 0 && /^-[^=]*$/.test(args[k - 1])) return true;
     if (/^(yarn|bun)$/.test(name)) {
-      let scripts: Record<string, unknown> = {};
-      try {
-        scripts = JSON.parse(fs.readFileSync(path.join(scope.cwd ?? scope.root ?? ".", "package.json"), "utf8").replace(/^\uFEFF/, "")).scripts ?? {};
-      } catch {}
-      return !YARN_BUN_NO_SCRIPT.test(args[k]) || Object.hasOwn(scripts, args[k]);
+      // (Round 288, Opus: from the call's directory up to the root, as an older bun finds the root package.json.)
+      let named = false;
+      for (let d = scope.cwd ?? scope.root ?? ".", n = 0; n < 64; n++) {
+        try {
+          const scripts = JSON.parse(fs.readFileSync(path.join(d, "package.json"), "utf8").replace(/^\uFEFF/, "")).scripts ?? {};
+          if (Object.hasOwn(scripts, args[k])) named = true;
+        } catch {}
+        if (!scope.root || d === scope.root || !within(d, scope.root) || path.dirname(d) === d) break;
+        d = path.dirname(d);
+      }
+      return !YARN_BUN_NO_SCRIPT.test(args[k]) || named;
     }
     return !NO_SCRIPT.test(args[k]);
   };

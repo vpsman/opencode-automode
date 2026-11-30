@@ -1267,6 +1267,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   reproduced with node 24): it takes the walk; yarn 2+ and bun run a script by a name npm keeps for a builtin (`yarn
   ls`, `yarn audit`): for them only a short core set runs no script, and only where package.json has no script by that
   name; a temp path is read normalized (`/../tmp/x` in a list).
+- Round 288 (Opus 8, Sol 10): the link walk covered the git root only, while an allowedPaths directory counts as the
+  project and a link into one as local (`cd A && node --test`, `tests/ext -> A/pkg`, reproduced with node and
+  unittest): every allowedPaths directory is walked too. And yarn's and bun's script names are read from each
+  package.json up to the root.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
