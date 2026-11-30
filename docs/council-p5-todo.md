@@ -1321,6 +1321,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   flag (`go test . -v extra -o /tmp/x/cfg`), where the exemption still read `-o` as go's: its own words end at the
   first plain word after the package list and a flag, but `-o`'s own value (accepted over-ask: `go test . -run X -o
   /tmp/t`).
+- Round 302 (Opus 8, Sol 10), closed bluntly as go test's own words kept circling (rounds 299-302; `go test . -v -run
+  -o extra -o /tmp/x/cfg`, where `-o` is `-run`'s value): go test's words exempt no write target, only go build's
+  `-o` (accepted over-ask: `go test -o /tmp/t.test ./...`).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -4494,7 +4494,7 @@ test("round 299 (Opus): a write target's value is exempt only among the tool's o
   fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"start":"node a.js","build":"node b.js","test":"node t.js"}}');
   try {
     for (const c of ["go run . -o /tmp/x/cfg", "go run ./cmd/gen -o /tmp/x/in.yaml", "go run . --basetemp /tmp/x", "npm run build -- --outfile /tmp/x/in.js", "npm start -- --outputFile /tmp/x/a", "npm test -- --junitxml /tmp/x/a", "cargo run -- --outfile /tmp/x/a", "go test . -args -o /tmp/x", "pytest -- --junitxml /tmp/r.xml"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["go build -o /tmp/bin .", "go test -o /tmp/t.test ./...", "gcc -o /tmp/a a.c", "pytest --junitxml=/tmp/r.xml", "pytest --basetemp /tmp/bt", "jest --outputFile /tmp/o.json"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["go build -o /tmp/bin .", "gcc -o /tmp/a a.c", "pytest --junitxml=/tmp/r.xml", "pytest --basetemp /tmp/bt", "jest --outputFile /tmp/o.json"]) assert.equal(await decide(c), "allow", c);
   } finally {
     fs.rmSync(path.join(repo, "package.json"), { force: true });
   }
@@ -4502,10 +4502,15 @@ test("round 299 (Opus): a write target's value is exempt only among the tool's o
 
 test("round 300 (Sol): an output option that may be another option's value exempts nothing", async () => {
   for (const c of ["go test -run -o /tmp/x/example_test.go", "go test -run=-o /tmp/x/example_test.go", "gcc -I -o /tmp/a a.c", "pytest -k --junitxml=/tmp/r.xml", "go -C test run . -o /tmp/x/cfg"]) assert.notEqual(await decide(c), "allow", c);
-  for (const c of ["go build -o /tmp/bin .", "go test -run X . -o /tmp/x/t", "gcc a.c -o /tmp/a", "pytest --junitxml=/tmp/r.xml", "pytest --basetemp /tmp/bt"]) assert.equal(await decide(c), "allow", c);
+  for (const c of ["go build -o /tmp/bin .", "gcc a.c -o /tmp/a", "pytest --junitxml=/tmp/r.xml", "pytest --basetemp /tmp/bt"]) assert.equal(await decide(c), "allow", c);
 });
 
 test("round 301 (Opus): go test's own words end where it hands words to the binary", async () => {
   for (const c of ["go test . -run X extra -o /tmp/x/cfg", "go test . -v extra -o /tmp/x/cfg", "go test . -v extra -o=/tmp/x/cfg", "go test . -count 1 x -o /tmp/x/cfg", "go test . -count=1 extra --outfile /tmp/x/cfg", "go test . -o /tmp/t -v extra -o /tmp/x/cfg"]) assert.notEqual(await decide(c), "allow", c);
-  for (const c of ["go test -run X . -o /tmp/x/t", "go test -o /tmp/t.test ./...", "go test ./... -o /tmp/t.test", "go build -o /tmp/bin ."]) assert.equal(await decide(c), "allow", c);
+  for (const c of ["go build -o /tmp/bin .", "go build -o=/tmp/bin ."]) assert.equal(await decide(c), "allow", c);
+});
+
+test("round 302 (Opus, closed bluntly): go test's words exempt no write target", async () => {
+  for (const c of ["go test . -v -run -o extra -o /tmp/x/cfg", "go test . -v -bench -o extra -o /tmp/x/cfg", "go test -o /tmp/t.test ./...", "go test ./... -o /tmp/t.test", "go test -run X . -o /tmp/x/t"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["go build -o /tmp/bin .", "go test ./...", "go test -run X ./..."]) assert.equal(await decide(c), "allow", c);
 });
