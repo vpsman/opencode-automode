@@ -4394,5 +4394,12 @@ test("round 290 (Sol, Opus, closed bluntly): with no project root, every project
   const ss = new SessionState(home);
   const decideHome = async (c: string) => (await decideShell(guard, ss, home, c)).effect;
   for (const c of ["pnpm --filter config test", "npm -w config test", "yarn ls", "yarn list", "bun info", "cmake -S /tmp -B build", "make -C /tmp/x", "cargo build", "go build ./...", "tsc"]) assert.notEqual(await decideHome(c), "allow", c);
-  for (const c of ["npm -v", "npm ls", "npm view react", "pnpm ls", "go version", "cargo --version", "node -v"]) assert.equal(await decideHome(c), "allow", c);
+  for (const c of ["npm -v", "npm ls", "npm view react", "pnpm ls", "node -v"]) assert.equal(await decideHome(c), "allow", c);
+});
+
+test("round 291 (Sol, Opus): with no project root, a version or help spelling exempts nothing but npm's and pnpm's", async () => {
+  const home = os.homedir();
+  const decideHome = async (c: string) => (await decideShell(guard, new SessionState(home), home, c)).effect;
+  for (const c of ["pytest -v", "python3 -m unittest -v", "ctest -V", "make help", "make version", "just help", "ninja help", "yarn version", "cargo --version", "cargo help", "pytest --help", "pytest -h", "go version", "npm help install", "pnpm help", "npm --userconfig=/x/rc ls", "npm config edit"]) assert.notEqual(await decideHome(c), "allow", c);
+  for (const c of ["npm -v", "npm --version", "npm ls", "npm ls --depth=0", "pnpm ls", "npm view react"]) assert.equal(await decideHome(c), "allow", c);
 });

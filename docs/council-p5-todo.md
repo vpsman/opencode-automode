@@ -1279,6 +1279,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   decision (2)'s temp checks, `cd /tmp/x && make`, `cmake -S /tmp`): with no project root, every project tool's call
   is the decider's but one that only prints its version or help, and npm's or pnpm's read-only builtin with no option
   word before it. Accepted over-ask: builds and linters in a session started from $HOME.
+- Round 291 (Opus 7, Sol 8): the no-root version and help exemption was read the same for every tool (`pytest -v`,
+  `ctest -V`, `make help`, `yarn version`, `cargo --version` running the directory's toolchain, `pytest --help` its
+  conftest.py; reproduced with make and cargo): with no root, only npm's and pnpm's version and their read-only
+  listing builtins stay allowed, with plain option words only (no `help`, no `config`).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

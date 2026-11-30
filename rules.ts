@@ -4969,7 +4969,10 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // verbose to vim, after which they read standard input; only the programs these rules know (read
   // only, dev tools, tools with subcommands, runners, interpreters) take it as help or a version
   // here. `--help` and `--version` stay.)
-  if (args.length === 1 && (/^--(version|help)$/.test(args[0]) || (/^-[Vh]$/.test(args[0]) && (READ_ONLY.has(name) || DEV_TOOLS.has(name) || !!SUBCOMMANDS[name] || !!RUNNERS[name] || INTERPRETERS.has(name))))) return verdict;
+  // (Round 291, Sol, Opus: but not for a project tool in a session with no project root, where `ctest -V` runs
+  // tests, `pytest --help` the folder's conftest.py and `cargo --version` its toolchain; those go on to
+  // projectToolPlaces, which keeps only npm's and pnpm's version.)
+  if (args.length === 1 && !(PROJECT_TOOLS.has(name) && !scope.root && !(/^(npm|pnpm)$/.test(name) && /^(-v|--version)$/.test(args[0]))) && (/^--(version|help)$/.test(args[0]) || (/^-[Vh]$/.test(args[0]) && (READ_ONLY.has(name) || DEV_TOOLS.has(name) || !!SUBCOMMANDS[name] || !!RUNNERS[name] || INTERPRETERS.has(name))))) return verdict;
 
   // (Round 37, Mythos: declare and its kin read an assignment word again, `a=(...)` as a compound
   // assignment that expands what it holds, `declare -a 'a=($(cmd))'`. The parenthesised text is
@@ -6981,9 +6984,13 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // its version or help, and npm's or pnpm's read-only builtin with no option word before it.)
   if (!scope.root) {
     const k = args.findIndex((a) => !a.startsWith("-"));
-    const readOnly = /^(npm|pnpm)$/.test(name) && (k < 0 ? args.every((a) => /^(-v|--version|-h|--help)$/.test(a)) : !(k > 0 && /^-[^=]*$/.test(args[k - 1])) && /^(ls|list|view|info|show|outdated|config|whoami|help|search|why|explain|bin|root|prefix)$/.test(args[k]));
-    const printsOnly = args.length > 0 && args.every((a) => /^(-v|-V|--version|-h|--help|version|help)$/.test(a));
-    return readOnly || printsOnly ? undefined : classify(`${name} runs in a session with no project root, where the check cannot read its project`);
+    // (Round 291, Sol, Opus: and no version or help exemption for other tools: `pytest -v` and `ctest -V` run tests,
+    // `make help` a target, `yarn version` lifecycle scripts, `cargo --version` the working directory's toolchain,
+    // `pytest --help` its conftest.py, reproduced with make and cargo. Only npm's and pnpm's version and their
+    // read-only listing builtins stay, and only with every option word plain, `--x` or `-x` with no value.)
+    const plainOptions = args.slice(0, Math.max(0, k)).every((a) => /^(-v|--version|--json|--long|-l|--depth=\d+|--all|-a|--global|-g|--parseable|-p)$/.test(a));
+    const readOnly = /^(npm|pnpm)$/.test(name) && (k < 0 ? args.length > 0 && args.every((a) => /^(-v|--version)$/.test(a)) : plainOptions && /^(ls|list|view|info|show|outdated|whoami|search|why|explain|bin|root|prefix)$/.test(args[k]));
+    return readOnly ? undefined : classify(`${name} runs in a session with no project root, where the check cannot read its project`);
   }
   // (Round 269, Opus: a Python module name a test runner imports, `python3 -m unittest ld.evil`, `pytest -p ld.evil`,
   // `-W error::ld.evil.Warn`, reproduced with unittest: where a prefix of it, as a package directory or a `.py` file,
