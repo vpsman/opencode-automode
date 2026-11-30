@@ -4002,7 +4002,8 @@ test("round 276 (Opus): the link walk passes over only what the runners pass ove
     fs.rmSync(path.join(repo, "deep"));
     fs.mkdirSync(path.join(repo, "build"), { recursive: true });
     fs.symlinkSync(path.join(outside, "pkg"), path.join(repo, "build/lnk"));
-    assert.equal(await decide("pytest tests"), "allow");
+    // (Round 278: nothing but .git is passed over now.)
+    assert.notEqual(await decide("pytest tests"), "allow");
   } finally {
     for (const f of ["myapp", "env", "target", "dist", "build", "deep", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -4023,7 +4024,7 @@ test("round 277 (Sol, Opus): any link out counts, and a directory the call names
       if (dir === "v") fs.writeFileSync(path.join(repo, "v/pyvenv.cfg"), "");
       fs.symlinkSync(path.join(outside, "pkg"), path.join(repo, dir, "lnk"));
       for (const c of [`pytest ${dir}`, `python3 -m unittest discover -s ${dir}`, `cd ${dir} && pytest`, "pytest -o norecursedirs=x"]) assert.notEqual(await decide(c), "allow", `${dir}: ${c}`);
-      assert.equal(await decide("pytest tests"), "allow", `${dir}: pytest tests`);
+      assert.notEqual(await decide("pytest tests"), "allow", `${dir}: pytest tests (round 278: no skips)`);
       fs.rmSync(path.join(repo, dir), { recursive: true, force: true });
     }
     fs.symlinkSync(path.join(outside, "d"), path.join(repo, "lnk"));
@@ -4038,6 +4039,37 @@ test("round 277 (Sol, Opus): any link out counts, and a directory the call names
     assert.notEqual(await decide("pytest"), "allow");
   } finally {
     for (const f of ["build", "node_modules", ".hid", "v", "lnk", "test_a.txt", "pytest.ini", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("round 278 (Sol, Opus): the link walk passes over nothing but .git", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r278o-"));
+  fs.mkdirSync(path.join(outside, "pkg"), { recursive: true });
+  fs.writeFileSync(path.join(outside, "pkg/__init__.py"), "");
+  fs.writeFileSync(path.join(outside, "conftest.py"), "");
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
+  try {
+    assert.equal(await decide("pytest tests"), "allow");
+    fs.mkdirSync(path.join(repo, "build"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "build/test_a.py"), "");
+    fs.symlinkSync(path.join(outside, "conftest.py"), path.join(repo, "build/conftest.py"));
+    for (const c of ["pytest build/test_a.py", "python3 -m pytest build/test_a.py", "pytest"]) assert.notEqual(await decide(c), "allow", c);
+    fs.rmSync(path.join(repo, "build"), { recursive: true, force: true });
+    fs.mkdirSync(path.join(repo, "build/lib"), { recursive: true });
+    fs.symlinkSync(path.join(outside, "pkg"), path.join(repo, "build/lib/pkg"));
+    for (const c of ["PYTHONPATH=build/lib python3 -m unittest discover -s tests", "PYTHONPATH=build/lib pytest", "pytest"]) assert.notEqual(await decide(c), "allow", c);
+    fs.writeFileSync(path.join(repo, "pytest.ini"), "[pytest]\ntestpaths = build\n");
+    assert.notEqual(await decide("pytest"), "allow");
+    fs.rmSync(path.join(repo, "pytest.ini"));
+    fs.rmSync(path.join(repo, "build"), { recursive: true, force: true });
+    fs.mkdirSync(path.join(repo, "build/suite"), { recursive: true });
+    fs.symlinkSync(path.join(outside, "pkg"), path.join(repo, "build/suite/linked"));
+    fs.symlinkSync(path.join(repo, "build/suite"), path.join(repo, "suite"));
+    assert.notEqual(await decide("pytest"), "allow");
+  } finally {
+    for (const f of ["build", "suite", "tests", "pytest.ini"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });

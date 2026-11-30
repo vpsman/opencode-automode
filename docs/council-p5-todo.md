@@ -1212,6 +1212,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   out counts now, whatever it holds; the skips hold only where neither the call nor a project config names
   `norecursedirs`, and every directory the call names (operands, a discover start or top, the working directory) is
   walked whole.
+- Round 278 (Opus 7, Sol 8): every finding came back to the skip list (config's testpaths, addopts and pythonpath; a
+  `PYTHONPATH=build/lib` assignment, reproduced; a named file's own directory; an in-project link into a skipped
+  directory): the walk passes over nothing but `.git` now. Accepted over-ask: a project with an in-tree virtualenv or
+  node_modules (whose links lead out, or whose size passes the budget) sends its Python test runs to the decider.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
