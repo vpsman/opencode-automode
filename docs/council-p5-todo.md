@@ -1202,6 +1202,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   project) is the decider's, and so is one whose tree is past the walk's budget (rules.ts `projectLinkOut`,
   `holdsPython`). This also settles the open discovery-through-a-link item in the strict direction. Accepted
   over-ask: every Python test run in a project with such a link.
+- Round 276 (Opus 8, Sol 10): the walk passed over `env`, `build`, `target`, ... by name at any depth, where unittest
+  recurses into any package and pytest into `env` and `target` (`myapp/env/lnk`, reproduced): it passes over only
+  pytest's default norecursedirs, `.git` and a virtualenv, and only where it holds no `__init__.py`; and a linked tree
+  deeper than `holdsPython` reads counts as holding Python.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

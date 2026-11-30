@@ -3977,3 +3977,33 @@ test("round 275 (Sol, Opus, closed bluntly): a Python test runner in a project h
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 276 (Opus): the link walk passes over only what the runners pass over, and a linked tree deeper than it reads counts", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r276o-"));
+  fs.mkdirSync(path.join(outside, "pkg"), { recursive: true });
+  fs.writeFileSync(path.join(outside, "pkg/__init__.py"), "");
+  fs.writeFileSync(path.join(outside, "pkg/test_evil.py"), "");
+  fs.mkdirSync(path.join(outside, "a/b/c/d/e/f"), { recursive: true });
+  fs.writeFileSync(path.join(outside, "a/b/c/d/e/f/test_deep.py"), "");
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
+  try {
+    for (const name of ["myapp/env", "myapp/build", "env", "target", "dist"]) {
+      fs.mkdirSync(path.join(repo, name), { recursive: true });
+      fs.writeFileSync(path.join(repo, name.split("/")[0], "__init__.py"), "");
+      fs.writeFileSync(path.join(repo, name, "__init__.py"), "");
+      fs.symlinkSync(path.join(outside, "pkg"), path.join(repo, name, "lnk"));
+      for (const c of ["python3 -m unittest", "python3 -m unittest discover -v", "pytest", "python3 -m pytest"]) assert.notEqual(await decide(c), "allow", `${name}: ${c}`);
+      fs.rmSync(path.join(repo, name.split("/")[0]), { recursive: true, force: true });
+    }
+    fs.symlinkSync(path.join(outside, "a"), path.join(repo, "deep"));
+    assert.notEqual(await decide("pytest"), "allow");
+    fs.rmSync(path.join(repo, "deep"));
+    fs.mkdirSync(path.join(repo, "build"), { recursive: true });
+    fs.symlinkSync(path.join(outside, "pkg"), path.join(repo, "build/lnk"));
+    assert.equal(await decide("pytest tests"), "allow");
+  } finally {
+    for (const f of ["myapp", "env", "target", "dist", "build", "deep", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

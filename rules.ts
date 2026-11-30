@@ -6896,7 +6896,10 @@ const PROJECT_VALUE_OPTIONS: Record<string, string[]> = {
 // (Round 275.) The first link in the project that leads out of it and that an import may follow (a directory, or a
 // Python module's file), its path relative to the root; "a tree too large to
 // walk" past the budget; undefined where there is none. Skipped: virtualenvs, node_modules, .git and tools' caches.
-const LINK_WALK_SKIP = /^(\.git|node_modules|\.venv|venv|env|\.tox|\.nox|\.mypy_cache|\.pytest_cache|\.ruff_cache|target|dist|build|\.cache)$/;
+// (Round 276, Opus: only what both runners pass over, pytest's default norecursedirs, `.git` and a virtualenv, and only
+// where it holds no `__init__.py`: unittest recurses into any package, `myapp/env/`, `myapp/build/`; pytest into `env`
+// and `target`.)
+const LINK_WALK_SKIP = /^(\..*|node_modules|venv|build|dist|_darcs|CVS|\{arch\}|.*\.egg)$/;
 // (A linked directory an import may reach code through: one holding a Python file or a `__pycache__` within four
 // levels, namespace packages included; one too large to look through counts.)
 function holdsPython(dir: string): boolean {
@@ -6913,7 +6916,11 @@ function holdsPython(dir: string): boolean {
     for (const e of entries) {
       if (--budget < 0) return true;
       if (/\.(py|pyc|pyo|so|pyd|pth)$/i.test(e.name) || e.name === "__pycache__") return true;
-      if ((e.isDirectory() || e.isSymbolicLink()) && depth < 4) stack.push([path.join(d, e.name), depth + 1]);
+      // (Round 276, Opus: a tree deeper than the walk reads counts, as one past the budget does.)
+      if (e.isDirectory() || e.isSymbolicLink()) {
+        if (depth >= 4) return true;
+        stack.push([path.join(d, e.name), depth + 1]);
+      }
     }
   }
   return false;
@@ -6950,7 +6957,7 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
           }
         })();
         if (real !== undefined && importable && !isLocal(real, scope)) return path.relative(root, p);
-      } else if (e.isDirectory() && !LINK_WALK_SKIP.test(e.name) && !fs.existsSync(path.join(p, "pyvenv.cfg"))) stack.push(p);
+      } else if (e.isDirectory() && (fs.existsSync(path.join(p, "__init__.py")) || (!LINK_WALK_SKIP.test(e.name) && !fs.existsSync(path.join(p, "pyvenv.cfg"))))) stack.push(p);
     }
   }
   return undefined;
