@@ -6017,7 +6017,6 @@ const protectedPlace = (p: string, scope: Scope) => isGuarded(p, scope) || isPiF
 // (Round 295, Opus: and bundle, whose `exec` reads the Gemfile and .bundle/config of where it runs, `cd /tmp && bundle
 // exec ls` running that config's bin directory's `ls`: it reads its places as the other runners do.)
 const PROJECT_TOOLS = new Set([...DEV_TOOLS, ..."go cargo npm npx pnpm pnpx yarn bun bunx uv uvx deno poetry pipenv pdm hatch bundle".split(" ")]);
-export const isProjectTool = (name: string) => PROJECT_TOOLS.has(name);
 const plainSpelling = (w: string) => !/['"\\]/.test(w) && !/(^|[=:,])~(?!\/)/.test(w);
 // The alternatives of the braces in a word a tool expands as a glob itself (all its braces, as
 // prettier's and eslint's glob libraries do); [] for a word with no glob, undefined for one too

@@ -4534,3 +4534,16 @@ test("round 305 (Mythos): a glob in a project holding a link out, and a write ta
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("round 306 (Opus): a glob through a link into a temp directory is the decider's for any program but a pure reader", async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "r306t-")));
+  fs.writeFileSync(path.join(tmp, "mypy.ini"), "");
+  fs.symlinkSync(tmp, path.join(repo, "lnk"));
+  try {
+    for (const c of ["python3 -m mypy --config-file=l?k/mypy.ini src", "nice python3 -m mypy --config-file=l?k/mypy.ini src", "uv run python -m mypy --config-file=l?k/mypy.ini src", "python3 -m black --config=l?k/mypy.ini src"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cat l?k/mypy.ini", "ls l?k", "python3 -m mypy src"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "lnk"), { force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

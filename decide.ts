@@ -48,7 +48,6 @@ import {
   type UserRules,
   type Simple,
   type Verdict,
-  isProjectTool,
   tempOutsideProject,
 } from "./rules.ts";
 import { scoreCommand, type ClassifierConfig } from "./kev.ts";
@@ -6290,7 +6289,9 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
       if (ev.action !== "allow") return ev.reason.replace(/^edit /, `${toolName} expands ${rawWord} through a symlink to `);
       // (Round 305, Mythos: a project tool's glob through a link into a temp directory another program may have filled,
       // `make -C l?k` with `lnk -> /tmp/x` (reproduced with make), is the decider's, as the plain `make -C lnk` is.)
-      if (isProjectTool(toolName) && tempOutsideProject(targetPath, scope)) return `${toolName} expands ${rawWord} through a symlink to ${targetPath}, a temp directory another program may have filled`;
+      // (Round 306, Opus: any program's but a pure reader's, `python3 -m mypy --config-file=l?k/mypy.ini` being
+      // judged as python3.)
+      if (tempOutsideProject(targetPath, scope)) return `${toolName} expands ${rawWord} through a symlink to ${targetPath}, a temp directory another program may have filled`;
       const rv = readVerdict("read", targetPath, scope);
       if (rv && rv.action !== "allow") return `${toolName} expands ${rawWord} through a symlink to a credential file (${targetPath})`;
       return undefined;

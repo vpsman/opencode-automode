@@ -1335,6 +1335,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   directory another program may have filled is the decider's. The write-target exemption matched by text, so a file URL reading the same path passed (`mocha --outfile
   /tmp/d/x.js --require file:tmp/d/x.js`): the output options are each tool's own (go's `-o`, pytest's, jest's and
   vitest's `--outputFile`), and none is exempt where another word holds a file URL, `$`, a backtick or `%`.
+- Round 306 (Opus 8, Sol 10): that glob check held for project tools by the last program's name, so `python3 -m mypy
+  --config-file=l?k/mypy.ini` (judged as python3) passed: it holds for any program but a pure reader (accepted
+  over-ask: `cp src/a l?k/` into a linked temp directory).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
