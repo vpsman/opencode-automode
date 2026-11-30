@@ -1338,6 +1338,7 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 306 (Opus 8, Sol 10): that glob check held for project tools by the last program's name, so `python3 -m mypy
   --config-file=l?k/mypy.ini` (judged as python3) passed: it holds for any program but a pure reader (accepted
   over-ask: `cp src/a l?k/` into a linked temp directory).
+- Round 307 (Opus 10, Sol 10): no finding; to the Mythos gate.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
