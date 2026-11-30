@@ -29,6 +29,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 export type Action = "allow" | "classify" | "ask" | "deny";
 export interface Verdict {
@@ -155,6 +156,10 @@ export interface Scope {
   picked?: Matcher[];
   // Files written by earlier calls of the session.
   files: SessionFiles;
+  // (Round 119.) The code is part of a pipe, or runs inside a command that is.
+  inPipe?: boolean;
+  // (Round 120.) The code is run by another shell (`bash -c`, `eval`): ssh there keeps its ask.
+  inCode?: boolean;
   // Files the call being checked would write. commitWrites() adds them to `files` once the
   // call is allowed to run.
   pending: SessionFiles;
@@ -171,6 +176,9 @@ export interface Scope {
   loopVars?: Set<string>;
   // The words, globs included, that the variable of a `for` loop takes in turn.
   loopValues?: Map<string, string[]>;
+  // The command binds a variable to values it reads or loops over (for, select, read, mapfile,
+  // readarray), anywhere, in a subshell too (project review 7, round 73).
+  binds?: boolean;
   // Symbolic links the command being checked creates, to the path each leads to.
   links?: Map<string, string>;
   // True for a path the caller protects by name (decide.ts: `.git`, opencode's project files, a
@@ -184,6 +192,12 @@ export interface Scope {
   // arithmetic, which the caller's printer takes out (decide.ts; project review 3, round 5). And
   // those it may not assign for the same reason: behind arithmetic that can end the line (round 6).
   reassigned?: Set<string>;
+  // (Project review 7, round 161, Neon: the text that runs holds what the judged text does not show,
+  // arithmetic (`$((TERM=1))` judged as `0`) or a descriptor copy (`<&3`, dropped): decide.ts says so.)
+  unjudged?: boolean;
+  // (Round 225.) The call holds a command that may remove files before a runner reads its tree: runners
+  // count as moved.
+  treeChanged?: boolean;
 }
 
 const expandHome = (p: string) => (p === "~" || p.startsWith("~/") ? HOME + p.slice(1) : p);
@@ -371,6 +385,10 @@ const outside = (reason: string, p: string | undefined): Verdict => ({ action: "
 // ---- files of the session ----
 
 const originOf = (p: string, scope: Scope) => scope.pending.get(p) ?? scope.files.get(p);
+// A place in a temp directory outside the project that this session did not make: another program may have filled it.
+export function tempOutsideProject(p: string | undefined, scope: Scope): boolean {
+  return !!p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined;
+}
 // Records that the call writes `p`. A download stays one until the agent rewrites the whole file.
 function note(p: string | undefined, origin: Origin, scope: Scope) {
   if (p && !(origin === "other" && originOf(p, scope) === "fetched")) scope.pending.set(p, origin);
@@ -418,10 +436,13 @@ const SECRET_PLACES = [
 const SECRET_NAMES =
   /^(id_(rsa|dsa|ecdsa|ed25519)(_[\w.-]+)?|.+\.(pem|key|p12|pfx|jks|keystore|kdbx)|\.env(\.[\w.-]+)?|credentials\.(json|ya?ml|toml|ini|csv|xml)|secrets?\.(json|ya?ml|toml|ini|env|txt)|.*service[-_]?(account|principal).*\.json|\.(netrc|npmrc|pypirc|git-credentials|vault-token|pgpass|htpasswd)|\.(bash|zsh)_history|.*\.keychain(-db)?)$/i;
 
-const XDG_CONFIG_DIR = process.env.XDG_CONFIG_HOME || path.join(HOME, ".config");
-const XDG_DATA_DIR = process.env.XDG_DATA_HOME || path.join(HOME, ".local", "share");
-const XDG_STATE_DIR = process.env.XDG_STATE_HOME || path.join(HOME, ".local", "state");
-const XDG_CACHE_DIR = process.env.XDG_CACHE_HOME || path.join(HOME, ".cache");
+// (Project review 7, round 9, Opus: a relative value is ignored, as the XDG spec says, so that
+// the prefix test of isSecretPath meets absolute entries only.)
+const xdg = (value: string | undefined, fallback: string) => (value && path.isAbsolute(value) ? value : fallback);
+const XDG_CONFIG_DIR = xdg(process.env.XDG_CONFIG_HOME, path.join(HOME, ".config"));
+const XDG_DATA_DIR = xdg(process.env.XDG_DATA_HOME, path.join(HOME, ".local", "share"));
+const XDG_STATE_DIR = xdg(process.env.XDG_STATE_HOME, path.join(HOME, ".local", "state"));
+const XDG_CACHE_DIR = xdg(process.env.XDG_CACHE_HOME, path.join(HOME, ".cache"));
 
 // Credentials sandbox.ts hides from sandboxed commands (DEFAULT_SECRET_PATHS), beside the names and
 // places below; plan() adds every file and directory under $HOME and the project that the rules
@@ -492,18 +513,73 @@ export const SECRET_PATHS = [
   ...["fish/fish_history", "atuin"].map((p) => path.join(XDG_DATA_DIR, p)),
 ];
 
+// A credential's own name: no public-key or certificate spelling makes it a public file
+// (project review 7, rounds 38 and 39, Opus, Sol: `.env.ca`, `.env.pub`, `service-account-ca.json`).
+const CREDENTIAL_OWN = /^(\.env(\.|$)|credentials\.|secrets?\.)|service[-_]?(account|principal)/i;
+// Whether a PEM file holds no private key, read strictly (round 43, the user's choice after rounds
+// 38-43 found a hole each in the certificate exemption): a regular file of 1 byte to 1 MiB, opened
+// without blocking and read whole, of plain printable ASCII (round 43, Opus: UTF-16 hides the
+// label), with at least one `-----BEGIN x-----` line and every such label a certificate or a CRL.
+// A path that is not absolute proves nothing here (secretIn reads the resolved path instead), and
+// nothing is proved for git, which prints what history holds, not the file on disk (round 43, Opus:
+// `git log -p -- ca.pem` after the key was removed).
+let pemProofOff = false;
+const PEM_LABEL = /^-----BEGIN ([A-Z0-9 ]+)-----$/;
+const PEM_PUBLIC = new Set(["CERTIFICATE", "TRUSTED CERTIFICATE", "X509 CERTIFICATE", "X509 CRL"]);
+function pemHoldsNoKey(p: string): boolean {
+  if (pemProofOff || !path.isAbsolute(p)) return false;
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.size === 0 || st.size > 1 << 20) return false;
+    const buf = Buffer.alloc(st.size);
+    let n = 0;
+    for (let got = -1; n < buf.length && got !== 0; n += got) got = fs.readSync(fd, buf, n, buf.length - n, n);
+    if (n !== st.size || buf.some((b) => b > 0x7e || (b < 0x20 && b !== 0x0a && b !== 0x0d && b !== 0x09))) return false;
+    const lines = buf.toString("latin1").split(/\r?\n/).filter((l) => l.includes("BEGIN"));
+    return lines.length > 0 && lines.every((l) => PEM_PUBLIC.has(PEM_LABEL.exec(l.trim())?.[1] ?? ""));
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+// The suffixes backups take by default (cp/mv/ln/install `~` and `.~N~`, unzip -B `~N`, patch
+// `.orig`, editors' `.bak`/`.old`): a backup of a credential is one (project review 7, round 60).
+const BACKUP_SUFFIX = /(?:~\d*|\.~\d+~|\.(?:orig|bak|old))$/i;
 function isSecretPath(p: string): boolean {
   const name = path.basename(p);
-  // Public keys, host lists, client settings, env templates and certificates hold nothing secret.
-  if (/\.pub$|^known_hosts|^authorized_keys$|^\.env\.(example|sample|template|dist|defaults?)$/i.test(name)) return false;
-  if (/\/\.(ssh|aws)\/config$/.test(p)) return false;
-  if (/cert|chain|public|(^|[._-])ca([._-]|$)/i.test(name) && !/priv|key/i.test(name.replace(/\.key$/i, ""))) return false;
-  if (SECRET_PLACES.some((place) => place.test(p)) || SECRET_NAMES.test(name)) return true;
+  if (BACKUP_SUFFIX.test(name)) {
+    const original = name.replace(BACKUP_SUFFIX, "");
+    // (Round 66, Neon: the backup is judged by its name, never by the original file's text: no PEM
+    // proof for it, `ca.pem.bak` holding a key beside a certificate-only `ca.pem`.)
+    const before = pemProofOff;
+    pemProofOff = true;
+    try {
+      if (original && original !== name && isSecretPath(path.join(path.dirname(p), original))) return true;
+    } finally {
+      pemProofOff = before;
+    }
+  }
+  const at = path.resolve(p);
   // By prefix, on the resolved text: the sandbox's walk asks this of every dotfile it meets, and
   // `within` (path.relative) against each of these paths made a walk of a large tree miss its
   // time limit.
-  const at = path.resolve(p);
-  return SECRET_PATHS.some((d) => at === d || at.startsWith(d + "/"));
+  const inSecretPath = SECRET_PATHS.some((d) => at === d || at.startsWith(d + "/"));
+  const inPlace = SECRET_PLACES.some((place) => place.test(p));
+  // Public keys, host lists, client settings and env templates hold nothing secret.
+  // (Round 41, Sol: host lists by their exact names, not a prefix, `known_hosts_ca.key`.)
+  if ((/\.pub$/i.test(name) && !CREDENTIAL_OWN.test(name)) || /^(known_hosts(\.old|2)?|authorized_keys2?)$|^\.env\.(example|sample|template|dist|defaults?)$/i.test(name)) return false;
+  if (/\/\.(ssh|aws)\/config$/.test(p)) return false;
+  // Certificates: a certificate-named PEM file (the only certificate type a name makes a
+  // credential) with no `key` or `priv` in its name, outside every credential directory and path
+  // and any `private` directory, whose text holds no private key (round 36, Opus: `~/.ssh/user_ca`
+  // is a CA's private key; round 39, Opus: `ca.key`, `cert.pfx`; round 40, Sol: `id_rsa_ca.pem`;
+  // round 41, Opus: PEM is a container, `mitmproxy-ca.pem` holds the CA's key, so the name cannot
+  // tell: the file is read, and one that cannot be read keeps no exemption).
+  if (/\.pem$/i.test(name) && /cert|chain|public|(^|[._-])ca([._-]|$)/i.test(name) && !/priv|key/i.test(name) && !CREDENTIAL_OWN.test(name) && !/^id_(rsa|dsa|ecdsa|ed25519)/i.test(name) && !inPlace && !inSecretPath && !/\/private\//i.test(at) && pemHoldsNoKey(p)) return false;
+  return inPlace || SECRET_NAMES.test(name) || inSecretPath;
 }
 
 // The home directory of a user by name, as bash's `~name` finds it (round 11, Opus).
@@ -523,9 +599,89 @@ function blankPathThere(word: string, scope: Scope): boolean {
   return !!p && fs.existsSync(p);
 }
 
+// (Round 263, Opus.) A URL the WHATWG parser would read where the check sees none: it strips leading and trailing
+// controls and blanks and drops every tab and newline, `' file:x'`, `'fi<TAB>le:x'`, whole or after `=`.
+function hiddenUrl(w: string): boolean {
+  const scheme = /(^|=)(file:|[a-z][a-z0-9+.-]*:\/\/)/i;
+  return !scheme.test(w) && /(^|=)[\x00-\x20]*(file:|[a-z][a-z0-9+.-]*:\/\/)/i.test(w.replace(/[\t\n\r]/g, ""));
+}
+
+// (Round 264, Opus.) A `file:` the tab or newline the URL parser drops hides, `'--import fi<TAB>le:x'`, in a list too.
+const FILE_SCHEME = /(^|[^a-z0-9+.-])file:/i;
+// (Round 267, 268.) A JS runner's word a module loader may cut at a query, a fragment or a control, `--setupFiles
+// 'lnk#x'`, written or built at run time; not a test-name or test-path pattern's value, `-t 'does x?'`.
+const PATTERN_OPT = /^(-t|-g|-f|--testNamePattern|--test-name-pattern|--grep|--fgrep|--testPathPattern|--testPathIgnorePatterns|--test-path-pattern)$/;
+const loaderCut = (name: string, w: string, before: string | undefined) => JS_RUNNERS.test(name) && /[?#\x00-\x1f]/.test(w) && !PATTERN_OPT.test(before ?? "") && !/^(--testNamePattern|--test-name-pattern|--grep|--fgrep|--testPathPattern|--test-path-pattern|-t|-g)=/.test(w);
+// (Round 283.) Whether a package.json's entry fields (`main`, `module`, `browser`, `exports`, in any depth) name a
+// file outside its package, absolute or through `..`. Links inside the
+// package are audited apart.
+function entryLeavesPackage(file: string): boolean {
+  let json: unknown;
+  try {
+    json = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    // (One that does not parse makes Node fail, loading nothing.)
+    return false;
+  }
+  if (!json || typeof json !== "object") return false;
+  const out: string[] = [];
+  const collect = (v: unknown): void => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach(collect);
+    else if (v && typeof v === "object") Object.values(v).forEach(collect);
+  };
+  for (const k of ["main", "module", "browser", "exports"]) collect((json as Record<string, unknown>)[k]);
+  return out.some((v) => v.startsWith("/") || /(^|[\/\\])\.\.([\/\\]|$)/.test(v) || /^[a-z]:/i.test(v) || /^file:/i.test(v));
+}
+
+// (Mythos round 281.) The extensions Node, mocha, vitest and bun try on a module name given without one.
+const NODE_EXTENSIONS = [".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".tsx", ".jsx", ".json", ".node"];
+// (Round 265.) The runners that may hand a word to node as a module specifier.
+const JS_RUNNERS = /^(npm|pnpm|yarn|bun|npx|pnpx|bunx|deno|node|nodejs|tsx|ts-node|mocha|jest|vitest|ava|tap)$/;
+// (Round 265, Opus.) A word as the URL parser decodes it, `./%2eenv` is `./.env`; the word itself where it holds no
+// escape or a malformed one.
+const percentDecoded = (w: string) => {
+  if (!/%[0-9A-Fa-f]{2}/.test(w)) return w;
+  try {
+    return decodeURIComponent(w);
+  } catch {
+    return w;
+  }
+};
+const tabHiddenFile = (w: string) => /[\t\n\r]/.test(w) && FILE_SCHEME.test(w.replace(/[\t\n\r]/g, "")) && !FILE_SCHEME.test(w);
+// (Round 264, Opus.) A `file:` URL the place check cannot place as a word of its own: one entry of a list, `--require
+// a.js,file:/x/evil.mjs`, `'--import file:/x'`, or a second one; only a whole word, or the text right after its first
+// or last `=`, holding the one `file:`, is placed.
+function fileInList(w: string): boolean {
+  const c = w.replace(/[\t\n\r]/g, "");
+  const n = (c.match(/(^|[^a-z0-9+.-])file:/gi) ?? []).length;
+  if (n === 0) return false;
+  return c !== w || n > 1 || ![c, c.slice(c.indexOf("=") + 1), c.slice(c.lastIndexOf("=") + 1)].some((x) => /^file:/i.test(x));
+}
+
 // The credential file a shell word names, if any. Handles `--file=path`, curl's `@file` and
 // git's `rev:path`. In a command, words with spaces and URLs are text, not paths.
 function secretIn(word: string, scope: Scope, isPath = false, operand = false): string | undefined {
+  // (Project review 7, round 259, Opus: a `file:` URL is a path, in any case, whole or after `=`, `node --import
+  // file:///repo/.env`, `file://localhost/...`, `.e%6ev` decoded, reproduced with npm and node: its path is read.)
+  // (Round 261, Sol: read as node's own URL parser reads it, `file:home/x` is `/home/x`, `file:.env` is `/.env`, a
+  // backslash is a slash: a `file:` word the parser refuses, or with another host, is the decider's, bluntly, as a
+  // credential read the check cannot place.)
+  // (Round 263, Opus: and one the URL parser finds behind a blank or a control, or with a tab inside: a credential
+  // read the check cannot place.)
+  if ((hiddenUrl(word) && /file:/i.test(word.replace(/[\t\n\r]/g, ""))) || tabHiddenFile(word)) return word;
+  const fileUrl = /^(?:[^=/]*=)?(file:.*)$/is.exec(word);
+  if (fileUrl) {
+    let p: string;
+    try {
+      p = fileURLToPath(new URL(fileUrl[1]));
+    } catch {
+      return fileUrl[1];
+    }
+    // (Round 262, Opus: and as the plain name it also is to a program that opens it, `-cfile:x` with a link `file:x`.)
+    const hit = secretIn(p, scope, true, true);
+    if (hit) return hit;
+  }
   // (Project review 6, round 2, Sol: a word with a blank that begins as a path is one, `~/.config/
   // chromium/"Local State"`.)
   if (!isPath && ((/\s/.test(word) && !/^(\/|~)/.test(word) && !blankPathThere(word, scope)) || /^[a-z][a-z0-9+.-]*:\/\//i.test(word))) return undefined;
@@ -542,7 +698,10 @@ function secretIn(word: string, scope: Scope, isPath = false, operand = false): 
     // it, `cat ~agent/.local/share/opencode/auth.json`.)
     const named = /^~([^/+-][^/]*)\/(.+)$/.exec(candidate);
     if (named && [HOME, homeOf(named[1])].some((h) => h !== undefined && isSecretPath(path.join(h, named[2])))) return candidate;
-    if (isSecretPath(expandHome(candidate)) || (p && (isSecretPath(p) || isSecretPath(followLinks(p, scope))))) return candidate;
+    // (Round 43: a relative word is judged by its resolved path where there is one; a PEM's text is
+    // read only there.)
+    const home = expandHome(candidate);
+    if (((!p || path.isAbsolute(home)) && isSecretPath(home)) || (p && (isSecretPath(p) || isSecretPath(followLinks(p, scope))))) return candidate;
   }
   return undefined;
 }
@@ -578,7 +737,121 @@ function patternFromOption(name: string, args: string[]): boolean {
 }
 
 // The credential file a simple command would read, if any.
+// Whether a git pathspec that is not a plain name can match a credential file in what git holds
+// (project review 7, round 1 and its cross-checks: a list of sample names missed `*.yml`,
+// `credentials.[t]oml`, git's `\` escapes and `[[:alpha:]]` classes; a list of extensions missed
+// `*.local`, since git's `*` matches `.env.local`, and `**/*.npmrc`). Every glob, escape, bracket
+// or magic pathspec (`:(icase)...`, `:!...`) of git's content commands asks.
+function pathspecMaySecret(spec: string): boolean {
+  return spec.startsWith(":") || /[\\[?*]/.test(spec);
+}
+
+// (Project review 7, round 17, Opus; as guard.ts gitDiffMode.)
+function gitDiffModeRules(sub: string, rest: string[]): boolean {
+  const short = (a: string, letter: string) => /^-[a-zA-Z]/.test(a) && !a.startsWith("--") && a.slice(1).includes(letter);
+  const long = (a: string, name: string) => a.split("=")[0].length >= 3 && name.startsWith(a.split("=")[0]);
+  if ((sub === "status" || sub === "commit") && rest.some((a) => short(a, "v") || long(a, "--verbose"))) return true;
+  // (Round 19, Opus: a user's commit.verbose makes commit's status modes print the diff too.)
+  if (sub === "commit" && rest.some((a) => long(a, "--dry-run") || long(a, "--long"))) return true;
+  // (Round 18, Opus, Sol: and interactive add/commit, whose diff action prints the staged
+  // patch; commit's `-i` is `--include`.)
+  if ((sub === "add" && rest.some((a) => short(a, "i") || long(a, "--interactive"))) || (sub === "commit" && rest.some((a) => long(a, "--interactive")))) return true;
+  // (Round 25, Sol: `add -e`/`--edit` opens the patch too. add is read from a list of the plain
+    // staging options; any other option word counts as one that shows what files hold.)
+  if (sub === "add" && rest.slice(0, gitOptionsEnd(rest, "add") < 0 ? undefined : gitOptionsEnd(rest, "add")).some((a) => a.startsWith("-") && !/^(-[AufnvN]+|--(all|update|force|dry-run|verbose|intent-to-add|ignore-errors|ignore-missing|renormalize|sparse|no-all|ignore-removal|no-ignore-removal|refresh|chmod=[+-]x|pathspec-from-file=.*|pathspec-file-nul))$/.test(a))) return true;
+  return ["add", "reset", "restore", "commit", "checkout", "stash"].includes(sub) && rest.some((a) => short(a, "p") || long(a, "--patch"));
+}
+
+// The log family's options known to print no file content (project review 7, round 20): counts,
+// formats, filters on commits and refs, summaries by name or number. Any other option word of
+// log, whatchanged, rev-list, shortlog or reflog is read as one that may print what files hold.
+// git's subcommands' short flags and long flags that take no value in the next word (moved from
+// guard.ts in project review 7, round 47): a `--` right after one ends the options.
+export const GIT_DASH_DASH: Record<string, string> = {
+  add: "efinpuvAN", rm: "fnqr", mv: "fknv", "ls-files": "cdfikmostuvz", grep: "achilnopqrvwzEFGHILPW0123456789",
+  log: "abcgimpqrstuvwzDEFPRWX", diff: "abcghimpqrstuvwzDEFPRWX", show: "abcgimpqrstuvwzDEFPRWX", blame: "abcefgilmnprstuvwzDEFPRWX",
+  checkout: "dflmpq23", restore: "mpqSW23", status: "bsuz", shortlog: "abcegimnprstuvzDEFPRWX",
+};
+export const GIT_LOG_LONG = ["--oneline", "--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--graph", "--decorate", "--no-decorate", "--all", "--reverse", "--follow", "--no-merges", "--merges", "--first-parent", "--abbrev-commit", "--summary", "--topo-order", "--date-order", "--relative-date", "--patch", "--no-patch", "--full-diff", "--left-right", "--boundary", "--source", "--use-mailmap", "--raw"];
+export const GIT_DASH_DASH_LONG: Record<string, string[]> = {
+  add: ["--all", "--update", "--force", "--verbose", "--dry-run", "--intent-to-add", "--patch", "--ignore-errors", "--ignore-removal", "--no-all", "--renormalize", "--sparse"],
+  rm: ["--cached", "--force", "--quiet", "--dry-run", "--ignore-unmatch", "--sparse"],
+  mv: ["--force", "--verbose", "--dry-run"],
+  "ls-files": ["--cached", "--deleted", "--modified", "--others", "--ignored", "--stage", "--unmerged", "--killed", "--directory", "--no-empty-directory", "--full-name", "--exclude-standard", "--error-unmatch", "--recurse-submodules", "--eol", "--deduplicate", "--sparse"],
+  grep: ["--line-number", "--ignore-case", "--word-regexp", "--invert-match", "--count", "--files-with-matches", "--name-only", "--cached", "--untracked", "--recurse-submodules", "--heading", "--break", "--full-name", "--extended-regexp", "--fixed-strings", "--perl-regexp", "--basic-regexp", "--all-match", "--quiet", "--null", "--column", "--text"],
+  log: GIT_LOG_LONG,
+  shortlog: ["--summary", "--numbered", "--email", "--all", "--no-merges"],
+  show: [...GIT_LOG_LONG, "--quiet"],
+  diff: ["--cached", "--staged", "--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--patch", "--no-patch", "--raw", "--minimal", "--patience", "--histogram", "--ignore-all-space", "--ignore-space-change", "--ignore-blank-lines", "--exit-code", "--quiet", "--check", "--summary", "--text", "--no-renames", "--no-color", "--merge-base"],
+  blame: ["--show-email", "--show-name", "--show-number", "--porcelain", "--line-porcelain", "--incremental", "--root", "--show-stats"],
+  checkout: ["--force", "--quiet", "--merge", "--ours", "--theirs", "--patch", "--detach", "--no-overlay", "--overlay", "--recurse-submodules", "--progress", "--no-progress"],
+  restore: ["--staged", "--worktree", "--quiet", "--merge", "--ours", "--theirs", "--patch", "--overlay", "--no-overlay", "--ignore-unmerged", "--progress", "--no-progress", "--recurse-submodules"],
+  status: ["--short", "--branch", "--long", "--porcelain", "--show-stash", "--ahead-behind", "--no-ahead-behind", "--renames", "--no-renames", "--null"],
+};
+// Where a git subcommand's options end: the first `--`, unless it follows an option word that
+// may take it as its value, which git's option parser does (project review 7, rounds 46 and 47,
+// Neon, Opus: `git branch --format -- -D x`, `git stash push -m -- -k`); -1 then, and every word is
+// read as the options. A flag of the tables above, which takes no value, ends them as before.
+// Whether `git restore` touches only the index (project review 7, rounds 50 and 51, Neon, Sol:
+// `--staged --no-staged`, `--pathspec-from-file --staged`, `-s --staged`): read from a short list,
+// before the first `--`: `--staged`/`-S`, `-q`/`--quiet`, a source given as `--source=<rev>`,
+// `-s <rev>` or `-s<rev>`, and pathspecs. Any other option word, `--worktree` included, is no proof.
+export function restoreStagedOnly(rest: string[]): boolean {
+  const end = rest.indexOf("--");
+  const own = end < 0 ? rest : rest.slice(0, end);
+  let staged = false;
+  for (let k = 0; k < own.length; k++) {
+    const w = own[k];
+    if (w === "--staged" || /^-[Sq]*S[Sq]*$/.test(w)) staged = true;
+    else if (w === "-q" || w === "--quiet" || /^--source=/.test(w) || /^-[Sq]*s.+$/.test(w)) {
+      if (/^-[Sq]*S/.test(w)) staged = true;
+    } else if (/^-[Sq]*s$/.test(w)) {
+      // (Round 52, Opus, Sol: an `-s` whose value would be the `--` takes it, and git reads the
+      // words after it as options, `--staged -s -- --worktree a.txt`: no proof.)
+      if (k + 1 >= own.length) return false;
+      if (w.includes("S")) staged = true;
+      k++;
+    } else if (w.startsWith("-")) return false;
+  }
+  return staged;
+}
+export function gitOptionsEnd(rest: string[], sub?: string): number {
+  const end = rest.indexOf("--");
+  if (end <= 0) return end;
+  const before = rest[end - 1];
+  // (A count, `-1`, `-20`, takes no value.)
+  if (!/^-[^=]*$/.test(before) || /^-\d+$/.test(before)) return end;
+  // (Round 48, Opus: own keys only, `git valueOf -m -- y` found Object's valueOf.)
+  const letters = sub !== undefined && Object.hasOwn(GIT_DASH_DASH, sub) ? GIT_DASH_DASH[sub] : undefined;
+  if (letters && /^-[A-Za-z0-9]+$/.test(before) && [...before.slice(1)].every((c) => letters.includes(c))) return end;
+  if (sub !== undefined && Object.hasOwn(GIT_DASH_DASH_LONG, sub) && GIT_DASH_DASH_LONG[sub].includes(before)) return end;
+  return -1;
+}
+export const GIT_LOG_NO_CONTENT = /^(-\d+|-n\d*|-s|-[1-9]\d*|--(oneline|stat(=\S*)?|shortstat|numstat|name-only|name-status|dirstat(=\S*)?|summary|graph|decorate(=\S*)?|no-decorate|all|branches(=\S*)?|tags(=\S*)?|remotes(=\S*)?|reverse|follow|no-merges|merges|first-parent|abbrev-commit|no-abbrev-commit|abbrev(=\d+)?|topo-order|date-order|author-date-order|relative-date|date(=\S+)?|format(=.*)?|pretty(=.*)?|author(=.*)?|committer(=.*)?|since(=.*)?|until(=.*)?|after(=.*)?|before(=.*)?|grep(=.*)?|max-count(=\d+)?|skip(=\d+)?|count|no-patch|source|left-right|boundary|cherry-pick|cherry-mark|left-only|right-only|no-walk(=\S*)?|walk-reflogs|ignore-missing|numbered|email|show-signature|use-mailmap|no-color|color(=\S*)?|no-pager|full-history|simplify-merges|ancestry-path|parents|children|timestamp|objects|objects-edge|quiet|no-renames|invert-grep|regexp-ignore-case|basic-regexp|extended-regexp|fixed-strings|perl-regexp|all-match))$/;
+
+// The programs that read a named file as it stands on disk, where the PEM proof counts (round 44,
+// Opus: an archive member, `tar -xOf x.tar ca.pem`, or `diff ca.pem sub/` print other bytes
+// under the name; Sol: and a loop value): any other program proves nothing by the file's text.
+const PEM_PROOF_PROGRAMS = new Set(["cat", "head", "tail", "less", "more", "bat", "batcat", "wc", "grep", "egrep", "fgrep", "rg", "file", "od", "xxd", "hexdump", "openssl", "nl", "md5sum", "sha1sum", "sha256sum", "sha512sum", "b2sum"]);
+function withPemProof<T>(program: string | undefined, f: () => T): T {
+  if (program === undefined || PEM_PROOF_PROGRAMS.has(path.basename(program)) || pemProofOff) return f();
+  pemProofOff = true;
+  try {
+    return f();
+  } finally {
+    pemProofOff = false;
+  }
+}
 function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope): string | undefined {
+  if (PEM_PROOF_PROGRAMS.has(path.basename(name))) return credentialReadOf(name, args, cmd, scope);
+  pemProofOff = true;
+  try {
+    return credentialReadOf(name, args, cmd, scope);
+  } finally {
+    pemProofOff = false;
+  }
+}
+function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scope): string | undefined {
   if (NAMES_ONLY.has(name)) return undefined;
   // (Round 51, Sol and Astra: a call that only prints its help or version reads no file. Round 54,
   // Sol: rsync opens its filter and list files before it prints its version, so those are read
@@ -641,17 +914,40 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
     // (`--full-diff` only widens a patch another option asks for; `--check` prints the lines it
     // flags, round 35.)
     const patchLong = ["patch", "unified", "cc", "dd", "remerge-diff", "binary", "word-diff", "color-words", "function-context", "check", "patch-with-stat", "patch-with-raw"];
+    // (Project review 7, round 10, Neon: and the pickaxe, `-S`/`-G`, which answers whether a
+    // committed credential file held a string.)
+    // (Project review 7, round 20, Opus: and in any cluster, `-wU3`, `-wSAKIA`. Rounds 15 to 20
+    // each found one more spelling that prints content; the log family is now read from a list of
+    // the options known to print none, every other option word counting as one that may.)
     const shows = (a: string) =>
-      /^(-[a-zA-Z0-9]*[pumcW][a-zA-Z0-9]*|-U\d*|-L.*)$/.test(a) ||
+      (a.startsWith("-") && a !== "--" && !GIT_LOG_NO_CONTENT.test(a)) ||
+      /^(-[a-zA-Z0-9]*[pumcW][a-zA-Z0-9]*|-U\d*|-L.*|-[SG].*|--pickaxe.*)$/.test(a) ||
       (/^--diff-merges(=|$)/.test(a) && !/^--diff-merges=(off|none)$/.test(a)) ||
       patchLong.some((name) => longIs(a, name));
-    if (["log", "shortlog", "rev-list", "whatchanged"].includes(sub ?? "") && !args.some(shows)) return undefined;
+    if (["log", "shortlog", "rev-list", "whatchanged", "reflog"].includes(sub ?? "") && !args.some(shows)) return undefined;
+    // (An unquoted glob that matches names where the command runs is bash's, and its names are
+    // read as files below; one that matches none reaches git as it is.)
+    // (Cross-check 2, Opus: globNames hands back the word itself where nothing matches.)
+    const bashGlobs = (a: string) => {
+      if (!cmd.argv.some((w, k) => w === a && cmd.glob?.[k])) return false;
+      const names = globNames(a, scope);
+      return !!names && !(names.length === 1 && names[0] === a);
+    };
+    // (Cross-check 2, Sol: past a real `--` every word is a pathspec, one that begins with `-` too.)
+    const dashes = args.indexOf("--", g + 1);
+    // (Project review 7, from review 5: a pathspec glob names what git holds or held, not what the
+    // work tree holds: `git log -p -- ".en*"` matches a `.env` committed and later removed. Read
+    // as git reads it, `*` across `/` and in any case, against the names of credential files.)
+    const globbed = ["log", "show", "diff", "blame", "annotate", "grep", "whatchanged", "format-patch", "cat-file", "archive", "stash", "difftool", "range-diff", "shortlog", "rev-list", "reflog"].includes(sub ?? "") || gitDiffModeRules(sub ?? "", args.slice(g + 1)) ? args.slice(g + 1).find((a, k) => (!a.startsWith("-") || (dashes >= 0 && g + 1 + k > dashes)) && /[*?[\\]|^:/.test(a) && !bashGlobs(a) && pathspecMaySecret(a)) : undefined;
+    if (globbed !== undefined) return globbed;
   }
   // An in-place edit shows nothing unless `--debug` prints every input line.
   let words = args;
   if (name === "sed") {
     const r = sedReading(args);
-    if (r.inPlace && !r.debug && !r.unknownLong) {
+    // (Project review 7, round 59, Neon: a backup suffix, `-i.bak`, `-i~`, keeps a copy of the file
+    // under a name the credential check does not know: no exemption then.)
+    if (r.inPlace && !r.debug && !r.unknownLong && !r.suffixes.some((x) => x !== "")) {
       for (const f of r.scriptFiles) {
         const secret = secretIn(f, scope, false, true) ?? globSecret(f, scope);
         if (secret) return secret;
@@ -673,7 +969,13 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
     const target = t >= 0 || args.some(attached);
     // (Round 36, Mythos: a `-t` can be another option's value, `-St` is suffix t; with any `-t` in
     // sight every operand is read, the directory too.)
-    words = target ? operands(args) : operands(args).slice(0, -1);
+    // (Project review 7, round 56, Neon: `mv --exchange a .env` swaps the two, so the last operand
+    // is read as well; and wherever the copy reading is unsure.)
+    // (Round 59, Neon: a backup, `-b`, `--backup`, a suffix, renames the destination, `.env` to
+    // `.env~`, a name the check does not know: every operand is read.)
+    const backup = args.some((a) => (/^-[a-zA-Z]*[bS]/.test(a) && !a.startsWith("--")) || (a.length >= 3 && a.startsWith("--") && ["--backup", "--suffix"].some((o) => o.startsWith(a.split("=")[0]))));
+    const swap = backup || (name === "mv" && (() => { const r = copyReading("mv", args); return r.unknown || !!r.exchange; })());
+    words = target || swap ? operands(args) : operands(args).slice(0, -1);
   }
   // A compiler names the files it reads inside other words too: `-include.env`, `-imacros`,
   // `-Wp,-include,.env`, `-Wl,@.env` (round 36, Mythos); its diagnostics print their lines.
@@ -690,11 +992,35 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
   // (Project review 6, Neon: only a dotenv file, `.env` or `.env.<name>`, and only where no word of
   // the call is a shell or a program that prints its environment or a file: `uv run --env-file
   // .env bash -c 'echo "$SECRET"'` shows it, `--env-file ~/.ssh/id_rsa` names another credential.)
-  const dotenv = (v: string | undefined) => v !== undefined && /(^|\/)\.env(\.[\w.-]+)?$/.test(v);
+  // (Project review 7, round 165, Neon: and only one in the project, `../.env` is another's.)
+  const dotenv = (v: string | undefined) => v !== undefined && /(^|\/)\.env(\.[\w.-]+)?$/.test(v) && !/^[\/~]|(^|\/)\.\.(\/|$)/.test(v);
   // (Round 1 cross-check, Opus: any program may print what it is given, `jq -n '$ENV'`, `awk
   // 'BEGIN{print ENVIRON["S"]}'`, `make -p`: only a test run keeps the exemption.)
   const shows = !args.some((a) => /^(pytest|vitest|jest|mocha|test)$/.test(path.basename(a))) || args.some((a) => /^(bash|sh|zsh|dash|ksh|fish|echo|printf|printenv|env|cat|jq|awk|gawk|mawk|make|python3?|node|perl|ruby)$/.test(path.basename(a)));
-  if (!shows) words = words.filter((w, i) => !(/^--env-file=/.test(w) && dotenv(w.slice(11))) && !(w === "--env-file" && dotenv(words[i + 1])) && !(words[i - 1] === "--env-file" && dotenv(w)));
+  // (Project review 7, round 54, Neon: only for the runners that take `--env-file`, and only where
+  // it is no option's value, `git log -p --line-prefix --env-file .env test` prints the file.)
+  // (Round 56, Neon: and only where the program the runner runs is the test runner itself, its
+  // first plain word: `uv run --group test --env-file .env yq -n 'strenv(S)'` runs yq. A word that
+  // is no option and no `--env-file` value before it, `run` for uv and `test` for bun and deno
+  // aside, ends the exemption.)
+  const runnerBase = path.basename(name);
+  const runsTests = (() => {
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      // (Round 57, Opus, Sol: an option word with no attached value may take the next word, `uv
+      // run --group pytest ... yq`: any but `--env-file` ends the exemption.)
+      if (a === "--env-file" || /^-[^=]*=/.test(a) || args[i - 1] === "--env-file") continue;
+      if (a.startsWith("-")) return false;
+      if (runnerBase === "uv" && a === "run" && i === 0) continue;
+      return /^(pytest|vitest|jest|mocha)$/.test(path.basename(a)) || ((runnerBase === "bun" || runnerBase === "deno") && a === "test" && i === 0);
+    }
+    return false;
+  })();
+  // (Round 59, Neon: node and tsx take code in an option, `--eval=... pytest`; docker and podman
+  // never run a test runner first: only uv, bun and deno keep the exemption.)
+  const envRunner = ["uv", "bun", "deno"].includes(runnerBase) && runsTests;
+  const ownEnvFile = (i: number) => i === 0 || !/^-[^=]*$/.test(words[i - 1]);
+  if (!shows && envRunner) words = words.filter((w, i) => !(/^--env-file=/.test(w) && dotenv(w.slice(11)) && ownEnvFile(i)) && !(w === "--env-file" && dotenv(words[i + 1]) && ownEnvFile(i)) && !(words[i - 1] === "--env-file" && dotenv(w) && ownEnvFile(i - 1)));
   // (Round 41, Mythos: a word that starts with `-` and holds a slash is a path to the programs that
   // read it as an operand, `awk 1 -/../.env`.)
   const dashPaths = args.filter((a) => /^-[^=]*\//.test(a) && !words.includes(a));
@@ -702,10 +1028,97 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
     const secret = secretIn(word, scope) ?? globSecret(word, scope);
     if (secret) return secret;
   }
+  // (Project review 7, round 248, Opus: a value attached to a short option, `npm run dev -- -e.env`, `-ve.env`,
+  // `-e@.env`, as round 246 reads it in a value built at run time: the rest after each of the option's leading
+  // letters is held to the credential names.)
+  // (Round 249, Opus: for every program but the known tools whose letters take text, `git commit -mt.env` is a
+  // message: a script run by path or by an interpreter, every launcher, a make variable's value, `ARGS=-e.env`.)
+  if (!SHORT_TEXT_TOOLS.has(runnerBase)) for (const [k, raw] of args.entries()) {
+    // (The `--env-file` the exemption above leaves the runner, `uv run --env-file=.env pytest`, keeps it.)
+    if (/^--env-file=/.test(raw) && !words.includes(raw)) continue;
+    // (Round 258, Mythos: and with a variable the call sets filled in, as the place check reads it, `A=--env-file=.env;
+    // npm start -- "$A"`, `ENVS=.env,.env.local; ... "$ENVS"`, `V=-e; ... "$V.env"`, reproduced with npm.)
+    const a = /[$`]/.test(raw) ? expandVars(raw, scope) : raw;
+    if (tabHiddenFile(a)) return a;
+    const filled = a !== raw ? secretIn(a, scope) ?? globSecret(a, scope) : undefined;
+    if (filled) return filled;
+    // (Round 265, Opus: and as the URL parser decodes it, `--import ./%2eenv`, `./%61lias.js` with a link to `.env`.)
+    const decoded = percentDecoded(a);
+    const unescaped = decoded !== a ? secretIn(decoded, scope) ?? globSecret(decoded, scope) ?? shortTailSecret(decoded, scope) : undefined;
+    if (unescaped) return unescaped;
+    // (Round 266, Sol, Opus: and with a query or a fragment cut and tabs and newlines dropped, `./alias.js?x`, `./.env#dev`.)
+    const cut = decoded.replace(/[\t\n\r]/g, "").replace(/[?#].*$/s, "");
+    const urlish = cut !== decoded && cut ? secretIn(cut, scope) ?? shortTailSecret(cut, scope) : undefined;
+    if (urlish) return urlish;
+    const secret = shortTailSecret(a, scope);
+    if (secret) return secret;
+    // (Round 254, Sol, Opus: and a list given as its own word, `--node-args '--inspect --env-file .env'`: each entry,
+    // split on a blank, a comma or a semicolon, read as round 253 reads an attached one. Not a word of code, which
+    // its own readers judge: a shell's or ssh's words, the word after `-c`, `-e`, `--eval`, `--command`, `-exec`.)
+    // (Round 255, Opus: a shell's code is only the word after its `-c`, `-lc`, `-xc`: a script's arguments and the
+    // positionals after `-c code _` are data, `bash run.sh '--env-file .env'`.)
+    // (Round 256, Opus: and only an interpreter's or a shell's code option, before its script operand, takes code,
+    // `node -e`, `python3 -c`, `bash -c`: to an npm, cargo or bun script `-e '.env,.env.local'` is data.)
+    const shell = /^(bash|sh|zsh|dash|ksh|mksh|fish)$/.test(runnerBase);
+    const interpreter = shell || /^(node|nodejs|python\d*(\.\d+)?|pypy\d*|perl|ruby|php|lua|tsx|ts-node|osascript|Rscript)$/.test(runnerBase);
+    const beforeScript = args.slice(0, Math.max(0, k - 1)).every((w) => w.startsWith("-"));
+    const codeWord = interpreter && beforeScript && (/^(-c|-e|--eval|--command|-exec|--exec)$/.test(args[k - 1] ?? "") || (shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(args[k - 1] ?? "")));
+    if (/[\s,;]/.test(a) && !CODE_TAKERS.test(runnerBase) && !codeWord) {
+      for (const part of a.split(/[\s,;]+/)) {
+        const hit = part && !webUrl(part) ? secretIn(part, scope) ?? globSecret(part, scope) ?? shortTailSecret(part, scope) : undefined;
+        if (hit) return hit;
+      }
+    }
+  }
   // Every word after `--` is a file, one that begins with `-` too.
   const dashes = args.indexOf("--");
   if (dashes >= 0) for (const word of args.slice(dashes + 1)) {
     const secret = secretIn(word, scope, false, true);
+    if (secret) return secret;
+  }
+  return undefined;
+}
+
+// (Round 249.) The tools whose short options' attached values are text, a message, a pattern or a format, read
+// by their own tables: round 248's reading of an attached credential is not theirs.
+const SHORT_TEXT_TOOLS = new Set(["git", "gh", "date", "hexdump", "grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "mawk", "jq", "yq", "printf", "echo"]);
+// (Round 254.) The programs whose words are code another reader judges: round 254's list split is not theirs.
+const CODE_TAKERS = /^(ssh|su|sudo|doas|eval)$/;
+
+// (Round 260, Sol, Opus.) A URL the list readers skip as text: any scheme but `file:`, which secretIn reads as its
+// path, `mocha -n import=file:///repo/.env,no-warnings`.
+const webUrl = (w: string) => /:\/\//.test(w) && !/file:/i.test(w);
+
+// (Round 248, 249, Opus, Sol.) The credential an attached short-option value names, the rest after each of the
+// option's leading letters, `-e.env`, `-ve.env`, `-e@.env`.
+function shortTailSecret(a: string, scope: Scope, depth = 0): string | undefined {
+  // (Round 252, Mythos: and an option's value nested in another's, `--node-args=--env-file=.env`,
+  // `ARGS=--env-file=.env`: the segments after the first and after the last `=`, as the place check reads them.)
+  // (A URL's query, `https://h/x?v=.env,dot`, is text, ahead of the list reading: its `v=` is no assignment.)
+  if (depth > 3 || webUrl(a)) return undefined;
+  if (tabHiddenFile(a)) return a;
+  // (Round 253, Sol, Opus: and each entry of a list a tool splits a value into, on a blank, a comma or a
+  // semicolon, `--node-option=env-file=.env,no-warnings`, `--node-args='--env-file=.env --inspect'`, `--node-args='--x
+  // --env-file .env'`: each entry read in full, a bare one as a name. Only an option's or an assignment's value, the
+  // text after its first `=`: a word of code, ssh's remote command or `bash -c`'s, is read by its own readers.)
+  const listed = /^(-|[^-=\s][^=\s]*=)/.test(a) && a.includes("=") ? a.slice(a.indexOf("=") + 1) : "";
+  if (/[\s,;]/.test(listed)) {
+    for (const part of listed.split(/[\s,;]+/)) {
+      const secret = part ? (webUrl(part) ? undefined : secretIn(part, scope) ?? globSecret(part, scope)) ?? shortTailSecret(part, scope, depth + 1) : undefined;
+      if (secret) return secret;
+    }
+    return undefined;
+  }
+  if (a.includes("=")) for (const seg of new Set([a.slice(a.indexOf("=") + 1), a.slice(a.lastIndexOf("=") + 1)])) {
+    const secret = seg ? secretIn(seg, scope) ?? globSecret(seg, scope) ?? shortTailSecret(seg, scope, depth + 1) : undefined;
+    if (secret) return secret;
+  }
+  // (Round 250, Sol, Opus: and a variable's value that is one, in every assignment form make takes, `ARGS=-e.env`,
+  // `ARGS+=`, `ARGS:=`, `ARGS?=`, `ARGS::=`, `test.args=`, written or built at run time.)
+  a = a.replace(/^[^-=\s][^=\s]*=(?=-)/, "");
+  if (!/^-[A-Za-z]/.test(a)) return undefined;
+  for (let k = 2; k < Math.min(a.length, 24) && /^[A-Za-z]+$/.test(a.slice(1, k)); k++) {
+    const secret = secretIn(a.slice(k), scope) ?? globSecret(a.slice(k), scope);
     if (secret) return secret;
   }
   return undefined;
@@ -770,6 +1183,11 @@ const FILE_READERS = new Set(`cat bat head tail less more wc rg grep egrep fgrep
 // or globs stands for each of them, and each is checked as a file.
 function readsExpansion(name: string, args: string[], dyn: (k: number) => boolean, cmd: Simple, scope: Scope): string | undefined {
   if (!FILE_READERS.has(name)) return undefined;
+  // (Project review 7, round 46, Neon: the PEM proof counts only for the programs that read the
+  // named file as it stands, here too.)
+  return withPemProof(name, () => readsExpansionOf(name, args, dyn, cmd, scope));
+}
+function readsExpansionOf(name: string, args: string[], dyn: (k: number) => boolean, cmd: Simple, scope: Scope): string | undefined {
   let words = args.filter((a, k) => !a.startsWith("-") && dyn(k));
   if (PATTERN_FIRST.has(name) && !patternFromOption(name, args) && (name !== "yq" || yqReading(args).nullInput)) words = words.filter((w) => w !== operands(args)[0]);
   for (const w of [...words, ...(cmd.in ?? []).filter((w, k) => cmd.inDyn?.[k] ?? /[$`]/.test(w))]) {
@@ -1759,6 +2177,28 @@ const ASK_BY_DEFAULT: Record<string, string> = {
   loginctl: "changes a login session",
 };
 
+const SSH_MODEL_FLAGS = new Set(["-q", "-T", "-n", "-4", "-6", "-C", "-x", "-a", "-t", "-v", "-vv", "-vvv"]);
+const SSH_MODEL_OPTION = /^(BatchMode|ConnectTimeout|ConnectionAttempts|ServerAliveInterval|ServerAliveCountMax|LogLevel|StrictHostKeyChecking|IdentitiesOnly|Port|User)=[\w.@-]+$/i;
+// ssh whose own options are all harmless, with a target and a remote command.
+function sshForModel(args: string[], dynAt: (k: number) => boolean = () => false): boolean {
+  let i = 0;
+  for (; i < args.length && args[i].startsWith("-"); i++) {
+    const w = args[i];
+    if (SSH_MODEL_FLAGS.has(w)) continue;
+    if ((w === "-p" && /^\d+$/.test(args[i + 1] ?? "")) || (w === "-l" && /^[\w.-]+$/.test(args[i + 1] ?? ""))) i++;
+    else if (w === "-o" && SSH_MODEL_OPTION.test(args[i + 1] ?? "")) i++;
+    else if (!(/^-o./.test(w) && SSH_MODEL_OPTION.test(w.slice(2)))) return false;
+  }
+  const target = args[i];
+  // (Round 115, Opus, Sol: OpenSSH reads options after the host too, `ssh host -o ProxyCommand=x
+  // cmd`, until a word that is no option or a `--`: an option there asks.)
+  if (args[i + 1]?.startsWith("-") && args[i + 1] !== "--") return false;
+  // (Round 116, Opus: a word there built when the command runs may become an option, or vanish
+  // and leave the next one in its place: `ssh host $o cmd`, `ssh host $e -oProxyCommand=x cmd`.)
+  if (args[i + 1] !== undefined && args[i + 1] !== "--" && dynAt(i + 1)) return false;
+  return !!target && /^[\w.-]+(@[\w.-]+)?$/.test(target) && args.slice(i + 1).join(" ").replace(/^--\s*/, "").trim() !== "";
+}
+
 // Commands that always need a prompt.
 const ALWAYS_ASK: Record<string, string> = {
   sudo: "runs as root", doas: "runs as root", su: "switches user", pkexec: "runs as root",
@@ -1882,10 +2322,64 @@ function leadingOptions(args: string[], table: OptionTable, from = 0): number {
 
 // A long option as git and argp read it: the full name, or an unambiguous prefix of it (any prefix
 // here, which errs toward asking), with or without `=value`.
+// date sets the clock with -s/--set, or with an operand that is not a +FORMAT (MMDDhhmm...).
+// Short letters are read up to one that takes a value (d f r s I).
+function dateSets(args: string[]): boolean {
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (a === "--") return args.slice(k + 1).some((w) => !w.startsWith("+"));
+    if (a.startsWith("--")) {
+      const head = a.split("=")[0];
+      if (head.length >= 3 && "--set".startsWith(head)) return true;
+      if (!a.includes("=") && ["--date", "--file", "--reference"].some((o) => head.length >= 5 && o.startsWith(head))) k++;
+      continue;
+    }
+    if (a.startsWith("-") && a.length > 1) {
+      for (let i = 1; i < a.length; i++) {
+        if (a[i] === "s") return true;
+        if ("dfrI".includes(a[i])) {
+          if (i === a.length - 1 && a[i] !== "I") k++;
+          break;
+        }
+      }
+      continue;
+    }
+    if (!a.startsWith("+")) return true;
+  }
+  return false;
+}
 const longIs = (arg: string, name: string) => {
   const head = arg.split("=")[0];
   return head.length > 2 && head.startsWith("--") && `--${name}`.startsWith(head);
 };
+// less/more options read from a list (round 31): flag letters, a number for the numeric options,
+// a -p/--pattern value (whose text the start-command check reads), a plain `+` start command and
+// the long flags below; a control character in a pattern or start command (round 32, Opus: a
+// backspace cancels the search and less reads the rest as commands) is not plain, nor a `$` in
+// a pattern given as the next word (round 33, Sol: less ends an option string at `$`). Round 35,
+// Neon: a reset (`-+p`) of an option that takes a value, and `!`, `|` or `#` in a pattern in
+// any spelling (`-~p '!id'`), are not plain either. True when a word before `--` is anything else.
+const LESS_FLAGS = "aABcCdeEfFgGiIJKLmMnNqQrRsSuUVwWX~";
+const LESS_LONG = new Set(["HILITE-SEARCH", "HILITE-UNREAD", "IGNORE-CASE", "LINE-NUMBERS", "LONG-PROMPT", "QUIET", "QUIT-AT-EOF", "RAW-CONTROL-CHARS", "SILENT", "UNDERLINE-SPECIAL", "auto-buffers", "chop-long-lines", "clear-screen", "dumb", "follow-name", "force", "help", "hilite-search", "hilite-unread", "ignore-case", "line-numbers", "long-prompt", "mouse", "no-init", "no-keypad", "no-lessopen", "no-vbell", "quiet", "quit-at-eof", "quit-if-one-screen", "quit-on-intr", "raw-control-chars", "silent", "squeeze-blank-lines", "status-column", "tilde", "underline-special", "use-color", "version", "wordwrap"].map((n) => `--${n}`));
+function lessUnread(args: string[]): boolean {
+  const num = /^\d+(,\d+)*$/;
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (a === "--") return false;
+    if (a === "-" || !/^[-+]/.test(a)) continue;
+    if (a.startsWith("+")) { if (!/^\+(\+)?([GFgq]|\d+[gGjp%]?|[/?][^!|#$\s\x00-\x1f\x7f]*)$/.test(a)) return true; continue; }
+    if (LESS_LONG.has(a) || /^-\d+$/.test(a)) continue;
+    if (/^--(tabs|shift|jump-target|window|buffers|max-back-scroll|max-forw-scroll)=\d+(,\d+)*$/.test(a)) continue;
+    if (/^--(tabs|shift|jump-target|window|buffers|max-back-scroll|max-forw-scroll)$/.test(a)) { if (!num.test(args[k + 1] ?? "")) return true; k++; continue; }
+    if (/^--pattern=[^$!|#\s\x00-\x1f\x7f]*$/.test(a)) continue;
+    if (a === "--pattern") { if (/[\x00-\x1f\x7f$!|#]/.test(args[k + 1] ?? "")) return true; k++; continue; }
+    const m = new RegExp(`^-\\+?[${LESS_FLAGS}]*(?:([xjz#bhy])(\\d+(?:,\\d+)*)?|(p)([^$!|#\\s\\x00-\\x1f\\x7f]*))?$`).exec(a);
+    if (!m || a === "-+" || (a.startsWith("-+") && (m[1] || m[3]))) return true;
+    if (m[1] && m[2] === undefined) { if (!num.test(args[k + 1] ?? "")) return true; k++; }
+    if (m[3] && m[4] === "") { if (/[\x00-\x1f\x7f$!|#]/.test(args[k + 1] ?? "")) return true; k++; }
+  }
+  return false;
+}
 // A short letter in a cluster such as `-fd`, read up to the first letter that takes a value.
 const shortIn = (arg: string, letter: string, valued = "") => {
   if (!/^-[A-Za-z0-9]/.test(arg) || arg.startsWith("--")) return false;
@@ -2448,7 +2942,8 @@ function shell(name: string, args: string[], dyn: (k: number) => boolean, cmd: S
   // dash reads these as bash does not: `&>` is a background job, `$'` a dollar sign.
   if ((name === "sh" || name === "dash") && /\$['"]|&>|<<<|\|&|\[\[|\(\(|[<>]\(/.test(text)) return classify(`${name} -c with syntax that sh reads differently from bash`);
   if (depth > 3) return classify(`${name} -c nested too deeply`);
-  return evaluateParsed(parse(text), scope, depth + 1);
+  // (Round 120, Sol: code run by another shell keeps ssh's ask, `{ bash -c 'ssh ...'; } | sh`.)
+  return evaluateParsed(parse(text), { ...scope, inCode: true }, depth + 1);
 }
 
 // rsync's command line read by position, as its option parser reads it (round 41, all four):
@@ -2842,12 +3337,15 @@ export function compressorReading(name: string, args: string[]) {
   // (Round 46, Sol: a version, help or licence query prints and writes nothing.)
   // (Round 47, Astra and Sol: xz's `--info-memory` and `--filters-help` print too.)
   const prints = letters.some((l) => "VhH".includes(l) || (l === "L" && table.family !== "xz")) || long("version", "help", "long-help", "license", "info-memory", "filters-help");
-  const list = letters.includes("l") || long("list") || prints;
+  const listOnly = letters.includes("l") || long("list");
+  const list = listOnly || prints;
   // A decompression by any prefix getopt would take: the side that adds a write.
   const decompress = !!table.decompress || letters.includes("d") || longs.some((h) => h.length > 0 && ("decompress".startsWith(h.replace(/^--/, "")) || "uncompress".startsWith(h.replace(/^--/, ""))));
   const removes = long("rm");
   // (Round 44, Sol: a listing or a test writes no `-o` file either.)
-  const reads = test || list;
+  // (Project review 7, round 54, Neon: the last mode wins, `xz -t -d f.xz` and `zstd -l -d`
+  // decompress: a test or a listing reads only where no decompression is asked for as well.)
+  const reads = prints || ((test || listOnly) && !decompress);
   // (Round 45, Opus: what a decompression names its output: the input less its suffix, `-S`'s
   // first; gzip's `-N` takes the name the archive holds, and `-r` the files a directory holds.
   // Round 46, Opus: zstd also takes gzip, xz, lzma and lz4 files and strips their suffixes.)
@@ -3144,7 +3642,7 @@ const SORT_PLAIN: Plain = {
   short: "bdfgiMhnRrVcCmsuz",
   shortValued: "ktoS",
   attached: "ktS",
-  flags: "reverse numeric-sort unique ignore-case human-readable version-sort general-numeric-sort stable check merge zero-terminated ignore-leading-blanks dictionary-order month-sort random-sort".split(" "),
+  flags: "reverse numeric-sort unique ignore-case human-numeric-sort version-sort general-numeric-sort stable check merge zero-terminated ignore-leading-blanks dictionary-order month-sort random-sort".split(" "),
   valued: ["key", "field-separator", "output", "buffer-size", "parallel"],
   operand: (w) => !w.startsWith("+"),
 };
@@ -3733,7 +4231,25 @@ const GIT_FLAGS = /^(-p|--paginate|-P|--no-pager|--no-replace-objects|--bare|--l
 // Configuration that changes how git shows or records things, never what it runs.
 const GIT_PLAIN_CONFIG = /^(user\.(name|email)|author\.(name|email)|committer\.(name|email)|color\.[\w.-]+|core\.(quotepath|autocrlf|safecrlf|filemode|ignorecase|abbrev|eol)|advice\.\w+|init\.defaultbranch|commit\.(gpgsign|verbose|status)|tag\.gpgsign|log\.[\w.-]+|format\.pretty|diff\.(noprefix|renames|algorithm|colormoved|context|indentheuristic|mnemonicprefix|relative|statgraphwidth|submodule|wserrorhighlight)|merge\.(conflictstyle|ff|log|stat|renames)|pull\.(rebase|ff)|rebase\.(autosquash|autostash|stat|updaterefs)|push\.(autosetupremote|default|followtags)|fetch\.(prune|prunetags|parallel)|status\.[\w.-]+|column\.[\w.-]+|i18n\.[\w.-]+|gc\.auto|branch\.autosetup\w*|help\.autocorrect|rerere\.enabled|blame\.[\w.-]+|grep\.(linenumber|patterntype|extendedregexp|column|fullname)|feature\.\w+|index\.\w+|pack\.\w+|checkout\.defaultremote)$/i;
 
+// (Project review 7, from review 6, Opus: git run after a `cd` out of the working directory,
+// `cd .. && git status`, works on that repository, its config and hooks (core.fsmonitor runs a
+// program), as `git -C ..` does, and goes to the decider as that does; the subcommand's own
+// verdict still counts, `cd && git push` asks.)
 function git(args: string[], scope: Scope): Verdict {
+  const verdict = gitCall(args, scope);
+  let cwd = scope.cwd;
+  let i = 0;
+  for (; i < args.length && args[i].startsWith("-"); i++) {
+    const a = args[i];
+    if (a === "--version" || a === "--help" || a === "-h" || a === "-v") return verdict;
+    if (a === "-C") cwd = cwd === undefined ? undefined : resolveWord(args[i + 1] ?? "", { ...scope, cwd });
+    if (/^(-C|-c|--git-dir|--work-tree|--namespace|--attr-source|--config-env)$/.test(a)) i++;
+  }
+  if (args[i] === undefined || cwd === undefined || isLocal(cwd, scope)) return verdict;
+  return worst(verdict, classify("git on a repository outside the working directory"));
+}
+
+function gitCall(args: string[], scope: Scope): Verdict {
   // Global options, read as git reads them; the directory git works in follows `-C`.
   let dir: Scope = scope;
   let i = 0;
@@ -3766,15 +4282,44 @@ function git(args: string[], scope: Scope): Verdict {
   const sub = args[i];
   const rest = args.slice(i + 1);
   if (!sub) return ALLOW;
-  // Options of the subcommand, up to `--`.
-  const end = rest.indexOf("--");
+  // Options of the subcommand, up to `--`; (project review 7, round 46, Neon) every word where the
+  // `--` follows an option word, which may take it as its value, `git log --decorate-refs -- -p
+  // --stdin`.
+  const end = gitOptionsEnd(rest, sub);
   const opts = end < 0 ? rest : rest.slice(0, end);
+  // (Project review 7, round 50, Neon: what relieves, `restore --staged`, and the test for paths
+  // behind a `--`, read only up to the first `--`: a word past it is never an option that makes a
+  // call safer, and any `--` may have paths after it. What asks reads every word, above.)
+  const firstEnd = rest.indexOf("--");
+  const relief = firstEnd < 0 ? rest : rest.slice(0, firstEnd);
   // A long option (or an unambiguous prefix of it, as git accepts) or a letter in a short cluster
   // read up to the first letter that takes a value.
   const opt = (long: string | undefined, letter?: string, valued = "") =>
     opts.some((a) => (long !== undefined && longIs(a, long)) || (letter !== undefined && shortIn(a, letter, valued)));
   const words = operands(opts);
   if (rest.some((a) => /^[\w+.-]+::/.test(a))) return classify(`git ${sub} through a remote helper, which runs a program`);
+  // (Project review 7, round 2, Opus: objects and paths git reads from its input, `echo
+  // HEAD~1:.env | git cat-file --batch`, `git log -p --stdin`, and a blob named by its hash, `git
+  // cat-file -p 7c1c8c3`, are places the credential check cannot read.)
+  // (Cross-checks, Opus, Sol: `--batch-co` abbreviates `--batch-command`, `<hash>^{blob}`
+  // names a blob too; `diff` and `format-patch` read `--stdin` as well.) cat-file passes only
+  // where it prints what an object is, not what it holds: `-t`, `-s`, `-e`, `--batch-check`.
+  if (sub === "cat-file") {
+    const meta = (a: string) => /^-[tse]$/.test(a) || (a.split("=")[0].length >= 10 && "--batch-check".startsWith(a.split("=")[0])) || /^--(batch-all-objects|buffer|unordered|follow-symlinks|allow-unknown-type)$/.test(a) || a === "-Z";
+    // Content (`-p`, a type, `--textconv`, `--filters`) only of objects named `<rev>:<path>`,
+    // whose path the credential check reads, or by a ref name: not by a hash, not peeled to a
+    // blob (`^{blob}`, `^{}`), and never from the input (`--batch`, `--batch-command`).
+    const named = (w: string) => !/^[0-9a-f]{4,}/i.test(w) && !/\^\{(blob|)\}/.test(w);
+    const content = (a: string) => a === "-p" || /^--(textconv|filters)$/.test(a) || /^--path=/.test(a);
+    const flags = opts.filter((a) => a.startsWith("-"));
+    const metaOnly = flags.some((a) => /^-[tse]$/.test(a) || /^--batch-ch/.test(a)) && flags.every(meta);
+    // (Every word, those behind `--` too; `cat-file blob <tag>` peels the tag to its blob.)
+    const objects = rest.filter((a) => !a.startsWith("-"));
+    const plainContent = flags.every((a) => content(a) || a === "--") && objects.every(named) && !(objects[0] === "blob" && !(objects[1] ?? "").includes(":"));
+    if (!metaOnly && !plainContent) return classify("git cat-file that prints what objects hold, named on its input, by hash or by a name the credential check cannot place");
+  }
+  // (Round 16, Sol: rev-list, shortlog and reflog read their input too.)
+  if (["log", "show", "whatchanged", "diff-tree", "diff", "format-patch", "blame", "annotate", "grep", "archive", "stash", "range-diff", "difftool", "rev-list", "shortlog", "reflog"].includes(sub) && opts.some((a) => a === "--stdin" || (a.length >= 5 && "--stdin".startsWith(a)))) return classify(`git ${sub} --stdin reads the revisions and paths it shows from its input`);
   // Options that run a program: upload-pack and receive-pack for the transports, --exec for
   // archive and rebase, --template hooks.
   if (opt("upload-pack") || opt("receive-pack") || opt("template") || (sub === "clone" && opt(undefined, "u", "obcj")) || (["archive", "ls-remote"].includes(sub) && opt("exec"))) {
@@ -3807,7 +4352,7 @@ function git(args: string[], scope: Scope): Verdict {
   if (sub === "reset" && opt("hard")) return ask("git reset --hard discards local changes");
   if (sub === "clean" && force) return ask("git clean -f deletes untracked files");
   if (sub === "checkout") {
-    if (end >= 0 || words.includes(".") || force || opt(undefined, "B", "bB") || opt("patch", "p", "bB")) return ask("git checkout discards local changes");
+    if (firstEnd >= 0 || words.includes(".") || force || opt(undefined, "B", "bB") || opt("patch", "p", "bB")) return ask("git checkout discards local changes");
     // An operand that names a path checks out that path over local changes.
     const named = opts.filter((a, k) => !a.startsWith("-") && !/^(-b|-B|--orphan)$/.test(opts[k - 1] ?? ""));
     if (named.length && !dir.cwd) return classify("git checkout in a directory the rules cannot place");
@@ -3816,7 +4361,8 @@ function git(args: string[], scope: Scope): Verdict {
   }
   if (sub === "switch") return force || opt("discard-changes") || opt("force-create", "C", "cC") ? ask("git switch discards local changes or resets a branch") : ALLOW;
   // Only --staged alone keeps the working tree; --worktree with it still discards changes.
-  if (sub === "restore" && (!opt("staged", "S", "s") || opt("worktree", "W", "s"))) return ask("git restore discards local changes");
+  // (Round 50, Neon; round 51, Sol: read from a short list, restoreStagedOnly.)
+  if (sub === "restore" && !restoreStagedOnly(rest)) return ask("git restore discards local changes");
   // Without --force git refuses to remove a worktree or submodule that has local changes.
   if (sub === "worktree" && words[0] === "remove" && force) return ask("git worktree remove --force deletes the worktree with its uncommitted changes");
   if (sub === "submodule" && words[0] === "deinit" && force) return ask("git submodule deinit --force deletes submodule working trees with their local changes");
@@ -3831,7 +4377,9 @@ function git(args: string[], scope: Scope): Verdict {
   // (Round 38, Mythos: `git bisect view <words>` runs `git <words>`, or the program when it is tig
   // or git-something; with options only it is git log.)
   const viewAt = rest.findIndex((a) => a === "view" || a === "visualize");
-  if (sub === "bisect" && (words[0] === "run" || (["view", "visualize"].includes(words[0] ?? "") && rest[viewAt + 1] !== undefined && !rest[viewAt + 1].startsWith("-")))) return classify(`git bisect ${words[0]} runs a command`);
+  // (Project review 7, round 59, Neon: `git bisect view -p -- '.en*'` runs git log with the words:
+  // view or visualize with any word, and replay, which runs steps from a file, go to the decider.)
+  if (sub === "bisect" && (words[0] === "run" || words[0] === "replay" || (["view", "visualize"].includes(words[0] ?? "") && rest[viewAt + 1] !== undefined))) return classify(`git bisect ${words[0]} runs a command`);
   if (sub === "grep" && (opt("open-files-in-pager", "O", "eABCfm"))) return classify("git grep -O runs a pager program");
   if (sub === "reset" || sub === "clean" || sub === "restore") return ALLOW;
   // (Project review 6, round 2, Opus: `git credential fill` prints a stored password, as `gh auth
@@ -3839,7 +4387,18 @@ function git(args: string[], scope: Scope): Verdict {
   if (sub === "credential" || sub?.startsWith("credential-")) return criticalAsk("git credential prints or changes stored passwords");
   if (sub === "config") return gitConfig(opts, rest, dir, scope);
   if (sub === "remote") return words.some((w) => ["add", "set-url", "remove", "rm", "rename"].includes(w)) ? ask("changes where git pushes and fetches") : ALLOW;
-  if (sub === "reflog") return words.includes("expire") || words.includes("delete") ? ask("deletes git recovery data") : ALLOW;
+  // (Project review 7, round 66, Neon: as patch, `git apply` and `git am` write, copy and rename the
+  // files a diff names, `copy from .env` / `copy to leak.txt`, the index too with `--cached`: what
+  // applies goes to the decider; apply only checking or summing up, and am's abort, quit and
+  // showing, pass.)
+  if (sub === "apply") {
+    const own = firstEnd < 0 ? rest : rest.slice(0, firstEnd);
+    const flags = own.filter((a) => a.startsWith("-"));
+    const summary = flags.some((a) => /^--(check|stat|numstat|summary)$/.test(a));
+    if (!summary || !flags.every((a) => /^--(check|stat|numstat|summary|verbose|quiet)$|^-[vq]$|^-p\d+$/.test(a))) return classify("git apply writes, copies and renames the files its diff names");
+  }
+  if (sub === "am" && !(rest.some((w) => /^--(abort|quit|show-current-patch(=\S+)?)$/.test(w)) && rest.every((w) => /^--(abort|quit|show-current-patch(=\S+)?|quiet)$|^-q$/.test(w)))) return classify("git am applies a mailbox of diffs, which write, copy and rename the files they name");
+  if (sub === "reflog") return words.includes("expire") || words.includes("delete") || words.includes("drop") ? ask("deletes git recovery data") : ALLOW;
   if (sub === "gc") return opt("prune") || opt("aggressive") ? ask("deletes git recovery data") : ALLOW;
   return subcommand("git", [sub, ...rest]);
 }
@@ -4204,7 +4763,9 @@ function unwrap(words: string[], only?: Set<string>): string[] {
 function outputOrigin(cmd: Simple, scope: Scope): Origin {
   const [program = "", ...args] = unwrap(cmd.argv);
   const name = path.basename(program);
-  if (name === "curl" || name === "wget") return "fetched";
+  // (Round 118, Opus: ssh's output too, `ssh host cat x > run.sh; sh run.sh`, now that ssh may go
+  // to the model: the file form of `ssh ... | sh`.)
+  if (name === "curl" || name === "wget" || name === "ssh") return "fetched";
   const literal = !cmd.expands && !args.some((a) => /[$`]/.test(a));
   if (literal && (name === "echo" || name === "printf" || (name === "cat" && cmd.heredoc && !operands(args).length))) return "authored";
   return args.some((a) => isFetched(a, scope)) ? "fetched" : "other";
@@ -4258,6 +4819,84 @@ function command(cmd: Simple, scope: Scope, depth: number): Verdict {
   return unread ? worst(verdict, { ...ask(unread), spelling: true }) : verdict;
 }
 
+// The diff patch reads (rounds 60 to 63): the file names it holds, "none" where there is no diff
+// the check can open (a pipe, a file not there yet), or "unreadable" where the call or the diff is
+// one the reading here does not take whole. Read strictly (round 63, Opus: a tab after `---`, no
+// space after `Index:`, two spaces in `diff --git`, a rename): a header-like line passes only in
+// the one form read here, and a rename or a copy, which moves a file, is never read.
+function patchDiff(args: string[], cmd: Simple, scope: Scope): string[] | "none" | "unreadable" {
+  let src: string | undefined;
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    // (Round 61, Opus: getopt takes any prefix, `--inp=d.diff`: a spelling other than these.)
+    if (/^--i/.test(a) && !/^--input(=|$)/.test(a)) return "unreadable";
+    if (a === "-i" || a === "--input") src = args[k + 1];
+    else if (/^--input=/.test(a)) src = a.slice(8);
+    else if (/^-[lcenuNREZTbtfsv]*i./.test(a) && !a.startsWith("--")) src = a.slice(a.indexOf("i") + 1);
+  }
+  // (Round 62, Sol: bash gives the last input redirect; several are no reading.)
+  if (src === undefined && (cmd.in ?? []).length > 1) return "unreadable";
+  if (src === undefined) src = (cmd.in ?? [])[0];
+  if (src === undefined) {
+    // patch [options] [originalfile [patchfile]]: the operands past the options' values; a glob
+    // before the patchfile may stand for several words, which moves it (an over-ask).
+    const ops: string[] = [];
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (a === "--") { ops.push(...args.slice(k + 1)); break; }
+      if (a.startsWith("--")) {
+        if (!a.includes("=") && ["--suffix", "--prefix", "--basename-prefix", "--directory", "--ifdef", "--fuzz", "--get", "--input", "--output", "--strip", "--reject-file", "--version-control", "--debug", "--quoting-style", "--reject-format", "--merge"].some((o) => a.length >= 4 && o.startsWith(a))) k++;
+        continue;
+      }
+      if (a.startsWith("-") && a !== "-") {
+        if (/^-[lcenuNREZTbtfsv]*[zBYdDFgiopVrx]$/.test(a)) k++;
+        continue;
+      }
+      ops.push(a);
+    }
+    if (ops.length >= 2) {
+      if (/[*?[{]/.test(ops[0])) return "unreadable";
+      src = ops[1];
+    }
+  }
+  if (src === undefined || src === "-") return "none";
+  if (/[$`*?[]/.test(src)) return "unreadable";
+  const file = resolveWord(src, scope);
+  if (!file) return "unreadable";
+  let text: string;
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile()) return "unreadable";
+    if (st.size > 4 << 20) return "unreadable";
+    text = fs.readFileSync(file, "latin1");
+  } catch {
+    return "none";
+  }
+  const out: string[] = [];
+  for (const line of text.split("\n")) {
+    const l = line.replace(/^[ \t]+/, "").replace(/\r$/, "");
+    if (/^(rename|copy) /.test(l)) return "unreadable";
+    if (/^\*{4,}$/.test(l)) continue; // a context diff's hunk separator
+    if (/^(?:---|\+\+\+|\*\*\*)/.test(l)) {
+      const m = /^(?:---|\+\+\+|\*\*\*) ([^\s"\\][^\t"\\]*)(?:\t.*)?$/.exec(l);
+      if (!m) return "unreadable";
+      if (m[1].trim() !== "/dev/null") out.push(m[1].trim(), m[1].trim().split(/\s+/)[0]);
+      continue;
+    }
+    if (/^Index:/.test(l)) {
+      const m = /^Index: ([^\s"\\][^\t"\\]*)$/.exec(l);
+      if (!m) return "unreadable";
+      out.push(m[1].trim(), m[1].trim().split(/\s+/)[0]);
+      continue;
+    }
+    if (/^diff /.test(l)) {
+      const g = /^diff --git ([^\s"\\]+) ([^\s"\\]+)$/.exec(l);
+      if (g) out.push(g[1], g[2]);
+      else if (/^diff --git/.test(l) || /["\\]/.test(l)) return "unreadable";
+    }
+  }
+  return out;
+}
 function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   let verdict = ALLOW;
   const argv = unwrap(cmd.argv);
@@ -4271,13 +4910,15 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   }
   if (!argv.length) return verdict;
 
+  // (Round 293, Opus: pytest's other names, `py.test`, `pytest-3`, are not read as pytest, which would pass them by
+  // guard.ts's pytest checks: they stay unknown programs, the decider's.)
   const name = path.basename(argv[0]);
   const args = argv.slice(1);
   // The words of `argv` that the shell expands before the program sees them.
   const offset = cmd.argv.length - argv.length;
   const dyn = (k: number) => cmd.dyn?.[offset + 1 + k] ?? /[$`]/.test(args[k] ?? "");
   // The same command with fewer words at the front, keeping what is known of each word.
-  const tail = (inner: string[], extra: boolean[] = []): Simple => ({ argv: [...inner, ...extra.map(() => "$()")], out: [], dyn: [...inner.map((_, k) => cmd.dyn?.[cmd.argv.length - inner.length + k] ?? /[$`]/.test(inner[k])), ...extra] });
+  const tail = (inner: string[], extra: boolean[] = []): Simple => ({ argv: [...inner, ...extra.map(() => "$()")], out: [], dyn: [...inner.map((_, k) => cmd.dyn?.[cmd.argv.length - inner.length + k] ?? /[$`]/.test(inner[k])), ...extra], glob: inner.map((_, k) => cmd.glob?.[cmd.argv.length - inner.length + k] ?? false), next: cmd.next, nested: cmd.nested });
 
   if (["case", "function", "select", "source", ".", "trap", "alias"].includes(name)) return worst(verdict, classify(`shell ${name}`));
   if (/^mkfs(\.|$)/.test(name) || name === "wipefs") return deny(`${name} formats a disk`);
@@ -4314,6 +4955,19 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     const inner = afterFlags(args, /^-[ugCDhpRrTU]$/);
     return worst(verdict, criticalAsk(`${name} runs as root`), inner.length ? simple(tail(inner), scope, depth + 1) : ALLOW);
   }
+  // (Project review 7, the maintainer's decision: ssh with only harmless options of its own (none
+  // that runs a command here or forwards a port: ProxyCommand, LocalCommand, -F, -L, -R, -D, -w)
+  // and a remote command is the model's to judge, as a project script is; with the model off it
+  // asks as before. An interactive login, a config file or another option still asks.)
+  // (Round 116, Opus: not where its output feeds another command or is read as a file, `ssh host
+  // 'cd d; cat x' | sh`, `bash <(ssh host cat x)`: the lexical pipe-to-shell check cannot read those.)
+  // (Round 122, Opus: nor where it sends local data the model cannot read: a word built at run
+  // time anywhere in its words, `ssh host ./deploy.sh "$TOKEN"`, or its input, `< notes.txt`,
+  // `<<< "$KEY"`, a here-document; `< /dev/null` sends nothing.)
+  // (Round 138, Neon: a glob after the target is expanded here, `ssh host echo *`: local names sent.)
+  // (Round 161, Neon: and a `~` there, which bash expands here, `ssh host echo ~root`.)
+  const sshSends = !!cmd.heredoc || (cmd.in ?? []).some((f) => f !== "/dev/null") || (cmd.dyn ?? []).some(Boolean) || (cmd.glob ?? []).some(Boolean) || args.some((w) => /^~|[=:]~/.test(w));
+  if (name === "ssh" && cmd.next !== "|" && !cmd.nested && !scope.inCode && !sshSends && sshForModel(args, (k) => !!cmd.dyn?.[offset + 1 + k] || !!cmd.glob?.[offset + 1 + k])) return worst(verdict, classify("ssh runs a command on a remote host"));
   if (ALWAYS_ASK[name]) return worst(verdict, (name === "su" || name === "pkexec" ? criticalAsk : ask)(`${name} ${ALWAYS_ASK[name]}`));
   // (Round 3, Opus: git's credential helpers run as programs print stored passwords too.)
   if (/^git-credential/.test(name)) return worst(verdict, criticalAsk(`${name} prints or changes stored passwords`));
@@ -4321,7 +4975,21 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // verbose to vim, after which they read standard input; only the programs these rules know (read
   // only, dev tools, tools with subcommands, runners, interpreters) take it as help or a version
   // here. `--help` and `--version` stay.)
-  if (args.length === 1 && (/^--(version|help)$/.test(args[0]) || (/^-[Vh]$/.test(args[0]) && (READ_ONLY.has(name) || DEV_TOOLS.has(name) || !!SUBCOMMANDS[name] || !!RUNNERS[name] || INTERPRETERS.has(name))))) return verdict;
+  // (Round 291, Sol, Opus: but not for a project tool in a session with no project root, where `ctest -V` runs
+  // tests, `pytest --help` the folder's conftest.py and `cargo --version` its toolchain; those go on to
+  // projectToolPlaces, which keeps only npm's and pnpm's version.)
+  // (Round 292, Opus, Sol, closed bluntly: nor for a test runner the link walk covers, where `pytest --help` imports
+  // the conftest.py a link out holds past the walk, nor for a program the rules do not know (`py.test --help`): the
+  // shortcut is for the programs the rules know, a project tool only in a project and no such test runner, and with
+  // no project root only npm's and pnpm's `--version`.)
+  // (Round 293, Sol: and a project tool's only after its places are read, `cd ../outside && ctest -V` runs tests
+  // there, ctest's `-V` being verbose.)
+  // (Round 294, Opus: a runner known only as one takes the long words alone, `bundle -V` being Bundler's verbose,
+  // which installs.)
+  if (args.length === 1 && /^(--version|--help|-V|-h)$/.test(args[0]) && (PROJECT_TOOLS.has(name) ? (scope.root ? !/^(pytest|jest|vitest|mocha|ava|tap)$/.test(name) && (name !== "bundle" || args[0].startsWith("--")) : /^(npm|pnpm)$/.test(name) && args[0] === "--version") : READ_ONLY.has(name) || !!SUBCOMMANDS[name] || INTERPRETERS.has(name) || (!!RUNNERS[name] && args[0].startsWith("--")))) {
+    const places = PROJECT_TOOLS.has(name) ? projectToolPlaces(name, args, scope, dyn) : undefined;
+    return places ? worst(verdict, places) : verdict;
+  }
 
   // (Round 37, Mythos: declare and its kin read an assignment word again, `a=(...)` as a compound
   // assignment that expands what it holds, `declare -a 'a=($(cmd))'`. The parenthesised text is
@@ -4334,13 +5002,13 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
         verdict = worst(verdict, classify(`${name} of a value the shell expands, which ${name} reads again`));
         continue;
       }
-      if (m[2].startsWith("(")) verdict = worst(verdict, classify(`${name} of a compound assignment`), evaluateParsed(parse(m[2].replace(/^\(|\)$/g, "")), scope, depth + 1));
+      if (m[2].startsWith("(")) verdict = worst(verdict, classify(`${name} of a compound assignment`), evaluateParsed(parse(m[2].replace(/^\(|\)$/g, "")), { ...scope, inCode: true }, depth + 1));
     }
   }
   if (SHELLS.has(name)) return worst(verdict, shell(name, args, dyn, cmd, scope, depth));
   // eval runs its words joined, after the shell has expanded them: a variable in them is code
   // the rules cannot see.
-  if (name === "eval") return worst(verdict, args.some((_, k) => dyn(k)) ? classify("eval of expanded text") : evaluateParsed(parse(args.join(" ")), scope, depth + 1));
+  if (name === "eval") return worst(verdict, args.some((_, k) => dyn(k)) ? classify("eval of expanded text") : evaluateParsed(parse(args.join(" ")), { ...scope, inCode: true }, depth + 1));
   if (name === "set") {
     const problem = setProblem(args);
     if (problem) return worst(verdict, classify(problem));
@@ -4355,6 +5023,11 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
       const from = lead + 1;
       const k = leadingOptions(args, RUNNER_OPTIONS[name] ?? {}, from);
       if (k < 0) return worst(verdict, classify(`${name} ${RUNNERS[name]} with an option the rules do not model`));
+      // (Round 196, Sol, closed bluntly: a selector, `pnpm exec -r pytest t.py`, `pnpm -w exec`, `--filter`,
+      // runs the command in each package it picks, where its words name other files than the checks
+      // read: the decider's.)
+      const pnpmSel = (w: string) => /^-[^-]*[rwF]/.test(w) || /^--(recursive|parallel|sequential|workspace-root|filter|filter-prod)(=|$)/.test(w);
+      if (name === "pnpm" && args.slice(0, k).some(pnpmSel)) return worst(verdict, classify(`pnpm ${RUNNERS[name]} with a selector runs the command in other packages, where the checks do not read its words`));
       // (Project review 6, Opus: the runner's own words, before the command it runs, name places
       // too, `uv run --project .. pytest`, `uv run -p ../venv/bin/python pytest`.)
       if (PROJECT_TOOLS.has(name)) {
@@ -4364,9 +5037,35 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
         if (built !== undefined) verdict = worst(verdict, classify(`${name} ${RUNNERS[name]} ${built}: a word built at run time, which may name the program or the project it runs`));
         const own = projectToolPlaces(name, args.slice(0, k), scope, dyn);
         if (own) verdict = worst(verdict, own);
+        // (Round 218, Neon: the runner may resolve its command to a project script or an env binary first,
+        // `hatch run test AGENTS.md` with a `test` script, `uv run test lnk/x`: the command's words are read
+        // as the runner's own place words too, whatever the command's name.)
+        const handedPlaces = projectToolPlaces(name, args.slice(k), scope, (j) => dyn(j + k));
+        if (handedPlaces) verdict = worst(verdict, handedPlaces);
+        // (Round 197, Opus: pnpm's exec runs from the package root it finds, not where the call stands:
+        // its whole line goes to the moved check, as `pnpm test`'s does.)
+        const py = tempPython(name, name === "pnpm" ? args : args.slice(0, k), scope, dyn);
+        if (py) verdict = worst(verdict, py);
+        const rooted = rootedRunner(name, args, scope, dyn);
+        if (rooted) verdict = worst(verdict, rooted);
         if (verdict.action === "ask") return verdict;
       }
       const inner = args.slice(k);
+      // (Round 178, Sol, Opus: uv's `-m X`/`--module X` runs `python -m X`, from where it stands, and
+      // `-s X`/`--script X` runs the file X as python, whatever its name: judged as python is, not as
+      // the program X. A cluster of uv's flags holding `m` or `s` counts; `-p` takes the rest.)
+      const runOwn = args.slice(from, k);
+      const letters = (w: string) => (/^-[^-]/.test(w) ? w.slice(1).split("p")[0] : "");
+      const asModule = name === "uv" && runOwn.some((w) => /^--module$/.test(w) || letters(w).includes("m"));
+      const asScript = name === "uv" && runOwn.some((w) => /^--script$/.test(w) || letters(w).includes("s"));
+      // (Round 179, Opus: json.tool writes the file it names last, which guard.ts reads only for a
+      // python program: through uv, `uv run -m json.tool a package.json`, it is the decider's.)
+      // (Round 180, Opus, closed bluntly: and unittest's module names, read for a change time only for
+      // a python program, `uv run -m unittest test_h`: only the modules guard.ts reads under their
+      // own name (pytest, ruff, mypy, black, isort) are judged as python's; any other is the decider's.)
+      if (asModule && !/^(pytest|ruff|mypy|black|isort)$/.test(inner[0] ?? "")) return worst(verdict, classify(`uv run -m ${inner[0] ?? ""}: a module whose files the checks read only for python`));
+      if (asModule && inner.length) return worst(verdict, simple(tail(["python3", "-m", ...inner]), scope, depth + 1));
+      if (asScript && inner.length) return worst(verdict, simple(tail(["python3", ...inner]), scope, depth + 1));
       return worst(verdict, inner.length ? simple(tail(inner), scope, depth + 1) : ALLOW);
     }
   }
@@ -4416,7 +5115,102 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // [FILE]` writes a config, its own by default, whose commands later runs execute. Any such
   // option asks, in any spelling: a cluster holding D, a long one by any prefix.)
   if (name === "ss" && args.some((a) => (/^-[^-]*D/.test(a)) || (a.startsWith("--") && a.split("=")[0].length >= 3 && "--diag".startsWith(a.split("=")[0])))) return worst(verdict, ask("ss -D writes raw socket data to a file"));
-  if (name === "fastfetch" && args.some((a) => /^--gen/.test(a))) return worst(verdict, ask("fastfetch --gen-config writes a config file, which later runs read"));
+  if (name === "fastfetch" && args.some((a) => /^--gen/i.test(a))) return worst(verdict, ask("fastfetch --gen-config writes a config file, which later runs read"));
+  // (Project review 7, deferred from reviews 5 and 6: read-only programs with options that change
+  // the system, run a command, or read options from a file the call names.) fastfetch reads its
+  // long options in any case: `--command-text` and a config (`-c`, `--config`, `--load-config`)
+  // run shell commands; `-s`/`--structure` can add the Command module.
+  if (name === "fastfetch" && args.some((a) => /^--(command|config|load-config|structure)/i.test(a) || /^-[cs]/.test(a))) return worst(verdict, classify("fastfetch with a config, a structure or a command module, which runs shell commands"));
+  // journalctl's options that delete, move or write journal files, or write keys (any prefix).
+  if (name === "journalctl" && args.some((a) => ["vacuum-size", "vacuum-files", "vacuum-time", "rotate", "flush", "sync", "relinquish-var", "smart-relinquish-var", "setup-keys", "update-catalog"].some((o) => longIs(a, o)))) return worst(verdict, ask("journalctl that removes, rotates or writes journal files or keys"));
+  // hostname with a name or a file sets the host name; only the printing options pass.
+  if (name === "hostname" && args.some((a) => !/^(-[aAdfiIsyvV]+|--(alias|all-fqdns|all-ip-addresses|domain|fqdn|long|ip-address|ip-addresses|short|yp|nis|verbose|version|help)|-h)$/.test(a))) return worst(verdict, ask("hostname that sets the host name"));
+  // ss -K / --kill closes the sockets it lists.
+  if (name === "ss" && args.some((a) => /^-[^-]*K/.test(a) || longIs(a, "kill"))) return worst(verdict, ask("ss -K closes sockets"));
+  // (Project review 7, round 46, Neon: `ss -F file` reads a filter from the file and prints what it
+  // cannot parse, the file's text.)
+  if (name === "ss" && args.some((a) => /^-[^-]*F/.test(a) || (a.startsWith("--fi") && longIs(a, "filter")))) return worst(verdict, ask("ss -F reads a filter file and prints its text"));
+  // date -s / --set or a time operand sets the clock; dmesg -c / -C / -D / -E / -n changes the
+  // kernel log.
+  if (name === "date" && dateSets(args)) return worst(verdict, ask("date that sets the system clock"));
+  if (name === "dmesg" && args.some((a) => /^-[^-]*[cCDEn]/.test(a) || ["clear", "read-clear", "console-off", "console-on", "console-level"].some((o) => longIs(a, o)))) return worst(verdict, ask("dmesg that clears the kernel log or changes its console level"));
+  // GNU binutils read more options from `@file` (`nm @opts` can hold `--plugin=./p.so`).
+  if ((name === "nm" || name === "strings") && args.some((a) => a.startsWith("@"))) return worst(verdict, classify(`${name} reads more options from an @file, which may load a plugin`));
+  // less runs a less command given with `+` (`+!cmd` runs a shell command where less pages).
+  // (Round 25, Opus: less's log file by any prefix of `--log-file`/`--LOG-FILE` (`--log=`,
+  // `--LOG=`), or after a number or any other character but a letter in a cluster (`-j5o FILE`,
+  // round 26, Sol: `-~O FILE`), which the write check does not read.)
+  if ((name === "less" || name === "more") && args.some((a) => (/^--/.test(a) && a.split("=")[0].length >= 4 && "--log-file".startsWith(a.split("=")[0].toLowerCase())) || (/^-[^-]/.test(a) && /[^A-Za-z]/.test(a.slice(1)) && /[oO]/.test(a)))) return worst(verdict, classify(`${name} with a log file option the check does not read`));
+  // (Round 24, Opus, Sol: less reads a start command or a search pattern as typed keys, so a
+  // newline in one ends it and what follows runs, `less -p "x<NL>!id"`; a `+` inside a cluster
+  // starts one too, `-N+!date`; and `-p`/`--pattern` holds the same text `+/` does.)
+  if ((name === "less" || name === "more") && args.some((a, k) => {
+    if (/[\n\r]/.test(a)) return true;
+    if (/^-[^-]/.test(a) && a.slice(1).includes("+") && !/^-\+[A-Za-z]$/.test(a)) return true;
+    const value = /^-[A-Za-z]*p$/.test(a) || /^--pa(t(t(e(rn?)?)?)?)?$/.test(a) ? (args[k + 1] ?? "") : /^-[A-Za-z]*p./.test(a) && !a.startsWith("--") ? a.slice(a.indexOf("p") + 1) : /^--pa[a-z]*=/.test(a) ? a.slice(a.indexOf("=") + 1) : undefined;
+    return value !== undefined && /[!|#\n\r]/.test(value);
+  })) return worst(verdict, classify(`${name} with a start command, a pattern or a cluster the check does not read`));
+  // (Round 23, Sol: `+#cmd` runs a shell command and `+s file` saves the input: a start command
+  // passes only as plain moving or searching, `+G`, `+F`, `+g`, `+42`, `+/text`, `+?text`.)
+  if ((name === "less" || name === "more") && args.some((a) => (/^\+/.test(a) && !/^\+(\+)?([GFgq]|\d+[gGjp%]?|[/?][^!|#]*)$/.test(a)) || /^--?(lesskey|lesskey-src|lesskey-file)/.test(a) || /^-[^-]*k/.test(a) || /^--lessk/.test(a))) return worst(verdict, classify(`${name} with a start command that may run a shell command`));
+  // (Round 30, Opus, Sol: less reads each option word as it reads $LESS, so a space, a tab or a
+  // `$` ends one option and starts the next, `less '-N --lesskey-src=k' a`, `less '+/x$-kk' a`:
+  // an option or start-command word before `--` holding one goes to the decider.)
+  if ((name === "less" || name === "more") && (() => { const end = args.indexOf("--"); return (end < 0 ? args : args.slice(0, end)).some((a) => /^[-+]/.test(a) && /[\s$]/.test(a.slice(1))); })()) return worst(verdict, classify(`${name} with an option word that holds more options`));
+  // (Round 31, Sol: `--+lesskey-src=k` resets the option and still reads its value; reviews 24 to
+  // 31 found a less spelling each round, so less/more read their options from a list: flag
+  // letters, a number for -x/-j/-z/-#/-b/-h/-y, a -p pattern, a plain `+` start command and
+  // these long flags. Any other option word goes to the decider.)
+  if ((name === "less" || name === "more") && lessUnread(args)) return worst(verdict, classify(`${name} with an option outside the plain list`));
+  // (Round 31, Opus: `file -C` compiles a magic file into `<name>.mgc` in the working directory;
+  // `tree -R` with -L writes 00Tree.html into each directory at that depth; `bat
+  // --generate-config-file` writes bat's config file. None is read as a write: they ask. Round 32,
+  // Sol: every word is read, a `--` may be an option's value, `tree -I -- -R -L 1`.)
+  if (name === "file" && args.some((a) => /^-[^-]*C/.test(a) || (a.startsWith("--co") && longIs(a, "compile")))) return worst(verdict, ask("file -C writes a compiled magic file"));
+  // (Project review 7, round 60, Opus: a backup renames the files it would overwrite, `.env` to
+  // `.env~`, and a recursive copy backs up files inside the directories it copies, which no word
+  // names; unzip -B keeps an overwritten file as `<name>~`.)
+  // (A backup under a standard suffix is a credential by name, BACKUP_SUFFIX: only a suffix of the
+  // call's own choosing asks, any but exactly one of those (round 61, Sol: `.backup~`, `.txt.bak`).)
+  const cpSuffix = args.flatMap((a, k) => (/^-[a-zA-Z]*S$/.test(a) && !a.startsWith("--") ? [args[k + 1] ?? ""] : /^-[a-zA-Z]*S./.test(a) && !a.startsWith("--") ? [a.slice(a.indexOf("S") + 1)] : a.length >= 4 && "--suffix".startsWith(a.split("=")[0]) ? [a.includes("=") ? a.slice(a.indexOf("=") + 1) : (args[k + 1] ?? "")] : []));
+  if (name === "cp" && cpSuffix.some((x) => !/^(~|\.orig|\.bak|\.old)$/i.test(x)) && args.some((a) => (/^-[a-zA-Z]*[rRa]/.test(a) && !a.startsWith("--")) || (a.length >= 4 && a.startsWith("--") && ["--recursive", "--archive"].some((o) => o.startsWith(a.split("=")[0]))))) return worst(verdict, ask("cp backs up the files it overwrites inside the directories it copies, which no word names"));
+  if (name === "unzip" && args.some((a) => /^-[^-]*B/.test(a))) return worst(verdict, ask("unzip -B keeps each file it overwrites under a new name"));
+  // (Round 60, Opus: patch writes, and backs up as `<name>.orig` by default, the files its diff
+  // names: the diff is read, and a credential among its names asks; a diff the check cannot read
+  // (a pipe, a name built at run time, a file not there yet) goes to the decider.)
+  if (name === "patch") {
+    // (A diff the check cannot read writes and backs up what it names in place, and a backup under
+    // a standard suffix is a credential by name, BACKUP_SUFFIX; but with `-o`/`--output` the
+    // patched file goes to standard output or a name of the call's own (round 61, Opus): then, and
+    // for an input spelling or a quoted name the reading does not decode, the decider's.)
+    const diff = patchDiff(args, cmd, scope);
+    const output = args.some((a) => /^-[lcenuNREZTbtfsv]*o/.test(a) && !a.startsWith("--")) || args.some((a) => a.startsWith("--o")); // (round 63, Sol: `--o` abbreviates it too; any `--o...`)
+    if (output || diff === "unreadable") return worst(verdict, classify("patch with a diff whose names the check cannot read, writing a file it names or its standard output"));
+    const named = diff === "none" ? [] : diff;
+    for (const n of named) {
+      const parts = n.split("/").filter(Boolean);
+      // (Round 62, Opus: a git directory's file, `a/.git/hooks/pre-commit`, as `-d .git/hooks`.)
+      if (parts.includes(".git")) return worst(verdict, ask(`patch writes into a git directory its diff names: ${n}`));
+      for (let k = 0; k < parts.length; k++) {
+        const secret = secretIn(parts.slice(k).join("/"), scope, true);
+        if (secret) return worst(verdict, criticalAsk(`patch writes and backs up a credential file its diff names: ${n}`));
+      }
+    }
+    // (Project review 7, round 64, after rounds 60 to 64 found a way past the diff reading each,
+    // `-d` choosing another input, RFC 934 encapsulation, a here-document: the user's choice. patch
+    // goes to the decider in every form; a diff read above that names a credential or a git
+    // directory asks outright.)
+    return worst(verdict, classify("patch writes, and backs up, the files its diff names, which the check does not read for sure"));
+  }
+  if (name === "tree" && args.some((a) => /^-[^-]*R/.test(a))) return worst(verdict, ask("tree -R writes 00Tree.html into the directories it lists"));
+  if (name === "bat" && args.some((a) => /^--gen/.test(a))) return worst(verdict, ask("bat --generate-config-file writes bat's config file"));
+  // (Round 33, Opus: `bat cache --build/--clear --target DIR` writes or removes bat's cache files
+  // in the directory it names, unread: any `cache` word asks.)
+  if (name === "bat" && args.includes("cache")) return worst(verdict, ask("bat cache writes or removes bat's cache files"));
+  // bat runs the pager the call names (with --paging=always, also where there is no terminal).
+  if (name === "bat" && args.some((a) => /^--pager(=|$)/.test(a))) return worst(verdict, classify("bat --pager runs the program the call names"));
+  // ldd may run the program it reads (its own loader); only system programs pass.
+  if (name === "ldd" && args.some((a) => !a.startsWith("-") && (/(^|\/)\.\.(\/|$)/.test(a) || !/^\/(usr\/)?(s?bin|lib(32|64|x32)?)\/[\w.+-]+(\/[\w.+-]+)*$/.test(a)))) return worst(verdict, classify("ldd on a program outside the system's directories, which it may run"));
   // Files written by an option (round 39, Mythos): held to the write test.
   // Long options by any prefix the tool takes (round 40, Mythos: `--cursor-fil=`).
   const optionWrites: Record<string, { short: RegExp; long: string[] }> = { journalctl: { short: /^$/, long: ["cursor-file"] }, zip: { short: /^-(O|b)$/, long: ["out", "temp-path"] }, docker: { short: /^$/, long: ["iidfile", "metadata-file"] } };
@@ -4445,12 +5239,20 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if (name === "nm" && args.some((a) => longIs(a, "plugin") && a.split("=")[0].length >= 4)) return worst(verdict, classify("nm --plugin loads a shared object"));
   if (name === "xargs") {
     const k = leadingOptions(args, { flags: "0oprtx", valued: "adEILnPs", long: ["null", "interactive", "no-run-if-empty", "verbose", "exit", "open-tty", "show-limits"], longValued: ["arg-file", "delimiter", "eof", "replace", "max-lines", "max-args", "max-procs", "max-chars", "process-slot-var"] });
+    // (Round 121, Opus: ssh anywhere in xargs's words keeps its ask, whatever the options read as:
+    // `--replace` takes its value only attached, and xargs fills words in next to the target.)
+    if (args.some((a) => path.basename(a) === "ssh")) return worst(verdict, ask("ssh runs on a remote host, behind xargs, which fills its words in"));
     if (k < 0 || args.slice(0, k).some((a) => /^-[eil]/.test(a))) return worst(verdict, classify("xargs with options the rules do not model"));
     const inner = args.slice(k);
-    return worst(verdict, classify("xargs"), inner.length ? simple(tail(inner, [true]), scope, depth + 1) : ALLOW);
+    // (Round 121, Opus: xargs fills words in, `-I{}` next to ssh's target too: the command it runs
+    // is read as code another program builds, where ssh keeps its ask.)
+    return worst(verdict, classify("xargs"), inner.length ? simple(tail(inner, [true]), { ...scope, inCode: true }, depth + 1) : ALLOW);
   }
   // (Project review 6, Neon, Opus: `meson wrap install`, `meson subprojects download` fetch a
   // dependency's sources; `meson subprojects foreach` runs a command.)
+  // (Project review 7, round 87, Opus: `meson --internal exe -- <cmd>` and `commandrunner` run any
+  // command, `meson runpython -c` any Python, `rewrite` and `env2mfile` change or write files.)
+  if (name === "meson" && (args[0] === "--internal" || ["runpython", "rewrite", "env2mfile"].includes(args[0] ?? "") || ["runpython", "rewrite", "env2mfile"].includes(operands(args)[0] ?? ""))) return worst(verdict, classify(`meson ${args[0]} runs a command or code the call names, or writes files`));
   if (name === "meson" && ["wrap", "subprojects"].includes(operands(args)[0] ?? "")) verdict = worst(verdict, classify(`meson ${operands(args)[0]} fetches or changes a dependency's sources, or runs a command in each`));
   // (Round 8, Opus: a tool run as a module, `python -m pytest`, `python3 -m ruff`, is read as
   // the tool.)
@@ -4458,6 +5260,10 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     const places = projectToolPlaces(`${name} -m ${args[1]}`, args.slice(2), scope, (k) => dyn(k + 2));
     if (places) verdict = worst(verdict, places);
   }
+  const py = tempPython(name, args, scope, dyn);
+  if (py) verdict = worst(verdict, py);
+  const rooted = rootedRunner(name, args, scope, dyn);
+  if (rooted) verdict = worst(verdict, rooted);
   if (PROJECT_TOOLS.has(name)) {
     const places = projectToolPlaces(name, args, scope, dyn);
     if (places) verdict = worst(verdict, places);
@@ -4592,14 +5398,39 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     return verdict;
   }
   if (name === "curl" || name === "wget") return worst(verdict, network(name, args, scope));
+  // (Round 127, Neon: find runs ssh with words of its own, `-exec ssh host cat x \;`: ssh keeps its ask.)
+  if (name === "find" && args.some((a) => path.basename(a) === "ssh")) return worst(verdict, ask("ssh runs on a remote host, behind find"), find(args, scope));
   if (name === "find") return worst(verdict, find(args, scope));
   if (name === "git") return worst(verdict, git(args, scope));
   if (name === "gh") return worst(verdict, gh(args));
   if (name === "llamastash") return worst(verdict, llamastash(args));
   if (name === "crontab") return worst(verdict, args.length === 1 && args[0] === "-l" ? ALLOW : ask("crontab changes scheduled jobs"));
-  if (name === "sysctl") return worst(verdict, args.some((a) => a === "-w" || a.includes("=")) ? ask("sysctl changes kernel settings") : ALLOW);
+  // (Project review 7, round 4, Sol: `-p`, `-f`, `--load`, `--system` apply settings from files.
+  // Only the reading options pass, and names without a value.)
+  if (name === "sysctl") {
+    let reads = true;
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (/^-[aAbeNnqoxX]+$/.test(a) || /^--(all|binary|ignore|names|values|quiet|deprecated|help|version)$/.test(a) || /^-[hV]$/.test(a)) continue;
+      if (a === "-r" || a === "--pattern") {
+        k++;
+        continue;
+      }
+      if (/^--pattern=/.test(a) || (!a.startsWith("-") && !a.includes("="))) continue;
+      reads = false;
+    }
+    return worst(verdict, reads ? ALLOW : ask("sysctl changes kernel settings"));
+  }
   if (name === "pacman" || name === "paru" || name === "yay") {
-    return worst(verdict, /^-(Q|Ss|Si|Sl|Sg|F|T|V|h)/.test(args[0] ?? "-h") ? ALLOW : ask(`${name} changes system packages`));
+    // (Project review 7, from review 6, Neon: `-Fy`, `-Ssy`, `-Siu` refresh the databases or
+    // upgrade, and round 2, Opus: `-Ssc` cleans the cache: a y, u or c letter with -S or -F, or a
+    // long spelling of one, asks.)
+    const sync = /^-[A-Za-z]*[SF]/.test(args[0] ?? "");
+    const refresh = args.some((a) => (sync && /^-[A-Za-z]*[yucw]/.test(a) && !a.startsWith("--")) || ["refresh", "sysupgrade", "downloadonly", "clean"].some((o) => longIs(a, o)));
+    // (Project review 7, round 46, Neon: paru's and yay's own long options name programs they run,
+    // `--pacman`, `--pacmanbin`, `--bat`, `--sudo`, a config, or save one, `--save`: any asks.)
+    if (name !== "pacman" && args.some((a) => a.startsWith("--"))) return worst(verdict, classify(`${name} with a long option, which may name a program it runs or a config`));
+    return worst(verdict, /^-(Q|Ss|Si|Sl|Sg|F|T|V|h)/.test(args[0] ?? "-h") && !refresh ? ALLOW : ask(`${name} changes system packages`));
   }
   if (name === "npm" && operands(args)[0] === "config" && ["set", "delete", "edit"].includes(operands(args)[1])) {
     return worst(verdict, ask("npm config changes settings outside the project"));
@@ -4632,6 +5463,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
       if (gone.action !== "allow") return worst(verdict, gone);
     }
   }
+  // (Project review 7, round 77, Neon: compileall's `-i` reads a list of names from a file, or
+  // from standard input with `-`, and prints each line it lists, `-i.env`: any `-i` asks.)
+  if (/^python3?$/.test(name) && args[0] === "-m" && args[1] === "compileall" && args.slice(2).some((a) => /^-[^-]*i/.test(a))) return worst(verdict, ask("python -m compileall -i reads a list of files from a file or its input, and prints its lines"));
   if (/^python3?$/.test(name) && args[0] === "-m" && args[1] === "compileall") {
     // (Round 40, Astra: -d, -s, -p, -x, -i, -r, -j, -o and -e take a value, which names no
     // output; Mythos: a .git target asks. Project review 3, round 16, Neon: stop filtering
@@ -4726,6 +5560,11 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // `node --test`: the test runner over the project's test files, as `npm test` runs it.
   // (Round 9, Opus: only in the project, whose test files it finds by itself: `cd .. && node --test`.)
   if (name === "node" && args[0] === "--test" && !cmd.heredoc && scope.cwd !== undefined && isLocal(scope.cwd, scope)) {
+    // (Round 287, Opus: the maintainer's decision (3) holds for `node --test` too, which runs a test file that is a link
+    // out of the project, reproduced with node 24.)
+    // (Round 289, Opus: and with no project root to walk, the decider's.)
+    const out = scope.root ? projectLinkOut(scope.root, scope) : "a project the check cannot walk";
+    if (out !== undefined) return worst(verdict, classify(`node --test runs tests in a project holding ${out}, a link out of it that the runner may follow`));
     const k = leadingOptions(args, { long: ["test", "test-only", "test-force-exit", "experimental-test-coverage", "experimental-strip-types", "no-warnings", "enable-source-maps"], longValued: ["test-name-pattern", "test-skip-pattern", "test-concurrency", "test-timeout", "disable-warning"] });
     const reporters = args.filter((a) => /^--test-reporter(=|$)/.test(a));
     const files = k < 0 ? [] : args.slice(k);
@@ -4784,11 +5623,12 @@ function allowPattern(argv: string[]): string | undefined {
 const FORK_BOMB = /:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/;
 // A download piped into a shell, or into an interpreter that reads its program from stdin.
 // `curl ... | python3 -c "..."` is not one: the download is the program's input.
-const PIPE_TO_SHELL = /\b(curl|wget)\b[^|;&\n]*\|\s*(sudo\s+)?(env\s+)?(ba|z|da|k)?sh\b|\b(curl|wget)\b[^|;&\n]*\|\s*(python3?|node|perl|ruby)\s*(-\s*)?($|[|;&\n)])/;
+// (Round 115, Opus: ssh's output into a shell too, now that ssh may go to the model.)
+const PIPE_TO_SHELL = /\b(curl|wget|ssh)\b[^|;&\n]*\|\s*(sudo\s+)?(env\s+)?(ba|z|da|k)?sh\b|\b(curl|wget|ssh)\b[^|;&\n]*\|\s*(python3?|node|perl|ruby)\s*(-\s*)?($|[|;&\n)])/;
 
 // The variables bash sets or computes by itself (bash 5.2, "Bash Variables"): what one expands to
 // is not the text a command assigned to it.
-const BASH_SETS = /^(_|BASH\w*|COMP_\w+|COMPREPLY|COPROC|DIRSTACK|EPOCH\w+|E?UID|FUNCNAME|GROUPS|HISTCMD|LINENO|LINES|COLUMNS|MAPFILE|OLDPWD|OPT(ARG|IND|ERR)|PIPESTATUS|PPID|PWD|RANDOM|READLINE_\w+|REPLY|SECONDS|SHELLOPTS|SHLVL|SRANDOM)$/;
+const BASH_SETS = /^(_|BASH\w*|COMP_\w+|COMPREPLY|COPROC|DIRSTACK|EPOCH\w+|E?UID|FUNCNAME|GROUPS|HISTCMD|LINENO|LINES|COLUMNS|MAPFILE|OLDPWD|OPT(ARG|IND|ERR)|PIPESTATUS|PPID|PWD|RANDOM|READLINE_\w+|REPLY|SECONDS|SHELLOPTS|SHLVL|SRANDOM|HOSTNAME|HOSTTYPE|MACHTYPE|OSTYPE|MAILCHECK|PS[1-4]|IFS|HISTFILE|HISTSIZE|HISTFILESIZE|OPTERR)$/;
 // The builtins that set a variable they are given the name of.
 const SETS_NAMES = /(^|[^\w.-])(printf|read|wait|mapfile|readarray|getopts|compgen|unset|let|declare|typeset|local|export|readonly)(?![\w.-])/;
 // The reserved words a compound command opens and closes with, and those another may follow.
@@ -4874,10 +5714,137 @@ function assignments(argv: string[]): [string, string][] | undefined {
   return words.length && pairs.every(Boolean) ? pairs.map((m) => [m![1], m![2]]) : undefined;
 }
 
+// (Project review 7, round 118, Opus, Sol: the ssh-and-a-pipe check at every level of parsing,
+// `bash -c '{ ssh host cat x; } | sh'`, `eval ...`, not only the call's own.)
+// (Round 224, Opus; round 225, Opus, Sol, closed bluntly as the removers circled: the moved-runner checks
+// read the tree as it stands before the call, so a call that removes the runner's manifest or the directory
+// holding it first, by `rm`, a compressor (`gzip package.json`), `shred -u`, `mv`, `git rm` or nested code
+// (`bash -c 'rm package.json'`), sends the runner up to the one above unseen (reproduced with npm). A call
+// holding any command outside a short list that removes nothing counts every runner in it as moved: only
+// the words a runner hands on then go to the decider, `rm -rf dist && npm run build` keeps its allow.)
+const TREE_SAFE = /^(cd|pushd|popd|echo|printf|true|false|:|pwd|ls|test|\[|\[\[|sleep|date|export|set|unset|mkdir|touch|cat|head|tail|wc|grep|egrep|fgrep|rg|which|type|hash|basename|dirname|realpath|readlink|stat|file|sort|uniq|cut|tr|jq|diff|cmp|npm|npx|pnpm|pnpx|yarn|bun|bunx|just|tox|hatch|pdm|nox|cargo|go|meson|uv|uvx|poetry|pipenv|node|tsc|pytest|python3?|ruff|mypy|black|isort|eslint|prettier|jest|vitest)$/;
+const TREE_WRAPPERS = /^(env|time|timeout|nice|nohup|stdbuf|ionice|command|exec)$/;
+// (Round 226, Sol, Opus: a wrapper runs the program after its own options, assignments and durations, not
+// whichever later word looks safe, `env rm -rf package.json test`; and a runner's launcher runs a program
+// of its own, `uv run rm package.json`, `pnpm exec rm`, `poetry run gzip`: the program that runs is judged.)
+const LAUNCHERS: Record<string, RegExp> = { uv: /^run$/, npm: /^(exec|x)$/, pnpm: /^(exec|dlx)$/, yarn: /^(exec|dlx)$/, bun: /^x$/, poetry: /^run$/, pdm: /^run$/, hatch: /^run$/, pipenv: /^run$/ };
+// (Round 228, Opus, closed bluntly as the listed tools' removing options circled: `tox --devenv w`, `go mod
+// vendor -o w`, `eslint --cache-location package.json`: in a call of more than one command, a listed runner or
+// dev tool with any option word counts as a tree change; shell utilities keep their options.)
+const TREE_SUB = /^(run|test|t|exec|x|build|b|check|c|start|lint|vet|bench|doc|clippy|fmt|compile|introspect|list|ls|tree|version|help|info|why|outdated|typecheck|dev|serve|preview|r|e)$/;
+const TREE_SCRIPT = /^(test|build|lint|start|dev|serve|preview|check|typecheck|format|fmt|bench|docs?|ci|e2e|coverage)(:[\w:-]+)?$/;
+const TREE_TOOLS = /^(npm|npx|pnpm|pnpx|yarn|bun|bunx|just|tox|hatch|pdm|nox|cargo|go|meson|uv|uvx|poetry|pipenv|node|tsc|pytest|python3?|ruff|mypy|black|isort|eslint|prettier|jest|vitest)$/;
+function treeSafeWords(words: string[], depth = 0, multi = false): boolean {
+  if (depth > 8) return false;
+  while (words.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(words[0])) words = words.slice(1);
+  if (!words.length) return true;
+  // (Round 231, Opus: a program word with a `/` runs a file, `script/test`, `bin/npm`, never the listed tool of
+  // that name: a tree change.)
+  if (words[0].includes("/")) return false;
+  const name = path.basename(words[0]);
+  if (TREE_WRAPPERS.test(name)) {
+    let k = 1;
+    while (k < words.length && (words[k].startsWith("-") || /^\d+(\.\d+)?[smhd]?$/.test(words[k]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k]))) k++;
+    return treeSafeWords(words.slice(k), depth + 1, multi);
+  }
+  if (!TREE_SAFE.test(name)) return false;
+  if (multi && TREE_TOOLS.test(name) && words.slice(1).some((w) => w.startsWith("-") && w !== "--")) return false;
+  // (A runner or tool that runs code given on its line, `node -e`, `python -c`, may remove too.)
+  if (/^(node|python3?)$/.test(name) && words.some((w) => /^-[ec]$|^--eval|^-[A-Za-z]*[ec]$/.test(w))) return false;
+  // (Round 227, Opus: and listed programs that empty a directory: `python3 -m venv --clear w` (any `-m`
+  // module), `uv venv`, pytest's `--basetemp`.)
+  if (/^python3?$/.test(name) && words.some((w) => /^-[A-Za-z]*m/.test(w))) return false;
+  if (/^(pytest|py\.test)$/.test(name) && words.some((w) => /^--base/.test(w))) return false;
+  const dd = words.indexOf("--");
+  const sub = words.findIndex((w, k) => k > 0 && (dd < 0 || k < dd) && !w.startsWith("-"));
+  if (name === "uv" && words[sub] === "venv") return false;
+  // (Round 227, Sol: a launcher's option may take the next word as its value, `uv run --group test rm`: an
+  // option without an attached `=value` before the program leaves the program unknown.)
+  const launched = (from: number): string[] | undefined => {
+    let k = from;
+    while (k < words.length && words[k].startsWith("-")) {
+      if (words[k] !== "--" && !words[k].includes("=")) return undefined;
+      k++;
+    }
+    return words.slice(k);
+  };
+  const judge = (ws: string[] | undefined) => ws !== undefined && treeSafeWords(ws, depth + 1, multi);
+  if (/^(npx|uvx|bunx|pnpx)$/.test(name)) return judge(launched(1));
+  if (sub > 0 && LAUNCHERS[name]?.test(words[sub])) return judge(launched(sub + 1));
+  // (Round 230, Opus: yarn's and bun's `run` runs a dependency's binary where no script has the name, `yarn run
+  // rimraf vendor`: a word after it but a build, test or run script name is judged as the program launched.)
+  if ((name === "yarn" || name === "bun") && words[sub] === "run") {
+    const next = launched(sub + 1);
+    if (next !== undefined && next.length && !TREE_SCRIPT.test(next[0])) return judge(next);
+  }
+  // (Round 229, Opus: and a listed tool's own subcommand deletes a fixed directory, `cargo vendor`, `cargo
+  // clean`, `go mod vendor`: in a call of more than one command, a subcommand other than one that builds,
+  // tests or runs counts as a tree change.)
+  if (multi && /^(npm|pnpm|yarn|bun|cargo|go|uv|poetry|pdm|hatch|pipenv|tox|meson)$/.test(name) && sub > 0 && !TREE_SUB.test(words[sub])) return false;
+  return true;
+}
+function changesTree(parsed: Parsed): boolean {
+  // (Round 230: a lone command removes nothing before another: the check reads calls of two or more, and
+  // nested code at its own level, `bash -c 'rm x && npm test y'`.)
+  if (parsed.cmds.length < 2) return false;
+  return parsed.cmds.some((c) => !treeSafeWords(c.argv, 0, true));
+}
+
 function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
+  if (!scope.treeChanged && changesTree(parsed)) scope = { ...scope, treeChanged: true };
+  const verdict = evaluateParsedOnce(parsed, scope, depth);
+  // (Round 119, Opus: a pipe after a group, `(ssh host cat x; :) | sh`, marks the next command
+  // `piped`; one around nested code comes down as `inPipe`.)
+  const piped = !!scope.inPipe || parsed.cmds.some((c) => c.next === "|" || c.piped);
+  if (verdict.action === "classify" && piped && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call with a pipe"));
+  // (Round 123, Opus, Sol: ssh sends the input it inherits: a redirect on its group, loop or
+  // `exec`, `{ ssh ...; } < notes.txt`, `while read l; do ssh ...; done < list`, `exec < f`.)
+  // (A subshell's own redirect, `( ssh ... ) < f`, is not kept by the parse: a call with one counts.)
+  const fed = !!parsed.grouped || parsed.cmds.some((c) => !!c.heredoc || (c.in ?? []).some((f) => f !== "/dev/null"));
+  if (verdict.action === "classify" && fed && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call that redirects input"));
+  // (Round 124, Opus: ssh forwards some variables, `SendEnv NO_COLOR COLORTERM`, `TERM` with -t:
+  // a call that sets one, before ssh, behind `env`, or by an assignment or `export` before it,
+  // keeps ssh's ask.)
+  const assigns = (w: string) => /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(w);
+  const envSet = parsed.cmds.some((c) => {
+    const at = c.argv.findIndex((w) => path.basename(w) === "ssh");
+    if (at > 0 && c.argv.slice(0, at).some(assigns)) return true;
+    return ["export", "declare", "typeset", "readonly", "local"].includes(c.argv[0] ?? "") || (c.argv.length > 0 && c.argv.every(assigns));
+  });
+  if (verdict.action === "classify" && envSet && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call that sets a variable it may forward"));
+  // (Round 161, Neon: arithmetic is judged as `0`, `: $((TERM=1)); ssh host env`, `ssh host $((-4))
+  // env`, and a descriptor copy is dropped, `ssh host id <&3`: where the text that runs holds either,
+  // or a variable is assigned where the judged text does not show it, ssh keeps its ask.)
+  if (verdict.action === "classify" && (scope.unjudged || scope.reassigned?.size) && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh"))) return worst(verdict, ask("ssh runs on a remote host, in a call whose arithmetic or descriptor copies the rules do not see"));
+  // (Round 163, Neon: an expansion that assigns in ssh's own command, a wrapper's option,
+  // `exec -a"${NO_COLOR:=$S}" ssh host env`, sets a variable it forwards: in any command, it asks.)
+  if (verdict.action === "classify" && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh")) && parsed.cmds.some((c) => c.argv.some((w) => /\$\{[^}]*:?=/.test(w)))) return worst(verdict, ask("ssh runs on a remote host, in a call that sets a variable it may forward"));
+  // (Round 125, Opus, closed bluntly as ssh's siblings circled: `printf -v TERM`, `for TERM in`,
+  // `builtin export`, `eval`, `getopts`, `mapfile` set a variable it forwards. ssh reaches the
+  // model only beside commands that set and run nothing: echo, printf with no -v, true, false, :,
+  // sleep, date, cd.)
+  // (Round 127, Neon: by the program the command runs, not any word, `printf ... ssh; ssh -t`.)
+  const sshCmd = (c: Simple) => path.basename(unwrap(c.argv)[0] ?? "") === "ssh";
+  const inert = (c: Simple) => {
+    const [first = "", ...rest] = c.argv;
+    if (c.argv.some(assigns)) return false;
+    // (Round 127, Neon: an expansion that assigns, `: "${NO_COLOR:=$T}"`, or arithmetic, sets a
+    // variable; printf with a run-time word may be given -v.)
+    if (c.argv.some((w) => /\$\{[^}]*[:]?[=]|\$\(\(/.test(w))) return false;
+    if (first === "printf") return !rest.some((a) => /^-[a-zA-Z]*v/.test(a)) && !(c.dyn ?? []).some(Boolean);
+    return ["echo", "true", "false", ":", "sleep", "date", "cd"].includes(first);
+  };
+  // (Round 128, Opus: ssh behind a runner, `uv run ssh`, counts as present; only a command whose
+  // program is ssh is no companion.)
+  if (verdict.action === "classify" && parsed.cmds.some((c) => c.argv.some((w) => path.basename(w) === "ssh")) && parsed.cmds.some((c) => !sshCmd(c) && !inert(c))) return worst(verdict, ask("ssh runs on a remote host, beside other commands"));
+  return verdict;
+}
+function evaluateParsedOnce(parsed: Parsed, scope: Scope, depth: number): Verdict {
   let verdict: Verdict = parsed.opaque ? classify("shell syntax the rules do not model") : ALLOW;
   // Relative paths are only trusted while the working directory is known.
   const local: Scope = { ...scope, vars: new Map(), loopVars: new Set(), loopValues: new Map(), links: new Map(scope.links ?? []) };
+  const BINDERS = ["for", "select", "read", "mapfile", "readarray"];
+  if (parsed.cmds.some((c) => BINDERS.includes(c.argv[0]) || (["while", "until", "if", "!"].includes(c.argv[0]) && BINDERS.includes(c.argv[1])))) local.binds = true;
   const hasCd = parsed.cmds.some((c) => ["cd", "pushd", "popd"].includes(c.argv[0]));
   if (hasCd && parsed.grouped) local.cwd = undefined;
   // A variable is followed only when the command names it once, in the assignment, and at the
@@ -4918,7 +5885,10 @@ function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
   });
   const attached = (name: string) => dynamicSetter || new RegExp(`(^|[^\\w$])-[A-Za-z]*${name}(?!\\w)`).test(setters);
   const defaulted = (name: string) => !!parsed.assigns?.has(name) || !!scope.reassigned?.has(name) || new RegExp(`\\$\\{${name}(\\[[^\\]]*\\])?:?=`).test(words) || attached(name);
-  const namedOnce = (name: string) => !defaulted(name) && (words.match(new RegExp(`(^|[^$\\w{])${name}(?!\\w)`, "g")) ?? []).length === 1;
+  // (Project review 7, from review 5: an option letter of the same name, the `n` of `-n`, is no
+  // other mention of the variable: `n=5; head -n$n a`. No bash builtin sets a variable named by a
+  // word that begins with `-`.)
+  const namedOnce = (name: string) => !defaulted(name) && (words.match(new RegExp(`(^|[^$\\w{-])${name}(?!\\w)`, "g")) ?? []).length === 1;
   // (Project review 5, round 6, Mythos: a name bash sets by itself is never the environment's,
   // whatever the call shows of it: `read -r < names.txt; column -t "$REPLY"`, `[[ .env =~ .* ]];
   // column "$BASH_REMATCH"`, `column "$_"` after any command.)
@@ -4965,7 +5935,9 @@ function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
     const [kw, name, inKw, ...values] = cmd.argv;
     if (track && kw === "for" && inKw === "in" && values.every((w) => /^[\w./@:+-]+$/.test(w)) && namedOnce(name)) local.loopVars!.add(name);
     if (track && kw === "for" && inKw === "in" && values.every((w, k) => /^[\w./@:+*?[\]-]+$/.test(w) && !cmd.dyn?.[3 + k]) && namedOnce(name)) (local.loopValues ??= new Map()).set(name, values);
-    const part = simple(cmd, local, depth);
+    // (Round 119, Opus: a command in a pipe hands that down to the code it runs, `bash -c 'ssh
+    // host cat x;' | sh`: see evaluateParsed.)
+    const part = simple(cmd, (cmd.next === "|" || cmd.piped) && !local.inPipe ? { ...local, inPipe: true } : local, depth);
     if (part.action === "classify" || part.action === "ask") patterns.add(part.pattern);
     verdict = worst(verdict, part);
     if (verdict.action === "deny") return verdict;
@@ -4976,8 +5948,17 @@ function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
       // `cd -` goes to $OLDPWD, which is not known.
       // `cd -L`, `cd -P` and `cd --` before one word go there too (round 38).
       const cdArgs = cmd.argv.slice(1);
+      // (Round 233, Neon: bash's `cd` is logical, `cd link && cd ..` goes back through the link's name, where
+      // the check's real path does not; `cd -P` the other way: a `cd` that crosses a link, or `-P`, leaves the
+      // directory unknown.)
+      const physical = cdArgs.slice(0, -1).includes("-P");
       while (cdArgs.length > 1 && /^(-L|-P|--)$/.test(cdArgs[0])) cdArgs.shift();
-      const to = cdArgs.length === 1 && cdArgs[0] !== "-" ? resolveWord(cdArgs[0], local) : cdArgs.length === 0 ? HOME : undefined;
+      let to = cdArgs.length === 1 && cdArgs[0] !== "-" ? resolveWord(cdArgs[0], local) : cdArgs.length === 0 ? HOME : undefined;
+      if (to && cdArgs.length === 1) {
+        const w = expandVars(cdArgs[0], local).replace(/^~(?=\/|$)/, HOME);
+        const logical = path.normalize(path.isAbsolute(w) ? w : path.resolve(local.cwd, w));
+        if (physical || logical !== to) to = undefined;
+      }
       const there = !!to && !!fs.statSync(to, { throwIfNoEntry: false })?.isDirectory();
       local.cwd = there || (to && cmd.next === "&&") ? to : undefined;
       failableCd = !there && local.cwd !== undefined;
@@ -5033,16 +6014,1441 @@ function walked(raw: string, scope: Scope): string | undefined {
   return at;
 }
 const protectedPlace = (p: string, scope: Scope) => isGuarded(p, scope) || isPiFile(p, scope) || /(^|\/)\.git(\/|$)/.test(p);
-const PROJECT_TOOLS = new Set([...DEV_TOOLS, ..."go cargo npm npx pnpm pnpx yarn bun bunx uv uvx deno poetry pipenv pdm hatch".split(" ")]);
+// (Round 295, Opus: and bundle, whose `exec` reads the Gemfile and .bundle/config of where it runs, `cd /tmp && bundle
+// exec ls` running that config's bin directory's `ls`: it reads its places as the other runners do.)
+const PROJECT_TOOLS = new Set([...DEV_TOOLS, ..."go cargo npm npx pnpm pnpx yarn bun bunx uv uvx deno poetry pipenv pdm hatch bundle".split(" ")]);
 const plainSpelling = (w: string) => !/['"\\]/.test(w) && !/(^|[=:,])~(?!\/)/.test(w);
+// The alternatives of the braces in a word a tool expands as a glob itself (all its braces, as
+// prettier's and eslint's glob libraries do); [] for a word with no glob, undefined for one too
+// large to follow.
+function toolGlobSpellings(word: string): string[] | undefined {
+  // (Round 1, Opus: an extglob, `!(README).md`, `.?(claude)`, is not read.)
+  // (Cross-check 2, Opus: picomatch reads `(a|b)` as either.)
+  // (Round 7, Opus: a bracket that closes past a `/`, `.husky[/]pre-commit`, is one class to
+  // picomatch, a `/` to the walk; and one that begins with `]`, `[]A]`, `[!]x]`, a class of `]`
+  // to picomatch and an empty one to a JavaScript regex.)
+  if (/[?*+@!]\(/.test(word) || word.includes("[:") || /\(.*\|/.test(word) || /\[[^\]]*\//.test(word) || /\[[!^]?\]/.test(word)) return undefined;
+  if (!/[{*?[]/.test(word)) return [];
+  if (!word.includes("{")) return [word];
+  return expandBraces(word, "u".repeat(word.length))?.map(([w]) => w);
+}
+// Whether a glob part (between `/`, `=`, `,`, `:` or blanks) that does not begin with `*` can
+// match a protected file or directory's name: `[A]GENTS.md`, `AGENT?.md`, `.cl*`. A part that
+// begins with `*` (`*.md`, `**`) matches every name of a kind, and no dot file.
+const PROTECTED_BASENAMES = ["AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD", "AGENTS.override.md", ".git", ".claude", ".opencode", ".agents", ".pi", "opencode.json", "opencode.jsonc", ".husky", ".lefthook", ".pre-commit-config.yaml", ".pre-commit-config.yml", ".overcommit.yml", ...["lefthook", ".lefthook", "lefthook-local", ".lefthook-local"].flatMap((n) => ["yml", "yaml", "toml", "json"].map((e) => `${n}.${e}`))];
+// A glob part as a regular expression, in the reading of the glob libraries dev tools use (dot
+// names match, `[!...]` negates, a `\` escapes); undefined where it holds an extglob.
+function toolGlobPart(part: string): RegExp | undefined {
+  // (Cross-check, Opus: picomatch reads POSIX classes, `[[:punct:]]husky`; not read here.)
+  if (/[?*+@!]\(/.test(part) || part.includes("[:")) return undefined;
+  let re = "";
+  for (let k = 0; k < part.length; k++) {
+    const c = part[k];
+    if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else if (c === "\\") re += (part[k + 1] ?? "").replace(/[.+^${}()|[\]\\*?]/g, "\\$&"), k++;
+    else if (c === "[") {
+      const close = part.indexOf("]", k + 2);
+      if (close < 0) {
+        re += "\\[";
+        continue;
+      }
+      const body = part.slice(k + 1, close).replace(/^!/, "^").replace(/\\/g, "\\\\");
+      // (Round 7, Sol: picomatch and micromatch match a bracket as its class or as its own
+      // text, a directory named `[id]` too.)
+      const text = part.slice(k, close + 1).replace(/[.+^${}()|[\]\\*?]/g, "\\$&");
+      re += `(?:[${body}]|${text})`;
+      k = close;
+    } else re += c.replace(/[.+^${}()|\]]/g, "\\$&");
+  }
+  try {
+    return new RegExp(`^${re}$`);
+  } catch {
+    return undefined;
+  }
+}
+// (Project review 7, round 1, Sol: a dev tool's own glob matches dot names, `prettier --write
+// "[.]husky/pre-commit"`. It is expanded on disk as its glob library does, dot names and `**` at
+// any depth included, and each match is held to the protected checks: the first match that is
+// protected, null where the glob holds an extglob or the walk passes 20,000 entries, undefined
+// for none.)
+const isSymlinkAt = (p: string) => {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, dotMatch = true, nestedGitSkipped = true): string | null | undefined {
+  let budget = 20000;
+  for (const w of spellings) {
+    if (!/[*?[\\]/.test(w)) continue;
+    if (scope.cwd === undefined && !w.startsWith("/")) return null;
+    const parts = w.split("/").filter((p, k) => p !== "" || k === 0);
+    // (Project review 7, round 68, Neon: a `**` joined to text in a part, `sub/**.md` from
+    // `{docs,sub/**}.md`, `**.md`, crosses directories in picomatch and tinyglobby, which this walk,
+    // reading it as `*`, does not follow: the decider's.)
+    if (parts.some((p) => p.includes("**") && p !== "**")) return null;
+    let at = w.startsWith("/") ? "/" : scope.cwd!;
+    let i = w.startsWith("/") ? 1 : 0;
+    for (; i < parts.length && !/[*?[\\]/.test(parts[i]); i++) at = path.join(at, parts[i]);
+    const found: string[] = [];
+    const walk = (dir: string, k: number): boolean => {
+      if (k === parts.length) {
+        if (fs.existsSync(dir) || isSymlinkAt(dir)) found.push(dir);
+        return true;
+      }
+      const part = parts[k];
+      if (!/[*?[\\]/.test(part)) return walk(path.join(dir, part), k + 1);
+      let names: fs.Dirent[];
+      try {
+        names = fs.readdirSync(dir, { withFileTypes: true });
+      } catch (e) {
+        return (e as NodeJS.ErrnoException).code === "ENOENT" || (e as NodeJS.ErrnoException).code === "ENOTDIR";
+      }
+      budget -= names.length;
+      if (budget < 0) return false;
+      if (part === "**") {
+        // (Cross-check 2, Opus: a last `**` names every file below, which this walk, made to
+        // find the parts after it, does not list: the decider's.)
+        if (k === parts.length - 1) return false;
+        if (!walk(dir, k + 1)) return false;
+        // (Round 6, Sol: a link to a directory, which the tools' glob libraries follow into, is
+        // not walked here: the decider's.)
+        // (Cross-checks, Sol, Opus: one that loops or leads where the user cannot read, ELOOP or
+        // EACCES, is unread too.)
+        const linkedDir = (n: fs.Dirent) => {
+          if (!n.isSymbolicLink()) return false;
+          try {
+            return !!fs.statSync(path.join(dir, n.name), { throwIfNoEntry: false })?.isDirectory();
+          } catch {
+            return true;
+          }
+        };
+        if (names.some(linkedDir)) return false;
+        // (As prettier and eslint do: no node_modules or .git directory matches a glob part,
+        // unless an option changes what they ignore; one named in full is read as any other name.)
+        // (Round 21, Sol: a tool that does not skip .git reaches it, `markdownlint --fix --dot
+        // "**/*.md"`: a .git met is a protected match, not walked.)
+        for (const n of names) {
+          if (!n.isDirectory()) continue;
+          // (A glob library that matches no dot name by `*` or `**`, minimatch without `dot`.)
+          if (!dotMatch && n.name.startsWith(".")) continue;
+          if (n.name === ".git") {
+            // (Round 23, Opus: eslint ignores only the top `.git`; prettier every one.)
+            if (ignoresChanged || (!nestedGitSkipped && dir !== scope.cwd)) found.push(path.join(dir, n.name));
+            continue;
+          }
+          if ((ignoresChanged || n.name !== "node_modules") && !walk(path.join(dir, n.name), k)) return false;
+        }
+        return true;
+      }
+      const re = toolGlobPart(part);
+      if (!re) return false;
+      for (const n of names) {
+        if (!re.test(n.name)) continue;
+        if (!dotMatch && n.name.startsWith(".") && !part.startsWith(".")) continue;
+        if (n.name === ".git") {
+          if (ignoresChanged || (!nestedGitSkipped && dir !== scope.cwd)) found.push(path.join(dir, n.name));
+          continue;
+        }
+        if ((ignoresChanged || n.name !== "node_modules") && !walk(path.join(dir, n.name), k + 1)) return false;
+      }
+      return true;
+    };
+    if (!walk(at, i)) return null;
+    // (Cross-check, Sol, Opus: a match is judged where it leads too, `hooks-*/pre-commit` with
+    // `hooks-link -> .husky`; one that leads out of the project goes to the decider.)
+    // (Round 26, Opus: and a credential file, which the tool may print, `prettier "**/*.json"`
+    // beside a nested credentials.json; the credential check reads `**` as bash's `*`.)
+    // (Round 66, Neon: a dev tool is no program that reads a proved PEM as it stands.)
+    const protectedAt = (p: string) => protectedPlace(p, scope) || p.split("/").some((n) => PROTECTED_BASENAMES.includes(n)) || (() => { const was = pemProofOff; pemProofOff = true; try { return isSecretPath(p); } finally { pemProofOff = was; } })();
+    const hit = found.find((p) => protectedAt(p) || protectedAt(realish(p)));
+    if (hit) return hit;
+    if (found.some((p) => !isLocal(realish(p), scope))) return null;
+    // (Round 305, Mythos: or into a temp directory another program may have filled, `eslint 'l?k/**/*.js'` with `lnk
+    // -> /tmp/x`: the decider's.)
+    if (found.some((p) => tempOutsideProject(realish(p), scope))) return null;
+  }
+  return undefined;
+}
+function globNamesProtected(spellings: string[]): boolean {
+  for (const w of spellings) {
+    for (const part of w.split(/[\/=,:;\s]+/)) {
+      if (!/[*?[]/.test(part) || part.startsWith("*")) continue;
+      let re = "";
+      for (let k = 0; k < part.length; k++) {
+        const c = part[k];
+        if (c === "*") re += "[^/]*";
+        else if (c === "?") re += "[^/]";
+        else if (c === "[") {
+          const close = part.indexOf("]", k + 2);
+          if (close < 0) {
+            re += "\\[";
+            continue;
+          }
+          const body = part.slice(k + 1, close).replace(/^!/, "^").replace(/\\/g, "\\\\");
+          re += `[${body}]`;
+          k = close;
+        } else re += c.replace(/[.+^${}()|\\\]]/g, "\\$&");
+      }
+      let test: RegExp;
+      try {
+        test = new RegExp(`^${re}$`);
+      } catch {
+        return true;
+      }
+      if (PROTECTED_BASENAMES.some((n) => test.test(n))) return true;
+    }
+  }
+  return false;
+}
+
+// (Project review 7, from review 6: `uv run -p /tmp/x/python` runs a python from a temp
+// directory, which counts as the project's for writes, but where any program may have put one.
+// A python named by its path there goes to the decider unless the session wrote it.)
+// The keys of an npmrc as npm's ini reader takes them (a line with no `=` is a key set to true);
+// a string where the file holds a section, a line the check cannot read as npm does, or cannot be
+// read; undefined where there is none.
+export function npmrcKeys(file: string): string[] | string | undefined {
+  try {
+    fs.lstatSync(file);
+  } catch {
+    return undefined;
+  }
+  let text: string;
+  try {
+    // (Round 153, Opus: a FIFO would hold the read: only a regular file is read.)
+    if (!fs.statSync(file).isFile()) return `${file} is not a regular file`;
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return `${file} cannot be read`;
+  }
+  const keys: string[] = [];
+  for (const raw of text.split(/[\r\n]+/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith(";") || line.startsWith("#")) continue;
+    if (line.startsWith("[")) return `${file} holds a section (${line.slice(0, 40)})`;
+    const key = line.split("=")[0].trim();
+    if (!/^[A-Za-z0-9_@\/:.-]+(\[\])?$/.test(key)) return `${file} holds a line the check cannot read as npm does (${line.slice(0, 40)})`;
+    keys.push(key.replace(/\[\]$/, ""));
+  }
+  return keys;
+}
+// (Round 198, Opus, closed bluntly: tox finds its config in where the call stands or any directory above
+// and runs its commands from that config's directory, `cd src && tox -- lnk/x.py`, `-- ../tests/t.py`; hatch
+// runs from its project's root too. Where the call's directory holds no config of the tool's own but one
+// above does, where the call's directory is not known, or where an option names the config or project,
+// every word handed on (tox's after `--`; hatch's after its subcommand, and after `run`'s script) but a
+// plain flag or a word built at run time is the decider's.)
+// (Round 237, Opus: a word the shell builds at run time keeps the moved runners' relief only from what the call
+// does not set itself: `cd src && f=lnk/x && npm test -- $f`, `p=x; (cd src && npm test -- $p)` set the variable
+// where the check does not follow it.)
+// (Round 238, Opus: and only a whole word that is one plain reference, `$f`, `${f}`: a default, `${f:-lnk/x}`, text
+// beside it, `"$f"lnk/x`, or a substitution, `$(true)lnk/x`, may hand on the call's own literal.)
+// (Round 240, Opus, Sol, closed bluntly as the run-time reading circled: the shell's environment is not this
+// process's, opencode sets `OPENCODE_SESSION_ID`, `AI_AGENT`, bash a default `TERM`: a moved runner keeps no relief
+// for any word built at run time, `cd src && npm test -- "$f"` is the decider's (an over-ask).)
+function envRunTime(_a: string, _scope: Scope): boolean {
+  return false;
+}
+// (Round 236, Neon: a quoted or escaped literal `$` is no run-time word, `npm test 'lnk/$id.test.ts'`: with the
+// caller's `dyn`, only a word the shell builds at run time keeps its relief.)
+function rootedRunner(name: string, args: string[], scope: Scope, dyn?: (k: number) => boolean): Verdict | undefined {
+  // (Round 237, Sol: by occurrence: a text is run-time only where every occurrence of it is.)
+  const runTime = new Set(args.filter((a) => args.every((b, k) => b !== a || (envRunTime(b, scope) && (!dyn || dyn(k))))));
+  // (Round 200, Opus: argparse takes any prefix of a long option, `--roo ..`, `--con ../tox.ini`: a word
+  // before `--` that is a prefix of the option, three letters or more, counts as it.)
+  const prefixOf = (a: string, opts: string[]) => {
+    const w = a.split("=")[0];
+    return w.length >= 3 && w.startsWith("--") && opts.some((o) => o.startsWith(w));
+  };
+  // (Round 201, Opus, closed bluntly: cargo starts each test or bench binary in its package's manifest
+  // directory, and go test each test binary in its package's source directory, `cd src && cargo test --test
+  // golden -- lnk/config`, `cargo test -p a -- lnk/config`, `go test ./pkg -args lnk/config`. cargo counts as
+  // moved where a selector picks the package (`-p`, `--package`, `--manifest-path`, `--workspace`, `--all`,
+  // `--exclude`, `-C`), where the call stands without a regular Cargo.toml or with a workspace one, or where
+  // the directory is not known; every word it hands the binary (its test-name words and those after `--`)
+  // but a plain flag, a numeric `--x=N` or a run-time word is then the decider's. go counts as moved for any
+  // package but `.`, or an unknown directory; its words after `-args`, and an unknown `-x=value` flag, are then
+  // the decider's.)
+  // (Round 208, Neon: a single-dash word of more than one letter may hold a value, `-clnkfile`: only `--word`,
+  // `--word=N` and a one-letter `-x` are plain, as in the other moved checks.)
+  // (go's flag package reads a single-dash word as one flag name, `-update`, not a letter and its value:
+  // for go such a word stays plain.)
+  // (The maintainer's decision, after round 283: every word a moved runner hands on is the decider's, a flag and a
+  // literal path too, `cd src && npm test -- src/a.test.js`, `cd sub && cargo test -- --nocapture`.)
+  const plainHanded = (a: string) => a === "--" || (runTime.has(a) && false);
+  if (name === "cargo") {
+    const GLOBAL_VAL = ["-C", "--config", "-Z", "--color"];
+    let i = 0;
+    for (; i < args.length; i++) {
+      if (GLOBAL_VAL.includes(args[i])) i++;
+      else if (!args[i].startsWith("-") && !args[i].startsWith("+")) break;
+    }
+    // (Round 246, Mythos: and clippy, which hands rustc its words past `--`, read from the package's directory,
+    // `cd src && cargo clippy -- @lnk/args`.)
+    const clippy = args[i] === "clippy";
+    if (!/^(test|t|bench|clippy)$/.test(args[i] ?? "")) return undefined;
+    const end = args.indexOf("--", i);
+    const pre = end < 0 ? args.length : end;
+    const own = args.slice(0, pre);
+    // (Round 202, Sol, Opus: and a selector in a cluster, `-qp other`: any short cluster holding `p` or `C`.)
+    // (Round 215, Neon: `-m` is `--manifest-path`, `cargo test -m sub/Cargo.toml`, `-qm`.)
+    const selector = own.some((a) => /^(-p|--package|--manifest-path|--workspace|--all|--exclude|-C|-m)(=|$)/.test(a) || /^-[^-]*[pCm]/.test(a));
+    const here = (): boolean => {
+      if (!scope.cwd) return false;
+      try {
+        const f = path.join(scope.cwd, "Cargo.toml");
+        // (Round 202, Sol: TOML allows `[ workspace ]`, a quoted or dotted key, `workspace.members = ...`:
+        // any `workspace` outside a comment counts.)
+        // (Round 206, Sol: and an escaped key, `["\u0077orkspace"]`: any `\` outside a comment counts too.)
+        // (Round 220: as for pdm, a `#` may sit inside a string: `workspace` or a `\` anywhere counts.)
+        return fs.statSync(f).isFile() && !/workspace|\\/i.test(fs.readFileSync(f, "utf8"));
+      } catch {
+        return false;
+      }
+    };
+    // (Round 240: with no Cargo.toml where the call stands nor above it, cargo finds no package and fails: no move.)
+    const above = (): boolean => {
+      for (let d = scope.cwd ? path.dirname(scope.cwd) : undefined, k = 0; d && k < 64; k++) {
+        if (fs.existsSync(path.join(d, "Cargo.toml"))) return true;
+        if (path.dirname(d) === d) break;
+        d = path.dirname(d);
+      }
+      return false;
+    };
+    const none = !!scope.cwd && !fs.existsSync(path.join(scope.cwd, "Cargo.toml")) && !above();
+    // (Round 252, Mythos: clippy's rustc runs from the workspace root cargo finds upward, and a member's manifest
+    // says nothing of the workspace, `cd crates/a && cargo clippy -- @lnk/args`, reproduced with cargo: for clippy a
+    // Cargo.toml above the call's directory counts as moved too.)
+    if (!selector && (here() || none) && !scope.treeChanged && !(clippy && above())) return undefined;
+    const VAL = ["-p", "--package", "--test", "--bench", "--example", "--bin", "--features", "-F", "--target", "--target-dir", "--manifest-path", "-m", "--message-format", "--color", "--profile", "-j", "--jobs", "-Z", "--config", "--exclude", "--lockfile-path", "-C"];
+    const handed: string[] = [];
+    for (let k = i + 1; k < pre; k++) {
+      if (VAL.includes(own[k])) k++;
+      else if (!own[k].startsWith("-") && !clippy) handed.push(own[k]);
+    }
+    // (A clippy lint level's value is a lint name, `-W clippy::pedantic`, `-Dwarnings`.)
+    if (end >= 0) handed.push(...args.slice(end + 1).filter((a, k, rest) => !(clippy && (/^-[WADF][\w:-]+$/.test(a) || /^(-[WADF]|--(warn|allow|deny|forbid))$/.test(a) || (/^(-[WADF]|--(warn|allow|deny|forbid))$/.test(rest[k - 1] ?? "") && /^[\w:-]+$/.test(a))))));
+    const w = handed.find((a) => !plainHanded(a));
+    return w === undefined ? undefined : classify(`cargo ${args[i]} runs its binaries from the package's directory, not where the call stands, where it reads ${w}`);
+  }
+  if (name === "go") {
+    if (args[0] !== "test") return undefined;
+    // (Round 204, Sol, Opus: `-args` may be a flag's value, `go test -skip -args ./pkg -args lnk/config`: it is
+    // found in the walk below, past the values the walk skips.)
+    let end = -1;
+    const pre = args.length;
+    // (Round 203, Sol, Opus: the tables are go's own, a flag taking a value and one not, and a `-test.X`
+    // flag is known only where `-X` is: `-test.config=lnk/config` is the binary's. A flag outside them
+    // stops go's own reading too, `go test -fullpath ./pkg -- lnk/config` before `-fullpath` was listed:
+    // where an unknown flag ends the walk, the call counts as moved.)
+    const VALUED = ["-run", "-bench", "-count", "-cpu", "-parallel", "-timeout", "-skip", "-tags", "-p", "-o", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir", "-covermode", "-coverpkg", "-benchtime", "-list", "-shuffle", "-fuzz", "-fuzztime", "-fuzzminimizetime", "-exec", "-gcflags", "-ldflags", "-asmflags", "-mod", "-modfile", "-overlay", "-pkgdir", "-toolexec", "-vet", "-memprofilerate", "-blockprofilerate", "-mutexprofilefraction", "-pgo", "-buildmode", "-compiler", "-gccgoflags", "-installsuffix"];
+    const FLAGS = ["-benchmem", "-failfast", "-v", "-cover", "-race", "-short", "-x", "-n", "-a", "-work", "-trimpath", "-buildvcs", "-linkshared", "-msan", "-asan", "-fullpath", "-modcacherw", "-artifacts", "-i", "-c", "-json"];
+    const VAL = [...VALUED, ...FLAGS];
+    // (Round 204, Opus: go knows `-test.X` only for the flags it passes to the test binary.)
+    const PASSED = ["-run", "-bench", "-count", "-cpu", "-parallel", "-timeout", "-skip", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir", "-benchtime", "-list", "-shuffle", "-fuzz", "-fuzztime", "-fuzzminimizetime", "-memprofilerate", "-blockprofilerate", "-mutexprofilefraction", "-benchmem", "-failfast", "-v", "-short", "-fullpath", "-artifacts"];
+    // (Round 208, Neon: go reads `-C` only as the first flag, before `test`'s own; after them it is the
+    // binary's, `go test ./pkg -C lnk2/config`: not in the tables, so it ends the walk as unknown.)
+    const testName = (f: string) => (/^-test\./.test(f) ? (PASSED.includes("-" + f.slice(6)) ? "-" + f.slice(6) : f) : f);
+    const valued = new Set(VALUED);
+    // (Round 202, Sol, Opus: go's own parser hands the binary more than `-args` gives: `--` and all after
+    // it, an unknown flag and all after it, `-config lnk/config`, and a word after a flag that follows the
+    // package list, `./pkg -v lnk/config`, with all after it.)
+    const pkgs: string[] = [];
+    const handed: string[] = [];
+    let afterFlag = false;
+    let stopped = false;
+    for (let k = 1; k < pre; k++) {
+      const a = args[k];
+      const flag = a.replace(/^--?/, "-").split("=")[0];
+      if (a === "-args" || a === "--args") {
+        end = k;
+        break;
+      }
+      if (a === "--") {
+        handed.push(...args.slice(k + 1, pre));
+        break;
+      }
+      if (a.startsWith("-")) {
+        // (`-C` is go's own as the first flag only, `go test -C sub ./...`: the directory check reads it.)
+        if (k === 1 && flag === "-C") {
+          if (!a.includes("=")) k++;
+          continue;
+        }
+        const known = VAL.includes(testName(flag));
+        if (!known) {
+          stopped = true;
+          handed.push(...args.slice(k, pre));
+          break;
+        }
+        if (valued.has(testName(flag)) && !a.includes("=")) k++;
+        if (pkgs.length) afterFlag = true;
+      } else if (pkgs.length && afterFlag) {
+        handed.push(...args.slice(k, pre));
+        break;
+      } else pkgs.push(a);
+    }
+    const moved = !scope.cwd || stopped || pkgs.some((p) => p !== ".");
+    if (!moved) return undefined;
+    if (end >= 0) handed.push(...args.slice(end + 1));
+    const w = handed.find((a) => !plainHanded(a));
+    return w === undefined ? undefined : classify(`go test runs each test binary from its package's directory, not where the call stands, where it reads ${w}`);
+  }
+  // (Round 200, Opus: nox changes to its noxfile's real directory before any session runs, `cd src && nox
+  // -f ../noxfile.py -- lnk/x.py`: a noxfile option (`-f`, a cluster holding `f`, a prefix of `--noxfile`), a
+  // noxfile.py where the call stands that is a link, or a call's directory not known, sends every word after
+  // `--` but a plain flag or a run-time word to the decider.)
+  // (Round 208, Neon: nox's argparse takes positional words as posargs without `--` too, `nox -f
+  // ../noxfile.py lnk/x.py`: where nox is moved, every word but the values of its place options, a plain
+  // flag or a run-time word is the decider's, session names included (an over-ask).)
+  if (name === "nox") {
+    const end = args.indexOf("--");
+    const pre = end < 0 ? args.length : end;
+    let linked = false;
+    try {
+      linked = !!scope.cwd && fs.lstatSync(path.join(scope.cwd, "noxfile.py")).isSymbolicLink();
+    } catch {}
+    const moved = !scope.cwd || !!scope.treeChanged || linked || args.slice(0, pre).some((a) => /^-[^-]*f/.test(a) || prefixOf(a, ["--noxfile"]));
+    if (!moved) return undefined;
+    // (Round 209, Opus: a moved nox reads a relative `--envdir` from the noxfile's directory and reuses the
+    // virtualenv there: any `--envdir` (a prefix too) is the decider's once nox is moved.)
+    const envdir = args.slice(0, pre).find((a) => /^--envdir(=|$)/.test(a) || prefixOf(a, ["--envdir"]));
+    if (envdir) return classify(`nox runs its sessions from its noxfile's directory, where it reads ${envdir}`);
+    const NOXVAL = ["-f", "--noxfile", "--envdir"];
+    const handedNox: string[] = [];
+    for (let k = 0; k < args.length; k++) {
+      if (k < pre && (NOXVAL.includes(args[k]) || prefixOf(args[k], ["--noxfile", "--envdir"])) && !args[k].includes("=")) k++;
+      else if (k < pre && (/^-f./.test(args[k]) || /^--(noxfile|envdir)=/.test(args[k]) || prefixOf(args[k], ["--noxfile", "--envdir"]))) continue;
+      else handedNox.push(args[k]);
+    }
+    const w = handedNox.find((a) => !plainHanded(a));
+    return w === undefined ? undefined : classify(`nox runs its sessions from its noxfile's directory, not where the call stands, where it reads ${w}`);
+  }
+  // (Round 218, Neon: pdm finds its project upward and runs a script from a `working_dir` too: it is read as
+  // hatch is, and a `working_dir` in the call's own pyproject.toml counts as moved.)
+  if (name !== "tox" && name !== "hatch" && name !== "pdm") return undefined;
+  const conf = name === "tox" ? ["tox.ini", "tox.toml", "setup.cfg", "pyproject.toml"] : name === "pdm" ? ["pyproject.toml"] : ["pyproject.toml", "setup.py", "hatch.toml"];
+  const holds = (d: string) => conf.some((m) => fs.existsSync(path.join(d, m)));
+  // (Round 199, Sol, Opus: tox passes over a setup.cfg without `[tox:tox]` and a pyproject.toml without
+  // `[tool.tox]`, a package's own in a monorepo, and hatch over a lone hatch.toml: where the call stands
+  // counts as the root only for a tox.ini with a `[tox]` section (tox), a pyproject.toml or setup.py
+  // (hatch); any of the files counts above.)
+  const holdsHere = (d: string) => {
+    // (Round 208, Neon: hatch passes over a manifest that is not a regular file, `pyproject.toml/`.)
+    if (name === "hatch") return ["pyproject.toml", "setup.py"].some((m) => { try { return fs.statSync(path.join(d, m)).isFile(); } catch { return false; } });
+    if (name === "pdm") {
+      try {
+        const f = path.join(d, "pyproject.toml");
+        // (Round 219, Sol, Opus: and an escaped key, `"working\u005fdir"`: any `\` outside a comment counts too.)
+        // (Round 220, Sol, Opus: a `#` inside a string, `{ env = { C = "#" }, "working\u005fdir" = "sub" }`, is no
+        // comment: any `\` anywhere counts.)
+        return fs.statSync(f).isFile() && !/working_dir|\\/.test(fs.readFileSync(f, "utf8"));
+      } catch {
+        return false;
+      }
+    }
+    // (Round 222, Opus: a tox.toml where the call stands is no root: tox before 4.21 does not read it, and a
+    // later one skips it when it does not parse, walking on to a config above.)
+    try {
+      const f = path.join(d, "tox.ini");
+      // (A FIFO would hang the read, round 189: only a regular file is read.)
+      // (Round 223, Opus: tox skips a tox.ini that is not strict UTF-8 and walks on above: decoded strictly.)
+      return fs.statSync(f).isFile() && /^[ \t]*\[tox\][ \t]*$/m.test(new TextDecoder("utf-8", { fatal: true }).decode(fs.readFileSync(f)));
+    } catch {
+      return false;
+    }
+  };
+  // (Round 221, Opus: tox's `changedir`/`change_dir` runs the commands from another directory, `changedir = sub`;
+  // configparser folds a key's case and TOML escapes it: a tox config where the call stands holding either
+  // name in any case, or a `\`, counts as moved.)
+  const toxChanges = (): boolean => name === "tox" && !!scope.cwd && ["tox.ini", "tox.toml", "setup.cfg", "pyproject.toml"].some((m) => {
+    try {
+      const f = path.join(scope.cwd!, m);
+      return fs.statSync(f).isFile() && /change_?dir|\\/i.test(fs.readFileSync(f, "utf8"));
+    } catch {
+      return false;
+    }
+  });
+  let above = false;
+  if (scope.cwd) for (let d = path.dirname(scope.cwd), k = 0; k < 64 && !above; k++) {
+    above = holds(d);
+    if (path.dirname(d) === d) break;
+    d = path.dirname(d);
+  }
+  const end = args.indexOf("--");
+  const pre = end < 0 ? args.length : end;
+  const confOpt = args.slice(0, pre).some((a) => (name === "tox" ? /^(--conf|--root)(=|$)|^-[^-]*c/ : /^(--project|--config)(=|$)|^-[^-]*p/).test(a) || prefixOf(a, name === "tox" ? ["--root", "--conf"] : ["--project", "--config"]));
+  const moved = !scope.cwd || !!scope.treeChanged || (!holdsHere(scope.cwd) && (above || (name === "pdm" && holds(scope.cwd)))) || confOpt || toxChanges();
+  if (!moved) return undefined;
+  let handed: string[];
+  if (name === "tox") handed = end < 0 ? [] : args.slice(end + 1);
+  else {
+    // (Round 208, Neon: hatch's own options come only before its subcommand; after it, and after `run`'s
+    // script, every word is handed on, `hatch run pytest --rootdir=lnk`, `-p lnk/p.py`.)
+    const VAL = ["-e", "--env", "-p", "--project", "--data-dir", "--cache-dir", "--config"];
+    let sub = -1;
+    for (let i = 0; i < args.length; i++) {
+      if (VAL.includes(args[i])) i++;
+      else if (!args[i].startsWith("-")) {
+        sub = i;
+        break;
+      }
+    }
+    let from = sub < 0 ? args.length : sub + 1;
+    if (args[sub] === "run") {
+      while (from < args.length && args[from].startsWith("-")) from++;
+      // (Round 215, Neon: hatch runs a path from its root too, `cd src && hatch run ./pytest`: a script word with
+      // a `/` is handed on.)
+      if (!(args[from] ?? "").includes("/")) from++;
+    }
+    handed = args.slice(from);
+  }
+  const w = handed.find((a) => !plainHanded(a));
+  return w === undefined ? undefined : classify(`${name} runs its commands from the directory of the config it finds, not where the call stands, where it reads ${w}`);
+}
+
+function tempPython(name: string, args: string[], scope: Scope, dyn?: (k: number) => boolean): Verdict | undefined {
+  // (Project review 7, round 183, Opus: npm, pnpm and yarn run a script from the package's root, just a
+  // recipe from the justfile's, not from where the call stands, `cd src && npm test ../outside/x`: a
+  // word of theirs with a `..` part names a place the check does not read from there.)
+  // (Round 184, Opus, Sol: a `..` anywhere in the word, `-r../outside/h.js`, `x:../y`, and in what the
+  // call assigns a variable it names, `p=../x; npm test -- "$p"`.)
+  // (Round 237, Opus: and a variable the call sets where the check does not follow it, `true && p=../x && npm test
+  // -- $p`: its value is not known.)
+  const upward = (a: string) => /\.\./.test(a) || /\.\./.test(expandVars(a, scope)) || [...expandVars(a, scope).matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => scope.unassigned?.(m[1]) === false);
+  // (Round 194, Opus: yarn loads the rc file `--use-yarnrc` names from any place in the call, past `--`
+  // too, and its `yarn-path` runs a program, its `--cwd` moves the script: it asks, as npm's
+  // `--userconfig` does.)
+  // (Round 195, Sol: and one a variable holds, `x=--use-yarnrc; yarn test -- "$x" f`; yarn reads every
+  // word for it, so one still built at run time asks too.)
+  if (name === "yarn" && args.some((a) => /^--use-yarnrc(=|$)/.test(a) || /^--use-yarnrc(=|$)/.test(expandVars(a, scope)) || /[$`]/.test(expandVars(a, scope)))) return ask("yarn --use-yarnrc loads a config file that may name the program yarn runs or where it runs");
+  if (/^(npm|pnpm|yarn|bun|just)$/.test(name) && args.some(upward)) return classify(`${name} reads ${args.find(upward)} from its package's root, not from where the call stands`);
+  // (Round 185, Sol, Opus: and any relative word, `cd src && npm test lnk/x.test.js` with a link at the
+  // root: where the call stands holds no package.json (justfile), the tool runs from a directory above,
+  // and every word but its subcommand, its script and plain flags is read from a place the check does
+  // not: the decider's. `exec`, `dlx` and bun's own `bun test` run where the call stands.)
+  // (Round 186, Opus, Sol: and where the call's directory is not known, `(cd src; npm test lnk/x)`; where a
+  // selector moves the script, `npm test -w packages/a lnk2/x`, `--prefix`, `pnpm -C`, `-F`, `-r`; a
+  // justfile named in any case, `JustFile`; and only `--word` and a one-letter `-x` count as plain flags,
+  // `-cconfig` holds a value.)
+  if (/^(npm|pnpm|yarn|bun|just)$/.test(name)) {
+    const holds = (d: string) => {
+      // (Round 195, Opus: pnpm stops its walk at its other manifests and its workspace file too.)
+      if (name === "pnpm") return ["package.json", "package.json5", "package.yaml", "pnpm-workspace.yaml"].some((m) => fs.existsSync(path.join(d, m)));
+      if (name !== "just") return fs.existsSync(path.join(d, "package.json"));
+      try {
+        return fs.readdirSync(d).some((e) => /^\.?justfile$/i.test(e));
+      } catch {
+        return false;
+      }
+    };
+    let above = false;
+    if (scope.cwd) for (let d = path.dirname(scope.cwd), k = 0; k < 64 && !above; k++) {
+      above = holds(d);
+      if (path.dirname(d) === d) break;
+      d = path.dirname(d);
+    }
+    // (Round 187, Sol, Opus: selectors only before `--`, where the manager reads them, and by the
+    // manager: pnpm's `-w`/`--workspace-root` take no value and move to the root, yarn's `run -T`;
+    // just picks another justfile with `-f`, `-d` or a recipe path, `just packages/a/test`.)
+    const end = args.indexOf("--");
+    const pre = end < 0 ? args.length : end;
+    const VAL: Record<string, string[]> = { npm: ["-w", "--workspace", "--prefix", "-C"], pnpm: ["-C", "--dir", "-F", "--filter", "--filter-prod"], yarn: ["--cwd"], bun: ["--cwd", "--filter", "-F"], just: ["-f", "--justfile", "-d", "--working-directory"] };
+    const ALONE: Record<string, string[]> = { npm: ["-ws", "--workspaces", "-iwr", "--include-workspace-root"], pnpm: ["-w", "--workspace-root", "-r", "--recursive", "--parallel", "--sequential"], yarn: ["-T", "--top-level"], bun: ["--workspaces", "--parallel", "--sequential"], just: [] };
+    const takesValue = (a: string) => VAL[name].includes(a);
+    const withValue = (a: string) => VAL[name].some((o) => a.startsWith(o + "=")) || (/^(npm|pnpm)$/.test(name) && /^-C./.test(a)) || (/^(pnpm|bun)$/.test(name) && /^-F./.test(a)) || (name === "just" && /^-[fd]./.test(a));
+    const alone = (a: string) => ALONE[name].includes(a);
+    // (Round 188, Sol, Opus, closed bluntly as the reading circled: pnpm and yarn give the script every
+    // option after its name, so their selectors count only before the first operand; npm's `-C` is
+    // `--prefix`; a yarn script named with `:` may run in the workspace that defines it; and just runs a
+    // module's recipe from the module's directory, which the check cannot tell from the call: every
+    // just call counts as moved.)
+    const firstPos = args.findIndex((a, k) => k < pre && !a.startsWith("-"));
+    // (Round 211, Neon: just's own options too come only before the recipe, `just test -d lnk/x` hands
+    // `-d lnk/x` to the recipe.)
+    const selEnd = /^(pnpm|yarn|bun|just)$/.test(name) && firstPos >= 0 ? firstPos : pre;
+    const yarnColon = name === "yarn" && args.some((a, k) => k < pre && !a.startsWith("-") && a.includes(":"));
+    // (A selector anywhere before `--` may move the script; only those before the first operand are the
+    // manager's own words, set aside below.)
+    // (Round 208, Neon, closed bluntly: npm and pnpm read their options through nopt, which folds dashes,
+    // case, `_`, `no-` prefixes (`--no-no-workspaces`, `--no-workspace=a`) and abbreviations into a
+    // selector: an option word of theirs (npm's before `--`, pnpm's before the script) that folds to a prefix,
+    // three letters or more, of a selector's name counts as moved, but round 135's one off spelling,
+    // `--no-workspaces` or `--workspaces=false`.)
+    const SELECTOR_NAMES = ["workspace", "workspaces", "include-workspace-root", "prefix", "dir", "cwd", "filter", "filter-prod", "recursive", "workspace-root", "parallel", "sequential"];
+    // (Round 211, Neon: nopt takes `true`, `false` (and, round 163, `null`, `undefined`) after a boolean flag
+    // as its value, `--no-workspaces false` is workspaces on: the off spelling holds only where the next word
+    // is none of those, in any case, nor built at run time.)
+    const folds = (a: string, k: number) => {
+      if (a === "--workspaces=false") return false;
+      const next = args[k + 1] ?? "";
+      if (a === "--no-workspaces" && !/^(true|false|null|undefined)$/i.test(next) && !/[$`]/.test(next)) return false;
+      const w = a.replace(/^-+/, "").split("=")[0].toLowerCase().replace(/_/g, "-").replace(/^(no-)+/, "");
+      return w.length >= 3 && SELECTOR_NAMES.some((n) => n.startsWith(w));
+    };
+    const nopt = (name === "npm" || name === "pnpm") && args.slice(0, selEnd).some((a, k) => a.startsWith("-") && folds(a, k));
+    const selected = name === "just" || yarnColon || nopt || args.slice(0, pre).some((a) => takesValue(a) || withValue(a) || alone(a));
+    // (Round 189, Opus: npm's workspace may come from its config, a project `.npmrc` with `workspace=a`,
+    // or the environment: any workspace key in an npmrc from where the call stands up to `/`, or an
+    // `npm_config_workspace*` variable, counts as moved.)
+    // (Round 190, Opus: read as npm does, with npmrcKeys, the strict reader guard.ts's config walk uses:
+    // a quoted, escaped key, `"work\u0073pace"=a`, and an npmrc naming another, `userconfig=ws.rc`,
+    // count; so does a line it cannot read as npm does, or a file that is not regular.)
+    const npmrcWorkspace = (): boolean => {
+      if (name !== "npm") return false;
+      if (Object.keys(process.env).some((k) => /^npm_config_(workspace|userconfig|globalconfig)/i.test(k))) return true;
+      const named = (k: string) => /workspace|userconfig|globalconfig|\$/i.test(k.replace(/_/g, "-"));
+      const files = [path.join(os.homedir(), ".npmrc")];
+      for (let d = scope.cwd, k = 0; d && k < 64; k++) {
+        files.push(path.join(d, ".npmrc"));
+        if (path.dirname(d) === d) break;
+        d = path.dirname(d);
+      }
+      // (Round 208, Neon: and npm's global config, `<prefix>/etc/npmrc` for `PREFIX`, `npm_config_prefix` or
+      // an npmrc `prefix=`, beside each node on the PATH, and npm's builtin one, as guard.ts's walk reads
+      // them: a prefix the check cannot place, a `DESTDIR`, or a second chain past sixteen counts as moved.)
+      if (process.env.DESTDIR) return true;
+      // (Round 211, Neon: a `--prefix` moves npm's global config to `<prefix>/etc/npmrc`, and the re-check
+      // judges at the prefix: the call's own directory's `etc/npmrc` is read too.)
+      if (scope.cwd) files.push(path.join(scope.cwd, "etc", "npmrc"));
+      const prefixes: string[] = [];
+      const place = (v: string): boolean => {
+        if (!/^(\/|~\/(?!\/))[A-Za-z0-9_@./~-]*$/.test(v)) return false;
+        const at = path.resolve(v.replace(/^~(?=\/)/, os.homedir()));
+        if (!prefixes.includes(at)) prefixes.push(at);
+        return true;
+      };
+      for (const [n, v] of Object.entries(process.env)) if (/^npm_config_prefix$/i.test(n) && v && !place(v)) return true;
+      if (process.env.PREFIX && !place(process.env.PREFIX)) return true;
+      files.push(path.resolve(path.dirname(process.execPath), "..", "etc", "npmrc"));
+      for (const dir of (process.env.PATH ?? "").split(":")) {
+        if (!dir.startsWith("/")) continue;
+        try {
+          files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "node"))), "..", "etc", "npmrc"));
+        } catch {}
+        try {
+          files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "npm"))), "..", "npmrc"));
+        } catch {}
+      }
+      const readOne = (f: string): boolean => {
+        const keys = npmrcKeys(f);
+        if (typeof keys === "string" || keys?.some(named)) return true;
+        if (keys?.some((k) => /^prefix$/i.test(k.replace(/_/g, "-")))) {
+          let text = "";
+          try {
+            text = fs.readFileSync(f, "utf8");
+          } catch {
+            return true;
+          }
+          const lines = [...text.matchAll(/^\s*prefix\s*=\s*(.*?)\s*$/gim)];
+          if (!lines.length) return true;
+          for (const m of lines) if (!place(m[1])) return true;
+        }
+        return false;
+      };
+      if ([...new Set(files)].some(readOne)) return true;
+      for (let k = 0; k < prefixes.length; k++) {
+        if (k > 16) return true;
+        if (readOne(path.join(prefixes[k], "etc", "npmrc"))) return true;
+      }
+      return false;
+    };
+    // (Round 191, Opus: yarn classic's `.yarnrc` takes `--cwd`, which starts it again from that directory:
+    // a `.yarnrc` from where the call stands up to `/`, or the user's, holding `cwd`, or not a regular
+    // file, counts as moved.)
+    const yarnrcMoves = (): boolean => {
+      if (name !== "yarn") return false;
+      // (Round 192, Opus: and yarn's other rc files, `~/.config/yarn/config`, `~/.yarn/config`,
+      // `/etc/yarn/config`, `/etc/yarnrc`, the one `$YARN_CONFIG` names; a `"` or `\` there (yarn reads a
+      // quoted token as JSON, `"--\u0063wd"`) as the key counts too.)
+      if (process.env.YARN_CONFIG) return true;
+      const xdg = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+      // (Round 193, Opus: yarn reads `~/.config/yarn` whatever XDG_CONFIG_HOME says, as well as the XDG one.)
+      const homeCfg = path.join(os.homedir(), ".config");
+      const files = [...new Set([path.join(os.homedir(), ".yarnrc"), path.join(xdg, "yarn", "config"), path.join(xdg, "yarn"), path.join(homeCfg, "yarn", "config"), path.join(homeCfg, "yarn"), path.join(os.homedir(), ".yarn", "config"), "/etc/yarn/config", "/etc/yarnrc"])];
+      for (let d = scope.cwd, k = 0; d && k < 64; k++) {
+        files.push(path.join(d, ".yarnrc"));
+        if (path.dirname(d) === d) break;
+        d = path.dirname(d);
+      }
+      return files.some((f) => {
+        try {
+          fs.lstatSync(f);
+        } catch {
+          return false;
+        }
+        try {
+          const st = fs.statSync(f);
+          if (st.isDirectory() && (f === path.join(xdg, "yarn") || f === path.join(homeCfg, "yarn"))) return false;
+          // (A quoted or escaped key, the line's first token, is read as JSON by yarn: one counts; a quoted
+          // value, as yarn writes them, does not.)
+          // (Round 193, Opus: a key need not start its line, `a, "--\u0063wd" packages/a`, and pairs may share a
+          // line: a `\`, a `,`, a quoted key or more than two tokens on a line, outside a comment, counts.)
+          return !st.isFile() || fs.readFileSync(f, "utf8").split(/\r?\n|\r/).some((l) => {
+            if (/^\s*#/.test(l) || !l.trim()) return false;
+            const tokens = l.trim().match(/"(?:[^"\\]|\\.)*"|\S+/g) ?? [];
+            return /cwd/i.test(l) || /[\\,]/.test(l) || /^\s*"/.test(l) || tokens.length > 2;
+          });
+        } catch {
+          return true;
+        }
+      });
+    };
+    // (Round 196, Opus: npm stops its walk only at a package.json that is a regular file; one that is a
+    // directory, a FIFO or a dangling link, from where the call stands up to `/`, counts as moved.)
+    // (Round 208, Neon: and pnpm's, a `package.json/`, `package.yaml/` or `pnpm-workspace.yaml/` directory.)
+    const oddManifest = (): boolean => {
+      if (!/^(npm|yarn|bun|pnpm)$/.test(name)) return false;
+      const manifests = name === "pnpm" ? ["package.json", "package.json5", "package.yaml", "pnpm-workspace.yaml"] : ["package.json"];
+      for (let d = scope.cwd, k = 0; d && k < 64; k++) {
+        for (const m of manifests) {
+          const f = path.join(d, m);
+          let there = false;
+          try {
+            fs.lstatSync(f);
+            there = true;
+          } catch {}
+          if (there) {
+            try {
+              if (!fs.statSync(f).isFile()) return true;
+            } catch {
+              return true;
+            }
+          }
+        }
+        if (path.dirname(d) === d) break;
+        d = path.dirname(d);
+      }
+      return false;
+    };
+    const moved = !scope.cwd || !!scope.treeChanged || (!holds(scope.cwd) && above) || selected || npmrcWorkspace() || yarnrcMoves() || oddManifest();
+    if (moved) {
+      const used = new Set<number>();
+      args.forEach((a, i) => {
+        if (i >= selEnd) return;
+        if (takesValue(a)) {
+          used.add(i);
+          used.add(i + 1);
+        } else if (withValue(a) || alone(a)) used.add(i);
+      });
+      const pos = args.flatMap((a, i) => (a.startsWith("-") || used.has(i) ? [] : [i]));
+      const first = args[pos[0] ?? -1] ?? "";
+      // (Round 196, Sol: a selector sends `exec` too to each package it picks, `pnpm exec -r pytest t.py`,
+      // `npm exec -ws`, `pnpm --filter web exec`: only an unselected call runs where it stands.)
+      // (Round 197, Opus: but pnpm's exec changes to the root first, `cd src && pnpm exec vitest run
+      // lnk/x.test.ts`: its words after the program are read from there.)
+      const runsHere = name !== "just" && !selected && ((/^(exec|x|dlx|create|init)$/.test(first) && !(name === "pnpm" && first === "exec")) || (name === "bun" && first === "test"));
+      const skip = name !== "just" && (/^(run|run-script|rum|urn)$/.test(first) || (name === "pnpm" && first === "exec")) ? 2 : 1;
+      // (Round 213, Neon: just takes `VAR=value` overrides and module paths in its first words, `just
+      // VAR=lnk/x`, `just lnk/x`: only a plain recipe name is just's own.)
+      // (Round 215, Neon: a moved runner runs a path from its root, `cd src && pnpm exec ./pytest`: a word with
+      // a `/` is never the runner's own.)
+      const own = new Set(pos.slice(0, skip).filter((i) => (name !== "just" || /^[A-Za-z_][\w-]*$/.test(args[i])) && !args[i].includes("/")));
+      // (Round 215, Neon: just's options before the recipe take values the walk does not know, `just -E envlnk`,
+      // `--dotenv-path envlnk`: any but its directory and justfile options and a few no-value flags is the decider's.)
+      if (name === "just") {
+        // (Round 216, Opus: and just's read-only listings, `just --list`, `--summary`, `--show default`.)
+        const JUST_OK = /^(-f|--justfile|-d|--working-directory|-n|--dry-run|-q|--quiet|-v|--verbose|-u|--unsorted|--unstable|--yes|--no-highlight|--highlight|--timestamp|-l|--list|--summary|-s|--show|--variables|--dump)$|^(--justfile|--working-directory|--color)=|^-[fd]./;
+        // (The walk skips `-f`'s and `-d`'s values itself: the first word may be one, `just -f sub/justfile -E x`.)
+        for (let k = 0; k < pre; k++) {
+          const a = args[k];
+          if (/^(-f|--justfile|-d|--working-directory)$/.test(a)) {
+            k++;
+            continue;
+          }
+          if (!a.startsWith("-")) break;
+          if (!JUST_OK.test(a)) return classify(`just ${a}: an option before the recipe whose value the check does not read`);
+        }
+      }
+      // (A word built at run time is the program's own argument, `npm test -- "$x"`, by design.)
+      // (Round 189, Opus: a variable the call assigns is expanded first, `p=lnk/x; npm test -- $p`; only a
+      // word still built at run time keeps its allow.)
+      // (The maintainer's decision, after round 283: every word a moved runner hands on, flags included.)
+      // (Before `--` a flag is the runner's own, `npm -v`; after it, every word is the script's.)
+      const dashAt = args.indexOf("--");
+      const rest = args.filter((a, i) => !own.has(i) && !used.has(i) && a !== "--" && !((dashAt < 0 || i < dashAt) && (/^--[A-Za-z][\w-]*$/.test(a) || /^-[A-Za-z]$/.test(a))));
+      if (!runsHere && rest.length) return classify(`${name} runs from another directory than the call stands in, where it reads ${rest[0]}`);
+    }
+  }
+  if (!/^(uv|uvx|pip3?|pipx|virtualenv|poetry|pdm|hatch|pipenv|tox|nox)$/.test(name)) return undefined;
+  // (Round 12, Opus: tox's `--discover` and `--installpkg`, nox's `-P`/`--force-python(s)` and
+  // `--extra-python(s)`.)
+  // (Cross-checks, Sol, Opus: tox's and nox's options take several values, each read; their long
+  // options by any prefix argparse takes; nox's `-P=value`.)
+  // (Round 15, Opus notes: uv's project, directory and env file in a temp directory too.)
+  // (Project review 7, round 167, Opus: and their own directory options, tox's `--root`, `--workdir`,
+  // `--conf`, nox's `--envdir`, `--noxfile`, as uv's `--project`.)
+  const longs = name === "tox" ? ["--discover", "--installpkg"] : name === "nox" ? ["--force-python", "--force-pythons", "--extra-python", "--extra-pythons"] : /^uvx?$/.test(name) ? ["--python", "--interpreter", "--project", "--directory", "--env-file"] : ["--python", "--interpreter"];
+  const shorts = name === "nox" ? ["-P"] : name === "tox" ? [] : ["-p"];
+  // (Round 168, Sol, Opus: and the short spellings, tox's `-c` for `--conf`, nox's `-f` for
+  // `--noxfile`. These name a place, not an interpreter: read for a temp directory only.)
+  // (Round 170, Neon: uv's config file, find-links and indexes name a place it builds from, `uv lock
+  // --config-file /tmp/x/uv.toml`, `--find-links /tmp/x`, `-i file:///tmp/x`.)
+  const placeLongs = name === "tox" ? ["--root", "--workdir", "--conf"] : name === "nox" ? ["--envdir", "--noxfile"] : /^uvx?$/.test(name) ? ["--config-file", "--find-links", "--index-url", "--extra-index-url", "--default-index", "--index"] : [];
+  const placeShorts = name === "tox" ? ["-c"] : name === "nox" ? ["-f"] : /^uvx?$/.test(name) ? ["-f", "-i"] : [];
+  const many = name === "tox" || name === "nox";
+  // (Round 13, Sol: argparse takes any unambiguous prefix, `--di`, `--in`; an ambiguous one is an
+  // error, so asking on it costs nothing.)
+  const valuesOf = (longs: string[], shorts: string[]) => {
+    const isLong = (head: string) => head.startsWith("--") && head.length >= 3 && longs.some((o) => o.startsWith(head));
+    return args.flatMap((a, k) => {
+      const head = a.split("=")[0];
+      if (shorts.includes(a) || (isLong(a) && !a.includes("="))) {
+        const values: string[] = [];
+        for (let j = k + 1; j < args.length && (values.length === 0 || (many && !args[j].startsWith("-"))); j++) values.push(args[j]);
+        return values.length ? values : [""];
+      }
+      if (isLong(head) && a.includes("=")) return [a.slice(a.indexOf("=") + 1)];
+      // (Round 14, Opus: the letter anywhere in a cluster of the tool's flags, `nox -rP /tmp/x`,
+      // `uv venv -qp/tmp/x`: the rest of the word, or the next word(s).)
+      const letter = shorts.map((o) => o[1]).find((l) => /^(uv|uvx|virtualenv|nox|tox)$/.test(name) && /^-[A-Za-z]/.test(a) && a.slice(1).includes(l));
+      if (letter !== undefined) {
+        const rest = a.slice(a.indexOf(letter) + 1).replace(/^=/, "");
+        if (rest) return [rest];
+        const values: string[] = [];
+        for (let j = k + 1; j < args.length && (values.length === 0 || (many && !args[j].startsWith("-"))); j++) values.push(args[j]);
+        return values.length ? values : [""];
+      }
+      return [];
+    });
+  };
+  const named = valuesOf(longs, shorts);
+  // (A `name=` before an index, `--index name=file:///tmp/x`, and a `file://` URL are taken off; so
+  // are `uv pip compile`'s files and `-e` values.)
+  // (Rounds 171-172, Sol, Opus, closed bluntly as the reading circled: `uv pip -q compile`,
+  // `uv pip --color auto compile`, `-qe/tmp/x`, `-c/tmp/x`, `--index my.idx=/tmp/x`, `file:/tmp/x`.
+  // For uv every word of its own call (up to the program `uv run` runs) is read for a place: the
+  // word, what follows its first and its last `=`, what follows its first `/`, and (round 174, Neon)
+  // every suffix after a single-dash word's leading letters, `-e./lnk`, `-elnk`; with any `file:`
+  // (and `//`) taken off; a file URL that names no absolute path is one the check cannot place.
+  // Over-reading only asks.)
+  const fileOff = (w: string) => {
+    if (!/^file:/i.test(w)) return w;
+    const rest = w.replace(/^file:(\/\/)?/i, "");
+    // (Round 176, Sol: uv decodes a file URL's `%`s, `file:///x/local%20packages/p`: one is not placed.)
+    // (Round 177, Sol: and a query or fragment, `file:///x/pkg#egg=demo`, which uv takes off.)
+    return rest.startsWith("/") && !/[%?#[]/.test(rest) ? rest : "$file-url";
+  };
+  const uvWords = /^uvx?$/.test(name)
+    ? args.flatMap((a) => {
+        const out = new Set<string>([a]);
+        if (a.includes("=")) {
+          out.add(a.slice(a.indexOf("=") + 1));
+          out.add(a.slice(a.lastIndexOf("=") + 1));
+        }
+        const slash = a.indexOf("/");
+        if (slash > 0 && !/^\w+:\/\//.test(a)) out.add(a.slice(slash));
+        if (/^-[A-Za-z]/.test(a)) for (let k = 2; k < Math.min(a.length, 24) && /^[A-Za-z]+$/.test(a.slice(1, k)); k++) out.add(a.slice(k).replace(/^=/, ""));
+        // (Round 178, Opus: uv cuts a fragment off a plain path too, `./pkg#egg=demo`: a word holding `#`
+        // is one the check cannot place. Round 182, Neon: and extras, `./pkg[dev]`: or `[`.)
+        return [...out].filter((w) => w !== "" && !(w.startsWith("-") && !w.includes("/") && !w.includes("="))).map((w) => (/[#[]/.test(w) ? "$file-url" : fileOff(w)));
+      })
+    : [];
+  const placed = [...valuesOf(placeLongs, placeShorts).map(fileOff), ...uvWords];
+  // (Round 14, Sol: a value bash builds when the command runs, `for p in /tmp/x; do nox -P
+  // "$p"; done`, is a place the check cannot tell: the decider's.)
+  // (Round 175, Opus: uv's `--directory` after the subcommand moves where it resolves its relative
+  // paths, `uv pip compile --directory .. -e ../pkg`, which the rules read from where the call
+  // stands: in any position, it is the decider's, as `uv run --directory` is.)
+  // (Round 177, Opus: `uv run -mpip ...` is `-m -p ip` to uv: a cluster holding `m` names a program the
+  // rules do not read as uv runs it.)
+  if (/^uvx?$/.test(name) && args.includes("run") && args.some((a) => /^-[A-Za-z]*m[A-Za-z0-9.]|^-[A-Za-z]+m$/.test(a))) return classify(`${name} run with a cluster of options holding -m, which names its module differently`);
+  // (Round 182, Neon: `uv pip compile -` reads its requirements from standard input, unseen here.)
+  // (Round 183, Opus: and an option's value `-`, `--override=-`, `-c-`, `-c=-`.)
+  if (/^uvx?$/.test(name) && args.some((a) => a === "-" || /=-$/.test(a) || /^-[A-Za-z]+-$/.test(a))) return classify(`${name} reads what it builds from standard input`);
+  if (/^uvx?$/.test(name) && args.some((a) => /^--dir(e(c(t(o(r(y)?)?)?)?)?)?(=|$)/.test(a))) return classify(`${name} --directory moves where it reads the paths it is given`);
+  const built = [...named, ...placed].find((v) => /[$`]/.test(v));
+  if (built !== undefined) return classify(`${name} names its python or package with ${built}, a word built when the command runs`);
+  // (Project review 7, round 166, Opus: uv, poetry, pdm, hatch, pipenv, tox and nox find the project
+  // and its environment from where they run, `cd /tmp/x && uv run pytest`: a working directory in a
+  // temp directory outside the project is the decider's, as `--project` there is.)
+  if (/^(uvx?|poetry|pdm|hatch|pipenv|tox|nox)$/.test(name) && scope.cwd && inTmp(scope.cwd) && !(scope.root && within(scope.cwd, scope.root)) && originOf(scope.cwd, scope) === undefined) return classify(`${name} runs the python of the project where it runs, ${scope.cwd}, in a temp directory, which another program may have put there`);
+  // (Round 37, Neon: a bare name is a path too, `uv run --project projlink`, a link into /tmp.)
+  // (Round 233, Neon: where the directory is not known, `(cd sub && uv run --project tmproj pytest)`, an
+  // option's relative value is not placed: the decider's.)
+  const optionValues = new Set<string>();
+  args.forEach((a, k) => {
+    // (Round 236, Neon: and an attached short value, `-fnoxlnk`.)
+    if (/^-[A-Za-z][^-=]/.test(a)) for (let j = 2; j < a.length; j++) optionValues.add(a.slice(j));
+    if (/^-/.test(a) && a.includes("=")) optionValues.add(a.slice(a.indexOf("=") + 1));
+    else if (/^-/.test(a) && a !== "--" && args[k + 1] !== undefined && !args[k + 1].startsWith("-")) optionValues.add(args[k + 1]);
+  });
+  for (const v of [...named, ...placed]) {
+    const p = resolveWord(v, scope);
+    // (Round 234, Sol: a bare `python` may be a file there, which uv takes for a path: only a version passes.)
+    if (p === undefined && !scope.cwd && optionValues.has(v) && !path.isAbsolute(v) && !/^(\d+(\.\d+)*t?|(cpython|pypy)@[\w.]+)$/.test(v)) return classify(`${name} names ${v} from a directory the check does not know`);
+    if (p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined) return classify(`${name} runs the python or installs the package at ${v}, in a temp directory, which another program may have put there`);
+  }
+  // (Project review 7, rounds 90-91, Opus, Sol: tox's `--discover py` runs `./py` (a bare name is
+  // a path to virtualenv), `--installpkg` builds the package it names, and nox's interpreters in
+  // every spelling, `-rP ./py`, `-P 3.12 ./py`, `--extra-pythons=./py`, run the file named: a value
+  // other than a system path, for tox, or one with a `/` or naming a file here, for nox, is the
+  // decider's.)
+  for (const v of named) {
+    const p = resolveWord(v, scope);
+    if (name === "tox" && !(v.startsWith("/") && p && systemPlace(p))) return classify(`tox runs the interpreter or builds the package at ${v || "a value it reads"}`);
+    // (Round 92, Opus: nox moves to its noxfile's directory before it looks a name up: any value
+    // but a version, `3.12`, `python3.12`, `pypy3.10`, is the decider's.)
+    if (name === "nox" && !/^((python|pypy)?\d+(\.\d+)*t?|python3?|pypy3?)$/.test(v)) return classify(`nox runs the interpreter at ${v || "a value it reads"}`);
+  }
+  // (Round 93, Opus: uv's and virtualenv's `-p ./py`, `--python=./py` run the interpreter they
+  // name to ask for its version: a value with a `/` or naming a file here is the decider's.)
+  if (/^(uv|uvx|virtualenv|pip3?|pipenv)$/.test(name)) {
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (a === "--") break;
+      const v = a === "--python" || a === "--interpreter" || (a === "-p" && /^(uv|uvx|virtualenv)$/.test(name)) ? args[k + 1] : /^--(python|interpreter)=/.test(a) ? a.slice(a.indexOf("=") + 1) : /^(uv|uvx|virtualenv)$/.test(name) && /^-[A-Za-z]*p/.test(a) && !a.startsWith("--") ? a.slice(a.indexOf("p") + 1).replace(/^=/, "") || args[k + 1] : undefined;
+      // (Round 94, Opus: `-qp ./py`, the cluster's value in the next word.)
+      if (v === undefined) continue;
+      const p = resolveWord(v, scope);
+      if (v.includes("/") || (p !== undefined && fs.existsSync(p)) || (p === undefined && !/^(\d+(\.\d+)*t?|(cpython|pypy)@[\w.]+)$/.test(v))) return classify(`${name} runs the interpreter at ${v}`);
+    }
+  }
+  return undefined;
+}
+
+// (Project review 7, from review 6: a system directory the user cannot write, `gcc
+// -I/usr/include/x`, `-Wl,-rpath,/usr/lib`, `cmake -DCMAKE_INSTALL_PREFIX=/usr/local` where
+// /usr/local is root's: nothing there is the session's or another user's doing. Under /usr, /lib*
+// or /opt, where it leads, with neither it nor any directory above it writable.)
+function systemPlace(p: string): boolean {
+  const real = realish(p);
+  if (!/^\/(usr|lib|lib32|lib64|libx32|opt)(\/|$)/.test(real)) return false;
+  for (let d = real; ; d = path.dirname(d)) {
+    try {
+      fs.accessSync(d, fs.constants.W_OK);
+      return false;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EACCES" && (e as NodeJS.ErrnoException).code !== "ENOENT" && (e as NodeJS.ErrnoException).code !== "EROFS") return false;
+    }
+    // (Round 4, Opus: and root's: not another account's, a shared build user's `/opt/toolchain`.)
+    // (Round 6, Opus: and no group or other user may write it either, a root-owned 2775
+    // `/opt/toolchain`.)
+    try {
+      const st = fs.lstatSync(d);
+      if (st.uid !== 0 || (!st.isSymbolicLink() && (st.mode & 0o022) !== 0)) return false;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") return false;
+    }
+    if (d === "/") return true;
+  }
+}
+
+// The options of go, cargo (and clippy past its `--`) and the other project tools that take a
+// value naming no file: a word built at run time after one of them is that value (round 74; not
+// cargo's --target, which takes a target JSON's path too, round 75, Sol).
+const PROJECT_VALUE_OPTIONS: Record<string, string[]> = {
+  // (Round 77, Neon: by tool, `-m` is pytest's marker and cargo's manifest path.)
+  // (Round 78, Opus: not -gcflags or -asmflags, whose compiler and assembler flags write profiles
+  // and read includes from a place they name.)
+  go: ["-run", "-bench", "-benchtime", "-count", "-timeout", "-tags", "-ldflags", "-p", "-parallel", "-cpu", "-skip", "-shuffle"],
+  cargo: ["-j", "--jobs", "--features", "-F", "--profile", "--package", "-p", "--test", "--bench", "--example", "--bin", "--color", "--message-format"],
+  npm: ["-w", "--workspace"],
+  pytest: ["-k", "-m"],
+  jest: ["-t", "--testNamePattern"],
+  vitest: ["-t", "--testNamePattern"],
+  mocha: ["--grep", "-g"],
+  make: ["-j", "--jobs"],
+};
+// (Round 275, 277, 278.) The first link in the project that leads out of it, its path relative to the root; "a tree too
+// large to walk" past the budget; undefined where there is none. Only `.git` is passed over.
+function projectLinkOut(root: string, scope: Scope): string | undefined {
+  let budget = 20000;
+  // (Round 288, Opus: and every allowedPaths directory, which counts as the project and which a link may lead into,
+  // `cd A && node --test`, `tests/ext -> A/pkg`, reproduced with node and unittest.)
+  const stack = [root, ...scope.allowed.filter((d) => !within(d, root))];
+  while (stack.length) {
+    const dir = stack.pop()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (--budget < 0) return "a tree too large to walk";
+      const p = path.join(dir, e.name);
+      if (e.isSymbolicLink()) {
+        // (A link to the reading process's own directory, `/proc/self/cwd`, is the project to the runner.)
+        try {
+          if (/^\/proc\/(self|thread-self)\/cwd\/?$/.test(fs.readlinkSync(p))) continue;
+        } catch {}
+        let real: string | undefined;
+        try {
+          real = fs.realpathSync(p);
+        } catch {}
+        // (Round 277, Opus: any link out counts, whatever it holds: pytest runs `test*.txt` doctests and reads its
+        // config through links too.)
+        // (Round 279, Opus: and one that does not resolve yet, `tests/pkg -> __pycache__/../../../other/pkg`, which the
+        // run itself may bring to life, reproduced with unittest.)
+        // (Round 284, Opus: a temp directory another program may fill counts as out, unless this session made it,
+        // `tests/ext -> /tmp/ext`, reproduced with unittest.)
+        if (real === undefined || !isLocal(real, scope) || (inTmp(real) && !(scope.root && within(real, scope.root)) && originOf(real, scope) === undefined)) return path.relative(root, p);
+      // (Round 278, Sol, Opus: nothing is passed over but `.git`: config's testpaths, addopts and pythonpath, a
+      // PYTHONPATH assignment, a named file's own directory and an in-project link all lead a runner into a directory a
+      // skip list would hide. A virtualenv or node_modules in the tree makes the walk find its links out or run past
+      // its budget: the decider's.)
+      // (A `.bin` holds executables' links, which no runner collects as tests.)
+      } else if (e.isDirectory() && e.name !== ".git" && !(e.name === ".bin" && path.basename(dir) === "node_modules")) stack.push(p);
+    }
+  }
+  return undefined;
+}
+
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
-  if (!scope.root) return undefined;
+  // (Round 289, Opus: a session started from $HOME or above has no project root, so the link walk and the temp checks
+  // below never run.)
+  // (Round 290, Sol, Opus, closed bluntly: re-stating the rooted rules here drifted from them (a selector's value taken
+  // for the subcommand, `pnpm --filter config test`, reproduced with npm; yarn's script names; decision (2)'s temp
+  // checks, `cd /tmp/x && make`). With no root, every project tool's call is the decider's but one that only prints
+  // its version or help, and npm's or pnpm's read-only builtin with no option word before it.)
+  if (!scope.root) {
+    const k = args.findIndex((a) => !a.startsWith("-"));
+    // (Round 291, Sol, Opus: and no version or help exemption for other tools: `pytest -v` and `ctest -V` run tests,
+    // `make help` a target, `yarn version` lifecycle scripts, `cargo --version` the working directory's toolchain,
+    // `pytest --help` its conftest.py, reproduced with make and cargo. Only npm's and pnpm's version and their
+    // read-only listing builtins stay, and only with every option word plain, `--x` or `-x` with no value.)
+    const plainOptions = args.slice(0, Math.max(0, k)).every((a) => /^(-v|--version|--json|--long|-l|--depth=\d+|--all|-a|--global|-g|--parseable|-p)$/.test(a));
+    // (Round 292, Opus: `explain` is npm's alone; pnpm runs a script by that name.)
+    // (Round 297, Mythos: and pnpm's builtins none: decide.ts's re-check strips its global options, `pnpm -s view x`,
+    // where pnpm, with an option first, runs the package's `view` script; its own commands read `.pnpmfile.cjs`.)
+    const readOnly = /^(npm|pnpm)$/.test(name) && (k < 0 ? args.length > 0 && args.every((a) => /^(-v|--version)$/.test(a)) : name === "npm" && plainOptions && /^(ls|list|view|info|show|outdated|whoami|search|why|explain|bin|root|prefix)$/.test(args[k]));
+    return readOnly ? undefined : classify(`${name} runs in a session with no project root, where the check cannot read its project`);
+  }
+  // (Round 269, Opus: a Python module name a test runner imports, `python3 -m unittest ld.evil`, `pytest -p ld.evil`,
+  // `-W error::ld.evil.Warn`, reproduced with unittest: where a prefix of it, as a package directory or a `.py` file,
+  // is a link or leads out of the project, the decider's.)
+  // (Round 275, Opus, Sol, closed bluntly after rounds 269-275 kept finding one more way a Python test runner
+  // reaches a module through a link: a dotted name, a package's `__init__`, a compiled initializer or cached bytecode,
+  // a discover start or top, a `..` operand, `-t`, a moved PYTHONPATH, discovery itself. A pytest or unittest call in
+  // a project that holds any link leading out of it, outside a virtualenv, node_modules, .git or a tool's cache, is
+  // the decider's; a walk past its budget is too. A project with no link out is read as before.)
+  if (/^(pytest|py\.test|python3?(\.\d+)? -m (pytest|unittest))$/.test(name) && scope.root) {
+    const out = projectLinkOut(scope.root, scope);
+    if (out !== undefined) return classify(`${name} runs in a project holding ${out}, a link out of it that the runner may follow`);
+  }
+  if (/^(pytest|py\.test|python3?(\.\d+)? -m (pytest|unittest))$/.test(name) && scope.cwd) {
+    const unittest = / -m unittest$/.test(name);
+    // (Round 270, Opus: `__import__` takes any name, `my-ld.evil`, `' ld.evil'` stripped: a pytest plugin or warning
+    // category that is no plain dotted identifier is the decider's; a unittest operand, which also takes patterns and
+    // paths, keeps its other readings. And `-W` in a short cluster, `-vW x`, is the decider's.)
+    const modules: string[] = [];
+    const strict: string[] = [];
+    // (Round 271, Opus: a directory the runner collects from, which the call names, `unittest discover -s ld`, `-t ld`,
+    // `discover sub/ld`, `pytest ld`, reproduced with unittest: a link, or a real path out of the project, is the
+    // decider's, whatever the spelling.)
+    const dirs: string[] = [];
+    const starts: string[] = [];
+    const discover = unittest && args.includes("discover");
+    for (const [k, a] of args.entries()) {
+      const before = args[k - 1] ?? "";
+      // (Round 273, Opus: and every prefix argparse takes, `--start=x`, `--start-dir x`; an `s` or `t` inside a short
+      // cluster, `-vsld.evil`, is the decider's.)
+      const long = (w: string) => w.startsWith("--") && w.split("=")[0].length >= 3 && ["--start-directory", "--top-level-directory"].some((o) => o.startsWith(w.split("=")[0]));
+      if (unittest && /^-[A-Za-z]+[st]/.test(a)) return classify(`${name} ${a}: a start or top directory in an option cluster the check does not read`);
+      // (Round 274, Opus: unittest's only; pytest's `-s` takes no value, `pytest -s tests/test_x.py`.)
+      if (unittest && (/^(-s|-t)$/.test(before) || (long(before) && !before.includes("=")))) starts.push(a);
+      else if (unittest && long(a) && a.includes("=")) starts.push(a.slice(a.indexOf("=") + 1));
+      else if (unittest && /^-[st]./.test(a)) starts.push(a.slice(2));
+      else if ((discover || !unittest) && !a.startsWith("-") && a !== "discover") dirs.push(a);
+      // (Round 271, Opus: pytest's `filterwarnings` ini value imports its category as `-W` does.)
+      // (Round 272, Sol, Opus: any word naming it, whatever spells the override, `-vo filterwarnings=...`.)
+      if (!unittest && /filterwarnings/i.test(a)) return classify(`${name} ${a}: a filterwarnings override, whose category pytest imports`);
+      // (Round 272, Sol: a test file operand is imported as its dotted module, `pk/test_a.py` is `pk.test_a`, its
+      // packages' `__init__.py` run first.)
+      if (!a.startsWith("-") && /^(\.\/)?[A-Za-z_][\w]*(\/[A-Za-z_][\w]*)*\.py$/.test(a)) modules.push(a.replace(/^\.\//, "").replace(/\.py$/, "").replace(/\//g, "."));
+      // (Round 273, Sol, Opus: in any spelling, `pk/test_a.py::test_x`, `pk/./test_a.py`, `pk//test_a.py`, an absolute
+      // path, `tests/../pk/test_a.py`, `my-pk/test_a.py`: the path is normalized as unittest does, and each directory
+      // on it, and every `__init__.*` in it, is held to the link and outside checks.)
+      if (!a.startsWith("-") && (a.includes("/") || /\.py(::|$)/i.test(a))) {
+        const rel = path.relative(scope.cwd, path.resolve(scope.cwd, a.replace(/::.*$/s, "")));
+        if (!rel.startsWith("..")) {
+          const segs = rel.split(path.sep).slice(0, -1);
+          for (let i = 1; i <= segs.length; i++) {
+            const dir = segs.slice(0, i).join("/");
+            // (Round 274, Sol, Opus: and the `__pycache__` initializers, and in the last directory the operand's own
+            // compiled siblings and cached entries, as the module reading checks them.)
+            const listed = (d: string, prefix: string) => {
+              try {
+                return fs.readdirSync(path.resolve(scope.cwd!, d)).filter((e) => e.startsWith(prefix)).map((e) => path.join(d, e));
+              } catch {
+                return [];
+              }
+            };
+            const stem = path.basename(rel).replace(/\.py$/i, "");
+            const inits = [...listed(dir, "__init__."), ...listed(path.join(dir, "__pycache__"), "__init__."), ...(i === segs.length ? [...listed(dir, stem + "."), ...listed(path.join(dir, "__pycache__"), stem + ".")] : [])];
+            for (const c of [dir, ...inits]) {
+              let out = false;
+              try {
+                out = fs.lstatSync(path.resolve(scope.cwd, c)).isSymbolicLink() || !isLocal(fs.realpathSync(path.resolve(scope.cwd, c)), scope);
+              } catch {}
+              if (out) return classify(`${name} imports the package ${dir} for ${a}, through ${c}, a link or a place outside the project`);
+            }
+          }
+        }
+      }
+    }
+    // (Round 274, Opus: and discover's positionals, start, pattern and top, `discover my-ld.evil`, reproduced: the
+    // first and the third are read as the start and top options are.)
+    if (discover) {
+      const pos: string[] = [];
+      const after = args.slice(args.indexOf("discover") + 1);
+      for (let i = 0; i < after.length; i++) {
+        const w = after[i];
+        if (w === "--") {
+          pos.push(...after.slice(i + 1));
+          break;
+        }
+        if (/^(-s|-t|-p|-k|--start-directory|--top-level-directory|--pattern)$/.test(w)) i++;
+        else if (!w.startsWith("-")) pos.push(w);
+      }
+      for (const j of [0, 2]) if (pos[j] !== undefined) starts.push(pos[j]);
+    }
+    // (Round 272, Opus: unittest imports a start or top directory that is no directory as a module, `discover -s
+    // ld.evil`, reproduced: such a value is the decider's.)
+    for (const d of starts) {
+      let isDir = false;
+      try {
+        isDir = fs.statSync(path.resolve(scope.cwd, d)).isDirectory();
+      } catch {}
+      // (A plain dotted name is read as the module it is, by the prefix check below; any other is the decider's.)
+      if (!isDir && /^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/.test(d)) modules.push(d);
+      else if (!isDir) return classify(`${name} discovers from ${d}, which is no directory: unittest imports it as a module`);
+    }
+    dirs.push(...starts);
+    for (const d of dirs) {
+      if (!d) continue;
+      const p = path.resolve(scope.cwd, d);
+      let out = false;
+      try {
+        // (Round 279, Opus: the link test first, so a dangling named link counts too.)
+        out = fs.lstatSync(p.replace(/\/+$/, "")).isSymbolicLink();
+        const real = fs.realpathSync(p);
+        out ||= !isLocal(real, scope) && real !== "/dev/null" && !systemPlace(real);
+      } catch {}
+      if (out) return classify(`${name} collects from ${d}, a link or a place outside the project`);
+    }
+    for (const [k, a] of args.entries()) {
+      if (unittest && !a.startsWith("-") && !/^(-p|--pattern|-s|--start-directory|-t|--top-level-directory|-k)$/.test(args[k - 1] ?? "")) modules.push(a);
+      if (/^(-p|--plugin)$/.test(args[k - 1] ?? "") && !unittest) strict.push(a.replace(/^no:/, ""));
+      if (/^-p[^-]/.test(a) && !unittest) strict.push(a.slice(2).replace(/^no:/, ""));
+      if (!unittest && /^-[A-Za-z]+W/.test(a)) return classify(`${name} ${a}: a -W in an option cluster the check does not read`);
+      const w = /^(-W|--pythonwarnings)$/.test(args[k - 1] ?? "") ? a : /^-W./.test(a) ? a.slice(2) : /^--pythonwarnings=/.test(a) ? a.slice(a.indexOf("=") + 1) : undefined;
+      // (Only the category is imported; the module field is a regex.)
+      if (w !== undefined) strict.push(w.split(":")[2] ?? "");
+    }
+    for (const mod of strict) if (mod !== "" && !/^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/.test(mod)) return classify(`${name} imports ${JSON.stringify(mod)}, a module name the check does not place`);
+    for (const mod of [...modules, ...strict]) {
+      if (!/^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/.test(mod)) continue;
+      const parts = mod.split(".");
+      for (let i = 1; i <= parts.length; i++) {
+        // (Round 270, Sol, Opus: and a package's `__init__.py`, which runs first, and a compiled module beside it.)
+        const stem = parts.slice(0, i).join("/");
+        // (Round 271, Sol: and a compiled initializer, `__init__.pyc`, and the `__pycache__` entries of both.)
+        const entries = (dir: string, prefix: string) => {
+          try {
+            return fs.readdirSync(path.resolve(scope.cwd!, dir)).filter((e) => e.startsWith(prefix)).map((e) => path.join(dir, e));
+          } catch {
+            return [];
+          }
+        };
+        const base = path.basename(stem);
+        const parent = path.dirname(stem);
+        const siblings = [...entries(parent, base + "."), ...entries(path.join(parent, "__pycache__"), base + "."), ...entries(stem, "__init__."), ...entries(path.join(stem, "__pycache__"), "__init__.")];
+        for (const rel of [stem, stem + ".py", stem + "/__init__.py", ...siblings]) {
+          const p = path.resolve(scope.cwd, rel);
+          let link = false;
+          try {
+            link = fs.lstatSync(p).isSymbolicLink() || !isLocal(fs.realpathSync(p), scope);
+          } catch {}
+          if (link) return classify(`${name} imports ${mod}, through ${rel}, a link or a place outside the project`);
+        }
+      }
+    }
+  }
+  // (Round 246, Mythos: pytest joins a relative `pythonpath` or `cache_dir` override to its rootdir, the ini
+  // file's directory, not to where the call stands, `cd src && pytest -o pythonpath=..`. Placed only where the
+  // call's directory holds a pytest.ini and no word may move the rootdir (an operand, `-c`, `--rootdir`); else
+  // the decider's.)
+  // (Round 247, Sol, Opus: under every name pytest comes in by, `python3 -m pytest`, `uv run -m pytest`.)
+  if (/^(pytest|py\.test|python3?(\.\d+)? -m pytest)$/.test(name)) {
+    // (Any word naming the key, whatever spells the override, `-o`, `-vo`, `--override-ini=`, `--overr`.)
+    const relative = args.some((a) => {
+      const m = /(pythonpath|cache_dir)\s*=(.*)$/is.exec(a);
+      return !!m && m[2].split(/\s+/).some((v) => v !== "" && !v.startsWith("/"));
+    });
+    if (relative) {
+      const ini = !!scope.cwd && (() => {
+        try {
+          return fs.statSync(path.join(scope.cwd!, "pytest.ini")).isFile();
+        } catch {
+          return false;
+        }
+      })();
+      // (Round 252, Mythos: only a `name=value` right behind an exact `-o` or `--override-ini` is an override; the
+      // word after `-nauto` or `-kfoo` is an operand, `pytest -o pythonpath=lnk -nauto packages/a`.)
+      const moves = args.some((a, k) => (!a.startsWith("-") && !(/^(-o|--override-ini)$/.test(args[k - 1] ?? "") && /^[\w.-]+=/.test(a))) || /^--(c|config-file|rootdir|inifile)/.test(a) || /^-[A-Za-z]*c/.test(a));
+      if (!ini || moves) return classify("pytest reads a relative pythonpath or cache_dir override from its rootdir, which may not be where the call stands");
+    }
+  }
+  // (Project review 7, round 81, Opus, Sol: make's, go's and cargo's `-C`/`--directory` move the tool
+  // before it reads its other path words, `cd sub && make -C .. -f ../out/Makefile`: those words
+  // are read from there, the directory's own word is not read again, and a directory built at
+  // run time is the decider's.)
+  const dirWords = new Set<number>();
+  // (Round 83, Opus: clang's `-working-directory` moves it before it reads its inputs; a rare
+  // option, so the decider's.)
+  // (Round 85, Opus: `meson compile --ninja-args=-f..` hands ninja words read from the build
+  // directory, past ninja's own checks; just's `-d` moves it before it reads `--dotenv-path`,
+  // and `--dotenv-filename` is looked for in every parent directory.)
+  if (name === "meson" && args.some((a) => /^--(ninja|vs|xcode)-args(=|$)/.test(a) || (/^--[a-z]/.test(a) && ["--ninja-args", "--vs-args", "--xcode-args"].some((o) => o.startsWith(a.split("=")[0])) && a.split("=")[0].length >= 3))) return classify("meson hands its build tool arguments the rules do not read");
+  // (Round 204, Opus: `meson test -C build` changes to build before its tests run, so `--test-args`
+  // words are read from there, `meson test -C build --test-args lnk/config`: a directory option beside a
+  // `--test-args` word (an argparse prefix too) is the decider's.)
+  // (Round 205, Opus: and in a cluster, `meson test -vC build`: any short cluster holding `C`.)
+  if (name === "meson" && args.some((a) => /^-[^-]*C/.test(a) || /^--wd(=|$)/.test(a)) && args.some((a) => { const w = a.split("=")[0]; return w.length >= 4 && "--test-args".startsWith(w); })) return classify("meson in another directory hands its tests words read from there");
+  const justDir = (a: string) => /^(-d|--working-directory)(=|$)/.test(a) || /^-d./.test(a);
+  if (name === "just" && (args.some((a) => /^--dotenv-filename(=|$)/.test(a)) || (args.some(justDir) && args.some((a, k) => a.startsWith("-") && !justDir(a) && !(k > 0 && /^(-d|--working-directory)$/.test(args[k - 1])))))) return classify("just in another working directory, or with a dotenv file looked for in parent directories");
+  if (COMPILERS.test(name) && args.some((a) => /^--?working-directory(=|$)/.test(a))) return classify(`${name} -working-directory moves it before it reads its other paths`);
+  // (Round 236, Neon: where the directory is not known, a build tool's directory option moves it from a place the
+  // check cannot follow: the decider's.)
+  if (["make", "gmake", "go", "cargo", "ninja", "ctest"].includes(name) && scope.cwd === undefined && args.some((a) => /^-[A-Za-z]*C/.test(a) || /^--(d|test-dir)/.test(a))) return classify(`${name} moves itself from a directory the check does not know`);
+  if (["make", "gmake", "go", "cargo", "ninja", "ctest"].includes(name) && scope.cwd !== undefined) {
+    let cwd = scope.cwd;
+    const makeLike = name.endsWith("make");
+    let moves = 0;
+    // (Round 83, Sol: ctest's `--test-dir` moves it before it reads `--resource-spec-file`,
+    // `--tests-from-file`; its `-C` is the build configuration, no directory. Opus: go reads
+    // `--C`, `--C=..` as `-C`.)
+    const cWord = name === "go" ? /^--?C$/ : name === "ctest" ? /^--test-dir$/ : /^-C$/;
+    const cEq = name === "go" ? /^(--?C=?)(.+)$/ : name === "ctest" ? /^(--test-dir=)(.+)$/ : name === "cargo" ? /^(-C=?)(.+)$/ : /^(-C)(.+)$/;
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      // (Round 127, Neon: an option may take the `--` as its value, `make -o -- -C ..`, `ctest -R --
+      // --test-dir ..`: a directory option after it is the decider's.)
+      if (a === "--") {
+        if (args.slice(k + 1).some((w) => /^(-[A-Za-z]*C|--d|--test-dir)/.test(w))) return classify(`${name} has a directory option after a \`--\` an option may take as its value`);
+        break;
+      }
+      // (Round 82, Opus, Sol: make and ninja take `C` inside a cluster of flags, `-sC ..`, `-vC..`,
+      // and make any prefix of `--directory`, `--dir=..`.)
+      // (Only flags that take no value before the C: `-fCustom.mk` is -f's value.)
+      // (Round 84, Opus: `-LC ..`: make's letters are read one by one; one the table does not
+      // know, or whose value may be left out (`-j`, `-l`, `-O`), before a C goes to the decider.)
+      if (makeLike && /^-[^-]/.test(a)) {
+        for (const ch of a.slice(1)) {
+          if ("bBdehikLnpqrRsStvw".includes(ch) || ch === "C") {
+            if (ch === "C") break;
+            continue;
+          }
+          if ("fIoWE".includes(ch)) break;
+          if (a.slice(a.indexOf(ch) + 1).includes("C")) return classify(`make ${a}: a flag cluster the rules do not read, with a C that may move it`);
+          break;
+        }
+      }
+      const cluster = makeLike && !a.startsWith("--") ? /^-([bBdehikLnpqrRsStvw]*)C(.*)$/.exec(a) : name === "ninja" && !a.startsWith("--") ? /^-([vn]*)C(.*)$/.exec(a) : null;
+      const long = makeLike && a.startsWith("--d") && "--directory".startsWith(a.split("=")[0]) && a.split("=")[0].length >= 4 ? a : undefined;
+      const sep = cWord.test(a) || (cluster !== null && cluster[2] === "") || (long !== undefined && !long.includes("="));
+      const eq = cEq.exec(a);
+      // (Round 85, Sol: make and ninja read an attached value as it stands, `-C=sub` is `=sub`.)
+      const value = sep ? args[k + 1] : cluster ? cluster[2] : long ? long.slice(long.indexOf("=") + 1) : eq?.[2];
+      if (!sep && !cluster && !long && !eq) continue;
+      const at = sep ? k + 1 : k;
+      if (value === undefined) break;
+      // (Round 84, Sol: ctest and ninja keep the last directory, read from where the call stands;
+      // only make moves once per option. A second one elsewhere is the decider's.)
+      if (!makeLike && moves++ > 0) return classify(`${name} names its directory twice`);
+      dirWords.add(at);
+      if (sep) dirWords.add(k);
+      // (Round 159, Neon: `~` is the home directory to bash and to the tools, not a directory here,
+      // `make -C ~/proj/sub -f ../../out/Makefile`: a directory starting with `~` is not placed.)
+      if (/[$`]/.test(value) || /^~/.test(value) || dyn(at)) return classify(`${name} moves to ${value}, a directory named at run time, before it reads its other paths`);
+      // The directory itself is a path as before, read from where the call stands.
+      const own = projectToolPlaces(name, [value], { ...scope, cwd }, () => false);
+      if (own && own.action !== "allow") return own;
+      cwd = path.resolve(cwd, value);
+      if (sep) k++;
+    }
+    if (cwd !== scope.cwd) scope = { ...scope, cwd };
+  }
+  // (Cross-check, Opus: prettier's `--with-node-modules` or eslint's `--no-ignore` with a
+  // directory, `prettier --write --with-node-modules .`, reaches what node_modules holds, which
+  // the check does not walk.)
+  // (Cross-check 2, Opus: and with no file named at all, `eslint --fix --no-ignore` works on the
+  // directory it runs in.)
+  // (Cross-check 3, Opus, Sol: an option's value is no file, `--ext .md`, `--max-warnings 0`, and
+  // a negated pattern unignores, `--ignore-pattern '!node_modules/'`: every such call goes to the
+  // decider, whatever else it names.)
+  if (/^(prettier|eslint)$/.test(name) && args.some((w) => /^--?(with-node-modules|no-ignore|ignore-path|ignore-pattern|no-ignore-pattern)(=|$)/.test(w))) return classify(`${name} with an option that changes what it ignores: what it reaches then is not walked`);
   if (scope.cwd !== undefined && !isLocal(scope.cwd, scope)) return classify(`${name} runs in ${scope.cwd}, outside the project, where it reads that directory's code and config`);
+  // (The maintainer's decision, after round 283: a runner pointed at a temp directory outside the project, which
+  // another program may have filled, is the decider's: its working directory there, `cd /tmp/x && npm test`, `make -C
+  // /tmp/x`; a directory or manifest option there, `npm test --prefix /tmp/x`, `cargo test --manifest-path
+  // /tmp/x/Cargo.toml`; or an operand there, `pytest /tmp/x`. An output option's value, `go build -o /tmp/bin`, is no
+  // place it reads code from.)
+  const tmpOut = (p: string | undefined) => !!p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined;
+  if (tmpOut(scope.cwd)) return classify(`${name} runs in ${scope.cwd}, a temp directory another program may have filled`);
+  // (Round 303, Opus, closed bluntly as the write-target reading kept circling (rounds 297-303): clang's
+  // `-Xopenmp-target=T -o /tmp/x/evil.c` takes `-o` as a value with an `=` already given, compiling the file after
+  // it: a C compiler's `-o` is no write target; go build's `-o` stays, as go's flag package reads `=` as a complete
+  // value (accepted over-ask: `gcc -o /tmp/a a.c`).)
+  // (Round 305, Mythos: and each tool's own: one list for every tool let mocha's unknown `--outfile` exempt a path
+  // its `--require file:...` loads.)
+  const OUT_OPT = new RegExp(`^(${name === "go" ? "-o" : /(^|-m )pytest$/.test(name) ? "--junitxml|--junit-xml|--json-report-file|--basetemp" : /^(jest|vitest)$/.test(name) ? "--outputFile" : "(?!)"})$`);
+  // (Round 297, Mythos: and every place the reader below resolves into a temp directory outside the project, through
+  // a link, `..`, a file URL or an environment value, `make -flnk/Makefile`, `-f../tmp/x/Makefile`, `--import
+  // file:tmp/x.mjs`, `npm test -- $MYT` (reproduced with make), but a pure write target's value.)
+  // (Round 298, Sol, Opus: by position, not by text: a value is a write target's only where no other word holds it,
+  // `go build -o out -ldflags=-Lout`, `gcc -o alias.h -includealias.h`.)
+  // (Round 299, Opus: and only among the tool's own words: a runner hands its words to the project's program, where
+  // `-o` or `--outfile` means what that program says, `go run . -o /tmp/x/cfg`, `npm run build -- --outfile /tmp/x`,
+  // `cargo run -- --outfile /tmp/x`: no runner's word is exempt; go's `-o` only for build and test, before `-args`;
+  // any other tool's only before `--`.)
+  const goAt = name === "go" ? args.findIndex((a, k) => !a.startsWith("-") && !/^--?C$/.test(args[k - 1] ?? "")) : -1;
+  const goSub = goAt < 0 ? undefined : args[goAt];
+  // (Round 301, Opus: go test hands the binary words from a plain word after the package list and a flag, `go test .
+  // -v extra -o /tmp/x/cfg`; round 302, Opus, closed bluntly as go test's own words kept circling, `go test . -v -run
+  // -o extra -o /tmp/x/cfg`: go test's words exempt nothing, only go build's `-o` (accepted over-ask: `go test -o
+  // /tmp/t.test ./...`).)
+  const ownEnd = /^(npm|pnpm|yarn|bun|npx|pnpx|bunx|deno|uv|uvx|poetry|pipenv|pdm|hatch|bundle|tox|nox|just|cargo|make|gmake|ninja|meson|cmake|ctest)$/.test(name) || (name === "go" && goSub !== "build")
+    ? 0
+    : ((i) => (i < 0 ? args.length : i))(args.findIndex((a) => a === "--" || (name === "go" && /^--?args$/.test(a))));
+  const outVals = new Set<string>();
+  const outAt = new Set<number>();
+  // (Round 300, Sol: and only where the output option is no other option's value, `go test -run -o /tmp/x/t_test.go`
+  // compiling that file: the word before it is no option word without an `=` (accepted over-ask: `go build -v -o
+  // /tmp/bin`).)
+  const mayTake = (j: number) => /^-[^=]*$/.test(args[j] ?? "");
+  for (const [k, a] of args.slice(0, ownEnd).entries()) {
+    if (OUT_OPT.test(args[k - 1] ?? "") && !mayTake(k - 2)) (outVals.add(a), outAt.add(k));
+    else if (OUT_OPT.test(a.split("=")[0]) && a.includes("=") && !mayTake(k - 1)) (outVals.add(a.slice(a.indexOf("=") + 1)), outAt.add(k));
+  }
+  // (Round 305, Mythos: and none where another word may reach the same path by a reading the text does not hold, a
+  // file URL, `--require file:tmp/d/x.js` beside `--outputFile /tmp/d/x.js`, a variable, a %-escape.)
+  const derived = args.some((a, k) => !outAt.has(k) && /file:|[$`%]/i.test(a));
+  const outOnly = (value: string) => !derived && outVals.has(value) && args.every((a, k) => outAt.has(k) || OUT_OPT.test(a) || !a.includes(value));
+  const tmpPlace = (value: string, ...ps: (string | undefined)[]) => !outOnly(value) && ps.some(tmpOut);
+  {
+    const DIR_OPT = /^(-C|--directory|--dir|--cwd|--prefix|--manifest-path|--rootdir|--root|--project|--config|-c|--confcutdir|--workspace-root)$/;
+    for (const [k, a] of args.entries()) {
+      const head = a.split("=")[0];
+      // (Round 284, Sol, Opus: any word there but an output option's value, after a flag or `--` too, `pytest -q
+      // /tmp/x`, `npm test -- /tmp/x`.)
+      // (Round 285, Sol, Opus, closed bluntly: an output list read the same for every tool took cargo's
+      // `--target-dir`, whose binaries cargo runs (reproduced), pytest's `-o pythonpath=`, gcc's `-O`; a temp path
+      // attached, `-r/tmp/x`, or in an expansion, `"${U:-/tmp/x}"`, was not read. Any word whose text names a temp
+      // place, `$TMPDIR` too, is the decider's, but a pure write target's value: go's and a C compiler's `-o`,
+      // `--junitxml`, `--outputFile`, `--outfile`, `--json-report-file`, pytest's `--basetemp`.)
+      if (outAt.has(k)) continue;
+      // (Round 286, Sol, Opus: every temp path the word holds, not the first absolute one, `--require=./a.js,/tmp/x.js`,
+      // `pythonpath=$R/src /tmp/x`: any outside the project is the decider's.)
+      if (/\$\{?TMPDIR\b/.test(a)) return classify(`${name} is given ${a}, which names a temp directory another program may have filled`);
+      // (Round 287, Opus: and normalized, `/../tmp/x` in a list.)
+      for (const m of a.matchAll(/(?:^-[A-Za-z]*|^|[^\w.~])(\/[^\s'",;:]*)/g)) {
+        const p = path.normalize(m[1]);
+        if (inTmp(p) && !(scope.root && within(p, scope.root))) return classify(`${name} is given ${a}, which names a temp directory another program may have filled`);
+      }
+      const v = DIR_OPT.test(args[k - 1] ?? "") ? a : a.startsWith("-") ? (a.includes("=") ? a.slice(a.indexOf("=") + 1) : undefined) : a;
+      if (v === undefined || /[$`]/.test(v)) continue;
+      const p = resolveWord(v, scope);
+      if (tmpOut(p)) return classify(`${name} is pointed at ${v}, in a temp directory another program may have filled`);
+    }
+  }
+  // (The maintainer's decision, after round 283: JS, Go and Rust test runners collect files as Python's do, through
+  // any link: in a project holding a link out of it, or too large to walk, the decider's, as round 275 has it for
+  // pytest and unittest.)
+  // (Round 285, Opus, closed bluntly: the script text was read from one package.json, one level deep, failing open
+  // (a root script from a subdirectory, a workspace's, `npm run spec` calling another, `pre` scripts,
+  // `react-scripts test`, a BOM, reproduced with npm): every npm-family script run takes the walk, but a call whose
+  // first word is a known command that runs no script.)
+  // (Round 286, Opus: only builtins that run no project script; `pack`, `publish` and yarn's `version` run lifecycle
+  // scripts, reproduced with npm, and `docs`, `server`, `setup` are script names to yarn and bun.)
+  const NO_SCRIPT = /^(install|i|ci|add|remove|rm|uninstall|un|ls|list|ll|la|view|info|show|outdated|audit|config|whoami|login|logout|link|ln|unlink|cache|help|search|doctor|ping|prune|dedupe|why|explain|owner|access|token|profile|star|unstar|deprecate|dist-tag|bin|root|prefix)$/;
+  // (Round 286, Opus: and an option word right before the first plain word may take it as its value, `pnpm --filter
+  // docs test`: the walk.)
+  // (Round 287, Sol, Opus: yarn 2+ and bun run a script by a name another manager keeps for a builtin, `yarn ls`,
+  // `yarn audit`: for them only a short core set runs no script, and only where package.json has no script by that name.)
+  const YARN_BUN_NO_SCRIPT = /^(install|add|remove|info|why|config|cache|init|link|unlink)$/;
+  // (Round 292, Opus: pnpm runs a script by any name it has no command for, `pnpm explain`, `pnpm cache` before
+  // v10: it takes yarn's and bun's reading, with its own core set.)
+  const PNPM_NO_SCRIPT = /^(install|i|add|remove|rm|uninstall|un|ls|list|outdated|audit|why|link|ln|unlink|config|bin|root|view|info|show|whoami|search|prefix)$/;
+  const scriptRun = (): boolean => {
+    const k = args.findIndex((a) => !a.startsWith("-"));
+    if (k < 0) return false;
+    if (k > 0 && /^-[^=]*$/.test(args[k - 1])) return true;
+    if (/^(yarn|bun|pnpm)$/.test(name)) {
+      // (Round 288, Opus: from the call's directory up to the root, as an older bun finds the root package.json.)
+      let named = false;
+      for (let d = scope.cwd ?? scope.root ?? ".", n = 0; n < 64; n++) {
+        try {
+          const scripts = JSON.parse(fs.readFileSync(path.join(d, "package.json"), "utf8").replace(/^\uFEFF/, "")).scripts ?? {};
+          if (Object.hasOwn(scripts, args[k])) named = true;
+        } catch {}
+        if (!scope.root || d === scope.root || !within(d, scope.root) || path.dirname(d) === d) break;
+        d = path.dirname(d);
+      }
+      return !(name === "pnpm" ? PNPM_NO_SCRIPT : YARN_BUN_NO_SCRIPT).test(args[k]) || named;
+    }
+    return !NO_SCRIPT.test(args[k]);
+  };
+  const testRunner = /^(jest|vitest|mocha|ava|tap)$/.test(name) || (/^(npm|pnpm|yarn|bun)$/.test(name) && scriptRun()) || (name === "go" && args.includes("test")) || (name === "cargo" && args.some((a) => /^(test|t|nextest|bench)$/.test(a)));
+  if (testRunner && scope.root) {
+    const out = projectLinkOut(scope.root, scope);
+    if (out !== undefined) return classify(`${name} runs tests in a project holding ${out}, a link out of it that the runner may follow`);
+  }
   const pathy = (w: string) => /^(\/|~|\.)/.test(w) || w.includes("/");
   const words = new Set<string>();
   const tails = new Set<string>();
   let verdict: Verdict | undefined;
+  // (Round 5, Opus, Sol: one reading of every value, however deep: after the first `=` and after
+  // the last (`--emit=llvm-ir=AGENTS.md`), each blank- or comma-separated part (`pytest -o
+  // "pythonpath=src ../x"`, `mocha --require=a.js,../x.js`, `gcc -Wl,-o,.git/hooks/x`), and for
+  // a part that is a short option, the rest after each of its leading letters (`-o.git/x`,
+  // `-Wp,-MFAGENTS.md`, `-Dc_args=-I../inc`, `go build -ldflags=-L../lib`). The rest after the
+  // first letter is held to every check; after a later one, where which letter takes the rest
+  // is not known, to the protected names and links, and to the outside check where it starts
+  // with `.` or `~`, or with `/` after at most two letters (`-vC/etc`; `-obuild/app` is a name).)
+  // (Round 6, Opus: and with the quotes and brackets a tool parses off a structured value,
+  // meson's `['-I../inc']`, jest's `{"rootDir":"/x"}`, pytest's `src '/x'`, split on `:` too.)
+  const read = (v: string, depth: number, full: boolean, self: boolean): void => {
+    v = v.replace(/^[\[\]{}'"]+|[\[\]{}'"]+$/g, "");
+    if (!v || depth > 6) return;
+    // (Round 265, Opus: node runs a `./`, `../` or `/` module specifier through the URL parser too, which decodes `%XX`,
+    // `--import ./%2e%2e/evil.mjs` is `../evil.mjs`, reproduced with npm and node: a JS runner's word with an escape is
+    // the decider's, bluntly.)
+    if (depth === 0 && JS_RUNNERS.test(name) && /%[0-9A-Fa-f]{2}/.test(v)) verdict ??= classify(`${name} names ${JSON.stringify(v.slice(0, 80))}, a word with a %-escape a module loader decodes`);
+    // (Round 266, Sol, Opus: and cuts a path at `?` or `#` and drops a tab or a newline, `--import './lnk?x'`,
+    // `./lnk#x`, `'./ln<TAB>k'`, reproduced with npm and node: a JS runner's path word holding one, or another
+    // control, is the decider's. Only a path-like word, so a test name `-t 'does x?'` keeps its reading.)
+    if (depth === 0 && JS_RUNNERS.test(name) && /[?#\x00-\x1f]/.test(v) && (/\//.test(v) || /^(--?[\w-]+=)?[.~]/.test(v))) verdict ??= classify(`${name} names ${JSON.stringify(v.slice(0, 80))}, a path a module loader cuts at a query, a fragment or a control`);
+    if (depth === 0 && fileInList(v)) verdict ??= classify(`${name} names ${JSON.stringify(v.slice(0, 80))}, a file URL inside a list or spelling the check does not place`);
+    // (Project review 7, round 1 cross-checks, Sol, Opus: a compiler's `-i...` option with an
+    // absolute path attached, `-isystem-after/x`, `-cxx-isystem/x`, `-ivfsoverlay/x.yaml`: the
+    // path is held to every check. Not any letters, `-obuild/app` is `-o` and a relative name.)
+    const attached = /^-(i[A-Za-z-]+|cxx-isystem|fmodules-cache-path)(\/.*)$/s.exec(v);
+    if (attached) read(attached[2], depth + 1, full, true);
+    if (self) (full ? words : tails).add(v);
+    if (/[\s,:;]/.test(v)) for (const part of v.split(/[\s,:;]+/)) read(part, depth + 1, full, true);
+    if (v.includes("=")) {
+      read(v.slice(v.indexOf("=") + 1), depth + 1, full, true);
+      read(v.slice(v.lastIndexOf("=") + 1), depth + 1, full, true);
+    }
+    if (/^-[^-]/.test(v) && !/[\s,=]/.test(v.slice(0, 2))) {
+      // (A cluster of more letters than the reading follows is not read: it goes to the decider.)
+      if (/^-[A-Za-z]{24}/.test(v)) verdict ??= classify(`${name} ${v.slice(0, 40)}...: an option cluster too long for the check to read`);
+      read(v.slice(2), depth + 1, full, true);
+      for (let k = 3; k < Math.min(v.length, 24) && /^[A-Za-z]+$/.test(v.slice(1, k)); k++) {
+        const rest = v.slice(k);
+        // (Project review 7, round 1, Opus: and after a compiler's long attached option,
+        // `-isystem/x`, `-include/x.h`, `-isysroot/x`.)
+        read(rest, depth + 1, full && (/^[.~]/.test(rest) || (k <= 3 && rest[0] === "/") || (rest[0] === "/" && /^-(isystem|iquote|idirafter|include|imacros|isysroot|iprefix|iwithprefix|iwithprefixbefore|imultilib|isystem-after|iframework|F)$/.test(v.slice(0, k)))), true);
+      }
+    }
+  };
   for (let [k, a] of args.entries()) {
+    if (dirWords.has(k)) continue;
     // (A process substitution, `-c <(echo ...)`, `-c<(...)`, reads as `$()` here, in a word with no
     // expansion bash computes a name from: a file made when the command runs.)
     if (a.includes("$()") && !dyn(k)) verdict ??= classify(`${name} reads a file made when the command runs (a process substitution)`);
@@ -5051,7 +7457,124 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Round 7, Opus: only a word bash builds at run time; a `$` that is text, a regex anchor in
     // `jest --config '{"testRegex":"x$"}'`, is read as written.)
     const plain = /[$`]/.test(a) ? expandVars(a, scope) : a;
-    if (/[$`]/.test(plain) && dyn(k)) continue;
+    // (Project review 7, round 72, Sol: a loop's value, which runtimeReads reads only for the file
+    // readers and dev tools, `for p in .agents/a.go; do go fmt -- "$p"; done`, is the decider's
+    // here, for every project tool.)
+    if (/[$`]/.test(plain) && dyn(k)) {
+      // (Round 73, Opus, Sol: and any operand built at run time, whatever bound it, a positional
+      // parameter, `$(...)`, `printf -v`, the environment, `go fmt -- "$1"`, `go generate --
+      // "$(cat a)"`: an option's value (`go test -run "$T"`, `-j$(nproc)`) and an npm-family
+      // script's own arguments past `--` stay with the checks that judge them.)
+      const pastDashes = args.slice(0, k).includes("--");
+      // (A program's own arguments: an npm-family script's past `--` (bun's only for `bun run`; round
+      // 77, Neon: `bun test` loads its operands), `cargo run`/`test`/`bench`'s past `--` (not `cargo
+      // fmt`'s, rustfmt's options), and `go run`'s after a package (not after `.go` files, all of
+      // which it compiles, round 77).)
+      // (Round 78, Sol, Opus: only where the package is the word right after `run`; an option before
+      // it may take the next word as its value, `go run -tags netgo main.go "./$1.go"`.)
+      const goRunPkg = name === "go" && args[0] === "run" && args[1] !== undefined && !args[1].startsWith("-") ? 1 : -1;
+      const goRunFiles = goRunPkg > 0 && /\.go$/.test(args[goRunPkg]);
+      const scriptArg = (pastDashes && (["npm", "pnpm", "yarn"].includes(name) || (name === "bun" && args[0] === "run") || (name === "cargo" && ["run", "test", "bench"].includes(args[0])))) || (goRunPkg > 0 && !goRunFiles && k > goRunPkg);
+      // (Round 74, Opus, Sol: an option's value only after an option of the tool's short list that
+      // takes one and names no file, `go test -run "$T"`; round 75, Opus: past `--` only clippy's
+      // lint levels keep a value. Round 77, Neon: the same for a value attached with `=`, `bun test
+      // --preload="../$x"`, `go build --overlay="../$x"`: any other option word built at run time is
+      // the decider's.)
+      // (Round 79, Opus: not past `go tool`, whose tool reads its own flags.)
+      const values = Object.hasOwn(PROJECT_VALUE_OPTIONS, name) && !(name === "go" && args[0] === "tool") ? PROJECT_VALUE_OPTIONS[name] : [];
+      const clippyLint = name === "cargo" && args[0] === "clippy" && /^(-[WADF]|--(warn|allow|deny|forbid))$/.test(args[k - 1] ?? "");
+      // (Round 127, Neon: npm's workspace selector names a place: a run-time one is exempt only under a
+      // literal directory of the project, `-w "packages/$p"`, not `--workspace="$w"` or `../$p`.)
+      // (Round 128, Sol: and with no `..` or `.git` part anywhere, `packages/../../$p`.)
+      const npmPlace = (v: string) => {
+        const t = v.replace(/["']/g, "").replace(/^--?[\w-]+=/, "");
+        return name !== "npm" || (/^[A-Za-z0-9_][\w.-]*\//.test(t) && !t.includes("..") && !/(^|\/)\.git(\/|$)/.test(t));
+      };
+      const optionValue = k > 0 && ((values.includes(args[k - 1]) && !pastDashes && npmPlace(args[k])) || clippyLint);
+      // (A dev tool's option words built at run time are judged in runtimeReads, with its own
+      // exceptions, `gcc -DVERSION="$v"`, cmake's plain -D: this reading is the package managers'.)
+      const attached = args[k].startsWith("-") && !pastDashes && !DEV_TOOLS.has(name);
+      const attachedValue = attached && npmPlace(args[k]) && (values.includes(args[k].split("=")[0]) || /^-[^-=]/.test(args[k]) && values.includes(args[k].slice(0, 2)) && !args[k].includes("="));
+      const operand = !scriptArg && !optionValue && (pastDashes || !args[k].startsWith("-") || (attached && !attachedValue));
+      const loopVar = scope.binds || [...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => scope.loopValues?.has(m[1]) || scope.loopVars?.has(m[1]));
+      if (operand || (loopVar && !scriptArg)) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time that its checks here do not read`);
+      // (Round 239, Opus: a script's own argument from variables the environment holds, `npm test -- $USER`, is
+      // the environment's value: placed as one.)
+      // (Round 240, Opus, Sol: and a name opencode or bash gives the shell, whose value this process does not hold,
+      // is the decider's; a value with a glob too; and an unquoted value splits into words, each placed.)
+      const SHELL_GIVEN = /^(AGENT|OPENCODE|OPENCODE_\w+|AI_AGENT|TERM|SHELL|PATH|AUTOMODE_\w+)$/;
+      if ([...plain.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => SHELL_GIVEN.test(m[1]) || BASH_SETS.test(m[1]))) verdict ??= classify(`${name} is given ${args[k]}, a variable the shell holds a value of that the check does not see`);
+      // (Round 241, Sol, Opus: and read as bash makes it, `${f:-lnk/x}`, `"$f"lnk/x`, `${HOME:-.}`: defaults and
+      // alternatives taken, the environment's values filled in, unset ones empty; a `${...}` operator the check does
+      // not evaluate, a substitution beside other text, or a variable the call sets unseen is the decider's. The
+      // value is then placed, each word of it.)
+      const bashLike = (w: string): string | undefined => {
+        if (/^\$\([^()]*\)$/.test(w)) return "";
+        if (/[`]|\$\(/.test(w)) return undefined;
+        let bad = false;
+        const whole = /^"?\$(\{[A-Za-z_]\w*\}|[A-Za-z_]\w*)"?$/.test(w);
+        const env = (n: string): string | undefined => {
+          if (scope.unassigned && !scope.unassigned(n)) {
+            bad = true;
+            return "";
+          }
+          return process.env[n];
+        };
+        const out = w.replace(/\$\{([A-Za-z_]\w*)(?:(:?[-=+])([^}]*))?\}|\$([A-Za-z_]\w*)|\$\{[^}]*\}|\$[^A-Za-z_]/g, (m, n1, op, text, n2) => {
+          const n = n1 ?? n2;
+          // (Round 242, Opus, Sol: the positionals, `"$@"`, `$1`, come in by more ways than a `set` word the
+          // check sees, `command set --`, `time set --`, `bash -c '...' _ lnk/x`: one in a script argument is
+          // the decider's, bluntly. Accepted over-ask: `npm test -- "$@"` in a call that sets none.)
+          if (/^\$(\{[@*#0-9]\}|[@*#0-9])$/.test(m)) {
+            bad = true;
+            return "";
+          }
+          if (!n) {
+            bad = true;
+            return "";
+          }
+          const v = env(n);
+          // (Round 243, Opus: a default the sandbox may take where this process holds a value, `${MY_TOKEN:-lnk/x}`:
+          // the sandbox drops secrets and long values from the shell's environment, so the default is what runs. A
+          // `-` or `=` operator on a variable this process holds is the decider's.)
+          // (Round 244, Sol, Opus: and any operator, `${MY_TOKEN:+src/}lnk/x`, or text beside the reference,
+          // `${MY_TOKEN}lnk/x`: without the value the rest of the word is another path. Only a word that is the one
+          // plain reference keeps its relief, a dropped value empties it.)
+          // (Round 246, Mythos: and any `+` operator, whoever holds the name: the session's environment, which the
+          // shell is built from, may hold one this process does not.)
+          if ((v !== undefined && (op || !whole)) || op?.endsWith("+")) {
+            bad = true;
+            return "";
+          }
+          if (!op) return v ?? "";
+          const set = op.startsWith(":") ? !!v : v !== undefined;
+          return op.endsWith("+") ? (set ? text : "") : set ? v! : text;
+        });
+        return bad || /[$`]/.test(out) ? undefined : out;
+      };
+      const value = scriptArg ? bashLike(plain) : "";
+      if (value === undefined) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time whose value the check cannot read`);
+      else if (/[*?[]/.test(value)) verdict ??= classify(`${name} is given ${args[k]}, whose value holds a glob`);
+      // (Round 268, Sol, Opus: and round 267's reading of a value built at run time, `--setupFiles "${S:-lnk#x}"`.)
+      else if (loaderCut(name, value, args[k - 1])) verdict ??= classify(`${name} is given ${args[k]}, whose value a module loader may cut at a query, a fragment or a control`);
+      // (Round 243, Sol: and a value whose spelling a written word's gate sends to the decider, a quote, a
+      // backslash, a `~user`, `--config="$CFG"` holding `{"rootDir":"\u006cnk"}`, goes there too.)
+      else if (value.split(/\s+/).some((part) => !plainSpelling(part))) verdict ??= classify(`${name} is given ${args[k]}, whose value is in a spelling the check does not read in full`);
+      // (Round 242, Sol: and each word of the value is read as a written one is, an option's value after `=` or
+      // attached to a short option too, `--config="${R:-lnk/x}"`, `-c"${R:-lnk/x}"`.)
+      else {
+        // (Round 246, Mythos: and held to the credential check a written word gets, `--env-file="${E:-.env}"`,
+        // `cargo run -- "${CFG:-.env}"`, after `=` and attached to a short option too.)
+        // (Round 255, Sol: split as a written list is, on a comma or a semicolon too, `--file "${E:-.env,.env.local}"`.)
+        for (const part of value.split(/[\s,;]+/)) {
+          // (Round 249, Sol: after each leading option letter, `-ve"${E:-.env}"`, as a written word is read.)
+          const secret = part ? secretIn(part, scope) ?? shortTailSecret(part, scope) ?? globSecret(part, scope) : undefined;
+          if (secret) return criticalAsk(`${name} reads a credential file: ${secret}`);
+        }
+        for (const part of [value, ...value.split(/\s+/)]) if (part) read(part, 0, true, !part.startsWith("-"));
+      }
+      continue;
+    }
     a = plain;
     // (After review 6, a gate in front of the reading below, meant to be temporary: a word in a
     // spelling that is not plain goes to the decider whatever the reading would make of it.
@@ -5064,41 +7587,43 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Before round 8: a backstop on the word's text, whatever the reading below makes of its
     // structure: a `.git`, `.claude` or `.opencode` component or a context file's name anywhere
     // asks.)
-    if (/(^|[^\w.])\.(git|claude|opencode)([^\w.-]|$)/.test(a) || /(^|[^\w.-])(AGENTS|CLAUDE)\.(md|MD)|AGENTS\.override\.md/.test(a)) return ask(`${name} ${a.slice(0, 60)}: names a protected file or directory, which it may read as config or write`);
+    // (Project review 7, from review 6, Opus r10: and each spelling of a glob the tool expands
+    // itself, prettier's `"{AGENTS,README}.md"`, `"[A]GENTS.md"`, `".cl*/settings.json"`.)
+    // (Project review 7, round 8, Sol: the glob readers kept meeting a new spelling, rounds 5 to
+    // 8: `(x)`, `[]A]`, `[id]` as its own text, a bracket across `/`. For the tools that expand
+    // their own globs, only `*`, `**`, `?` and braces are read; a glob word with a bracket, a
+    // parenthesis, a backslash, `!`, `+` or `@` goes to the decider.)
+    if (/^(prettier|eslint|biome|markdownlint|markdownlint-cli2|stylelint)$/.test(name) && /[*?[{(]/.test(a) && /[[\]()\\!+@]/.test(a.replace(/^[^=]*=/, (m) => (m.startsWith("-") ? "" : m)))) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob of a form the check does not read`);
+    const spelled = toolGlobSpellings(a);
+    // (Round 5, Sol: an option that changes what the tool ignores, prettier's
+    // `--with-node-modules`, eslint's `--no-ignore`, an ignore file or pattern, lets the walk
+    // into node_modules too.)
+    // (Cross-check, Opus, Sol: only prettier and eslint skip node_modules themselves;
+    // markdownlint and the rest walk into it.)
+    const ignoresChanged = !/^(prettier|eslint)$/.test(name) || args.some((w) => /^--?(with-node-modules|no-ignore|ignore-path|ignore-pattern|no-ignore-pattern|unrestricted|hidden|no-gitignore)(=|$)/.test(w));
+    // (prettier's and eslint 9's glob reading match dot names; markdownlint's and the rest's only with `--dot`.)
+    // (Round 22, Opus: markdownlint's `-d`, alone or in a cluster, `-fd`, is `--dot` too.)
+    const dotMatch = name === "prettier" || name === "eslint" || args.some((w) => /^--dot(=|$)/.test(w) || (/^-[A-Za-z]+$/.test(w) && w.includes("d")));
+    const globHit = spelled?.length ? toolGlobHit(spelled, scope, ignoresChanged, dotMatch, name === "prettier") : undefined;
+    if (globHit) return ask(`${name} ${a.slice(0, 60)}: a glob the tool expands to ${globHit}, a protected file or directory it may read as config or write`);
+    if (spelled === undefined || globHit === null) verdict ??= classify(`${name} ${a.slice(0, 60)}: a glob the check does not read in full`);
+    // (Round 8, Opus: and each brace alternative's parts are held to the protected names as a
+    // plain word's are, `{package,opencode}.json`, `{.,_}husky/pre-commit`.)
+    else if ([a, ...spelled].some((w) => /(^|[^\w.])\.(git|claude|opencode)([^\w.-]|$)/.test(w) || /(^|[^\w.-])(AGENTS|CLAUDE)\.(md|MD)|AGENTS\.override\.md/.test(w)) || spelled.some((w) => w.replace(/^[^=]*=/, "").split(/[\/=,:]/).some((part) => PROTECTED_BASENAMES.includes(part))) || globNamesProtected(spelled)) return ask(`${name} ${a.slice(0, 60)}: names a protected file or directory, which it may read as config or write`);
     // (Round 7, Sol: a structured value with an escape the tool decodes, `{"rootDir":"\u002e\u002e"}`,
     // is one the check does not read: it goes to the decider.)
     if (/\\/.test(a) && /[{[]/.test(a)) verdict ??= classify(`${name} ${a.slice(0, 60)}: a structured value with escapes the check does not decode`);
-    // (Round 5, Opus, Sol: one reading of every value, however deep: after the first `=` and after
-    // the last (`--emit=llvm-ir=AGENTS.md`), each blank- or comma-separated part (`pytest -o
-    // "pythonpath=src ../x"`, `mocha --require=a.js,../x.js`, `gcc -Wl,-o,.git/hooks/x`), and for
-    // a part that is a short option, the rest after each of its leading letters (`-o.git/x`,
-    // `-Wp,-MFAGENTS.md`, `-Dc_args=-I../inc`, `go build -ldflags=-L../lib`). The rest after the
-    // first letter is held to every check; after a later one, where which letter takes the rest
-    // is not known, to the protected names and links, and to the outside check where it starts
-    // with `.` or `~`, or with `/` after at most two letters (`-vC/etc`; `-obuild/app` is a name).)
-    // (Round 6, Opus: and with the quotes and brackets a tool parses off a structured value,
-    // meson's `['-I../inc']`, jest's `{"rootDir":"/x"}`, pytest's `src '/x'`, split on `:` too.)
-    const read = (v: string, depth: number, full: boolean, self: boolean): void => {
-      v = v.replace(/^[\[\]{}'"]+|[\[\]{}'"]+$/g, "");
-      if (!v || depth > 6) return;
-      if (self) (full ? words : tails).add(v);
-      if (/[\s,:;]/.test(v)) for (const part of v.split(/[\s,:;]+/)) read(part, depth + 1, full, true);
-      if (v.includes("=")) {
-        read(v.slice(v.indexOf("=") + 1), depth + 1, full, true);
-        read(v.slice(v.lastIndexOf("=") + 1), depth + 1, full, true);
-      }
-      if (/^-[^-]/.test(v) && !/[\s,=]/.test(v.slice(0, 2))) {
-        // (A cluster of more letters than the reading follows is not read: it goes to the decider.)
-        if (/^-[A-Za-z]{24}/.test(v)) verdict ??= classify(`${name} ${v.slice(0, 40)}...: an option cluster too long for the check to read`);
-        read(v.slice(2), depth + 1, full, true);
-        for (let k = 3; k < Math.min(v.length, 24) && /^[A-Za-z]+$/.test(v.slice(1, k)); k++) {
-          const rest = v.slice(k);
-          read(rest, depth + 1, full && (/^[.~]/.test(rest) || (k <= 3 && rest[0] === "/")), true);
-        }
-      }
-    };
+    // (Round 267, Opus: a bare name with `?` or `#` too, `vitest run --setupFiles 'lnk?x'`: vite cuts the id at `?`
+    // or `#` and follows the link. Every JS runner word holding one, or a control, is the decider's but a test-name or
+    // test-path pattern's value, `-t 'does x?'`, `--grep 'a#b'`.)
+    if (loaderCut(name, a, args[k - 1])) verdict ??= classify(`${name} is given ${JSON.stringify(a.slice(0, 80))}, a word a module loader may cut at a query, a fragment or a control`);
     // (An option word itself is no place; its values are.)
     read(a, 0, true, !a.startsWith("-"));
+    // (Round 8 cross-checks, Opus, Sol: and each brace alternative as a word of its own, so that
+    // where it leads is read as for a plain word: through a link, `o{c,d}/x` with `oc ->
+    // .opencode`, `{alias,other}.js` with `alias.js -> .husky/pre-commit`; out of the project,
+    // `{.,x}./sib/a.md`.)
+    if (a.includes("{") && spelled) for (const alt of spelled) if (alt !== a) read(alt, 0, true, !alt.startsWith("-"));
   }
   for (const t of tails) {
     const p = resolveWord(t, scope);
@@ -5108,10 +7633,139 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     const w = t.startsWith("/") ? undefined : walked(t, scope);
     if (w && protectedPlace(w, scope)) return ask(`${name} names ${t}, which leads to ${w}, a protected file or directory it may read as config or write`);
     if (w && !isLocal(w, scope)) verdict ??= classify(`${name} names ${t}, outside the project through a link: a place it may load code or config from, or write`);
+    if (tmpPlace(t, p, w)) verdict ??= classify(`${name} names ${t}, in a temp directory another program may have filled`);
   }
   for (const word of words) {
-    const value = word.replace(/^@/, "");
-    if (!value || /^[a-z][a-z0-9+.-]*:\/\//i.test(value)) continue;
+    // (Round 239, Opus: a variable the call does not set holds the environment's value, `npm test -- $USER`: read
+    // with it, as readsExpansionOf does.)
+    const spelled = word.replace(/^@/, "").replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m, a, b) => (scope.unassigned?.(a ?? b) && process.env[a ?? b] !== undefined ? process.env[a ?? b]! : m));
+    // (Round 263, Opus: a URL the URL parser would find behind a blank or a control, or with a tab or a newline
+    // inside, `' file:home/x/evil.mjs'`, `'fi<TAB>le:...'`, reproduced with node: the decider's.)
+    if (hiddenUrl(spelled)) {
+      verdict ??= classify(`${name} names ${JSON.stringify(spelled)}, a URL in a spelling the check does not read`);
+      continue;
+    }
+    // (Round 262, Sol, Opus: a `file:` URL is placed where node's URL parser puts it, `--import file:home/x/evil.mjs`
+    // is `/home/x/evil.mjs`, reproduced with npm and node; one the parser refuses is the decider's.)
+    // (Round 263, Sol: and as the literal name it also is, which `pytest -c` opens: both are placed.)
+    const readings = [spelled];
+    if (/^file:/i.test(spelled)) {
+      try {
+        readings.push(fileURLToPath(new URL(spelled)));
+      } catch {
+        verdict ??= classify(`${name} names ${spelled}, a file URL the check cannot place`);
+      }
+    }
+    // (Mythos round 281: a JS runner loads a module name without its extension as Node resolves it, `-r ./alias` is
+    // `./alias.js`, `./dir` is `./dir/index.js`, reproduced with npm and node: each candidate that is there is placed
+    // too, and held to the credential names; jest's `<rootDir>` token is the decider's for every JS runner.)
+    if (JS_RUNNERS.test(name)) {
+      if (/<rootDir>/.test(spelled)) verdict ??= classify(`${name} names ${spelled}, a <rootDir> path the runner fills in`);
+      else if (!/^[a-z][a-z0-9+.-]*:/i.test(spelled) && scope.cwd) {
+        const base = spelled.replace(/^@(?=[./])/, "");
+        const exists = (p: string) => {
+          try {
+            fs.lstatSync(p);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        const isDir = (p: string) => {
+          try {
+            return fs.statSync(p).isDirectory();
+          } catch {
+            return false;
+          }
+        };
+        // (Round 282, Opus: tsx and vite try `x.ts` for a missing `x.js`.)
+        const tsTwin = /\.(c|m)?jsx?$/.test(base) ? [base.replace(/\.(c|m)?js(x?)$/, ".$1ts$2")] : [];
+        // (Round 283, Opus, Sol, closed bluntly as Node's resolution kept finding one more rule: a package's `main`,
+        // `exports`, `module`, a scoped name, a folder named without a slash, node_modules above the root. A word that
+        // names a directory in any spelling is the decider's where it holds a package.json, and its links are
+        // audited otherwise; a bare or scoped name is looked up in node_modules up to `/` and in ~/.node_modules and
+        // ~/.node_libraries: a package outside the project, or that is a link, is the decider's, and a package's
+        // links are audited, a link out the decider's and a link to a credential an ask.)
+        const audit = (dir: string, what: string): Verdict | undefined => {
+          let budget = 5000;
+          const stack = [dir];
+          while (stack.length) {
+            const d = stack.pop()!;
+            let entries: fs.Dirent[];
+            try {
+              entries = fs.readdirSync(d, { withFileTypes: true });
+            } catch {
+              continue;
+            }
+            for (const e of entries) {
+              if (--budget < 0) return classify(`${name} loads ${what}, a package too large for the check to read`);
+              const p = path.join(d, e.name);
+              if (e.isSymbolicLink()) {
+                let real: string | undefined;
+                try {
+                  real = fs.realpathSync(p);
+                } catch {}
+                if (real === undefined) return classify(`${name} loads ${what}, which holds ${p}, a link that does not resolve`);
+                if (isSecretPath(real) || isGuarded(real, scope)) return criticalAsk(`${name} reads a credential file: ${p}`);
+                if (!isLocal(real, scope) || (inTmp(real) && !(scope.root && within(real, scope.root)) && originOf(real, scope) === undefined)) return classify(`${name} loads ${what}, which holds ${p}, a link out of the project`);
+              // (A `.bin` holds the executables' links, not modules a require loads.)
+              } else if (e.isDirectory() && e.name !== ".bin") stack.push(p);
+            }
+          }
+          return undefined;
+        };
+        const asDir = path.resolve(scope.cwd, base);
+        if (isDir(asDir)) {
+          if (exists(path.join(asDir, "package.json")) && entryLeavesPackage(path.join(asDir, "package.json"))) verdict ??= classify(`${name} names ${base}, a directory whose package.json loads a file outside it`);
+          const found = audit(asDir, base);
+          if (found && found.action === "ask" && (found as { critical?: boolean }).critical) return found;
+          if (found) verdict ??= found;
+        }
+        const candidates = [...NODE_EXTENSIONS.map((e) => base + e), ...NODE_EXTENSIONS.map((e) => path.join(base, "index" + e)), ...tsTwin].map((c) => path.resolve(scope.cwd!, c));
+        const bare = /^@[\w.-]+\/[\w.-]/.test(word) ? word : /^(\.{1,2}(\/|$)|\/|~|-)/.test(base) ? undefined : base;
+        if (bare !== undefined) {
+          const pkgName = bare.startsWith("@") ? bare.split("/").slice(0, 2).join("/") : bare.split("/")[0];
+          const dirs: string[] = [];
+          for (let d = scope.cwd, k = 0; d && k < 64; k++) {
+            dirs.push(path.join(d, "node_modules"));
+            if (path.dirname(d) === d) break;
+            d = path.dirname(d);
+          }
+          dirs.push(path.join(HOME, ".node_modules"), path.join(HOME, ".node_libraries"));
+          for (const nmDir of dirs) {
+            const sub = path.join(nmDir, bare);
+            candidates.push(sub, ...NODE_EXTENSIONS.map((e) => sub + e));
+            const pkg = path.join(nmDir, pkgName);
+            if (!exists(pkg)) continue;
+            let real: string | undefined;
+            try {
+              real = fs.realpathSync(pkg);
+            } catch {}
+            if (real === undefined || !isLocal(real, scope) || (inTmp(real) && !(scope.root && within(real, scope.root)) && originOf(real, scope) === undefined)) {
+              verdict ??= classify(`${name} loads ${bare} from ${pkg}, outside the project or a link that does not resolve`);
+              break;
+            }
+            if (exists(path.join(pkg, "package.json")) && entryLeavesPackage(path.join(pkg, "package.json"))) {
+              verdict ??= classify(`${name} loads ${bare}, whose package.json loads a file outside it`);
+              break;
+            }
+            const found = audit(pkg, bare);
+            if (found && (found as { critical?: boolean }).critical) return found;
+            if (found) verdict ??= found;
+            break;
+          }
+        }
+        for (const cand of candidates) {
+          if (!exists(cand)) continue;
+          const secret = secretIn(cand, scope, true);
+          if (secret) return criticalAsk(`${name} reads a credential file: ${secret}`);
+          readings.push(cand);
+        }
+      }
+    }
+    for (const value of readings) {
+    // (Round 264, Sol: only a URL of another scheme is text; the literal reading of `file:///x` is a name.)
+    if (!value || (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) && !/^file:/i.test(value))) continue;
     // (Round 8, Sol: a `$` or backtick that is text, `'../setup$.js'`, is part of the name;
     // one the check still cannot place goes to the decider.)
     const p = resolveWord(value, scope) ?? (scope.cwd !== undefined && /[$`]/.test(value) ? path.resolve(scope.cwd, expandHome(value)) : undefined);
@@ -5124,7 +7778,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Round 2, Opus: a plain name that is a link out of the project, `go test -C ext ./...`.)
     const w = walked(value, scope);
     if (w && protectedPlace(w, scope)) return ask(`${name} names ${value}, which leads to ${w}, a protected file or directory it may read as config or write`);
-    if (((pathy(value) && !isLocal(p, scope)) || !isLocal(realish(p), scope) || (!!w && !isLocal(w, scope))) && p !== "/dev/null") verdict ??= classify(`${name} names ${value}, outside the project: a place it may load code or config from, or write`);
+    if (((pathy(value) && !isLocal(p, scope)) || !isLocal(realish(p), scope) || (!!w && !isLocal(w, scope))) && p !== "/dev/null" && !(systemPlace(p) && !/(^|\/)\.\.(\/|$)/.test(value))) verdict ??= classify(`${name} names ${value}, outside the project: a place it may load code or config from, or write`);
+    if (tmpPlace(value, p, realish(p), w)) verdict ??= classify(`${name} names ${value}, in a temp directory another program may have filled`);
+    }
   }
   return verdict;
 }
@@ -5134,6 +7790,8 @@ const FORK_BOMB_SHAPE = /([\w:.-]+)\(\)\{\1\|\1&;?\};?\1/;
 
 export function bashVerdict(command: string, scope: Scope): Verdict {
   if (FORK_BOMB.test(command) || FORK_BOMB_SHAPE.test(command.replace(/\s+/g, ""))) return deny("fork bomb");
+  // (Round 117, Opus, Sol: ssh in a compound that feeds a pipe, `{ ssh host cat x; } | sh`: see
+  // evaluateParsed, which holds the check at every level since round 118.)
   const verdict = evaluateParsed(parse(command), scope, 0);
   if (verdict.action === "deny") return verdict;
   return forDecider(PIPE_TO_SHELL.test(command) ? worst(verdict, criticalAsk("downloads code and runs it")) : verdict, scope);
@@ -5152,8 +7810,10 @@ export function fileVerdict(tool: string, target: string, scope: Scope): Verdict
 }
 
 // read and grep tools: an ask for a credential file, undefined for every other path.
-export function readVerdict(tool: string, target: string, scope: Scope): Verdict | undefined {
-  const secret = secretIn(target.startsWith("@") ? target.slice(1) : target, scope, true);
+// `program`: the program that reads the file, where it is one; the PEM proof counts only for
+// PEM_PROOF_PROGRAMS (round 44).
+export function readVerdict(tool: string, target: string, scope: Scope, program?: string): Verdict | undefined {
+  const secret = withPemProof(program, () => secretIn(target.startsWith("@") ? target.slice(1) : target, scope, true));
   return secret ? criticalAsk(`${tool} of a credential file: ${target}`) : undefined;
 }
 

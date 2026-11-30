@@ -63,7 +63,9 @@ For each shell tool call:
    `rules.ts` (derived from v0.4.1, MIT, and maintained here) parses the whole printed command, including
    `$(...)`, `bash -c`, wrappers like `sudo`/`timeout`, redirects and pipelines:
    - **deny**: wipes of `/`, `$HOME` or system dirs, `mkfs`, `dd` to disks, fork bombs
-   - **ask**: `sudo`, pushes, `ssh`/`scp`, outbound data, `curl | sh`, credential reads, writes
+   - **ask**: `sudo`, pushes, `scp`, an `ssh` login or one with options that run a command here
+     or forward, piped, run-time-built or inside `bash -c`/`eval` (any other `ssh` with a remote
+     command goes to the model), outbound data, `curl | sh`, credential reads, writes
      outside the project, changes to opencode's config, `AGENTS.md`/`CLAUDE.md`, `.claude/`,
      `.agents/` or this plugin, and a write to any path with a `.git` component. The plugin
      reads a write target as bash would make it: a glob is matched as bash 5.2 matches it,
@@ -208,7 +210,10 @@ For each shell tool call:
      `GIT_PAGER=cat`, `CC` and `CXX` set to a bare compiler name (`clang`, `g++-13`), and a
      `PYTHONPATH` whose every entry is inside the project; package installs
      (`npm install/i/ci/add`, bare `yarn`, `pip install`, `uv add`, `cargo install`/`add`,
-     `go install`, `go run pkg@version`, `npm audit fix`, `uv run --with`); an option before
+     `go install`, `go run pkg@version`, `npm audit fix`, `pnpm audit --fix`, `uv run --with`, and removals that
+     re-install the rest of the tree: `npm uninstall/rm/remove/prune`, `yarn/pnpm/bun remove`,
+     `uv remove`, `uv version`, unless `--ignore-scripts`/`--dry-run`, or `--no-sync`/`--frozen` for
+     uv, is the call's only option, given once with no value); an option before
      a package manager's subcommand outside a short list of global options
      (`pnpm --filter web test`, `npm --prefix web run build`, `yarn --cwd x test`,
      `cargo -q build` and `go -C dir test` pass, with a directory inside the project), and
@@ -348,9 +353,12 @@ For each shell tool call:
      program but bash's own words goes to the model, `ls`, `cat` and `git status` too
      (more than four in five of the everyday commands). The checks read opencode's own `PATH`; a
      call whose shell has such an entry where opencode's `PATH` has none asks, and says why.
-     A write to `/tmp` does not count for the project, except for a git command whose
-     configuration, hook or URL names a program, and for a program whose place the check
-     cannot tell (`npm --version`, `cargo --version`: to the model). A pattern a program
+     A write outside the project (to `/tmp`, or a directory `allowedPaths` names) counts for
+     the project's own runners too: links in the project or above it (`scripts -> /tmp/x`,
+     `../.cargo/config.toml -> ../dots/x`), and the configs runners read upward, let it reach
+     them. A git command keeps its own reading: such a write counts for it only where its
+     configuration, hook or URL names a program. A program whose place the check cannot tell
+     (`npm --version`, `cargo --version`) goes to the model. A pattern a program
      expands itself (`npm test -- '/tmp/d*/x.test.js'`) counts from the last `/` before its
      first `*`, `?`, `[`, `{`, `(` or `\`, and a word with a `%xx` escape, a `data:` URL or an
      expansion bash computes (`$P`, `$(...)`) is a place the check cannot tell; one in the first part of an absolute path could be anywhere. A write the check cannot place (an archive
@@ -443,7 +451,9 @@ For each shell tool call:
      leads to the repository, and under the git directory itself, where a push into the
      repository runs its hooks; where that place does not exist yet, its appearance pauses
      the session), files that `.git/config`, your own git config and the system's
-     (`/etc/gitconfig`, or `GIT_CONFIG_SYSTEM`) include, read as git expands their paths
+     (the file `git var GIT_CONFIG_SYSTEM` names: `/etc/gitconfig`, `GIT_CONFIG_SYSTEM` or
+     the one git was built with) include, and that file itself where a call could write it
+     (one of them that does not exist yet in such a place makes every call ask), read as git expands their paths
      (`~/`, `~user/`, `%(prefix)/`) and as deep as git follows them, the known hook-manager files (`.husky/`, `lefthook.yml` and its variants,
      `.pre-commit-config.yaml`, `.overcommit.yml`) and opencode's project files
      (`opencode.json[c]`, `.opencode/`, `.claude/`, `.agents/`, `AGENTS.md`, `CLAUDE.md`, in
@@ -912,14 +922,25 @@ message), which is why pushes and ssh use deterministic rules instead.
   `formatter` set in an opencode config, a formatter the project names (`./vendor/bin/pint`
   for a `composer.json` that requires it, prettier and its config, `mix format` and
   `.formatter.exs`), and with `lsp` set, the servers you name. Leave both unset where calls
-  are auto-allowed.
+  are auto-allowed. A bare repository committed inside the project (a directory holding
+  `HEAD`, `objects/`, `refs/` and a `config`) is a git directory of its own: git run in it, or
+  with `-C` to it, runs what that config names (`core.fsmonitor` and the rest), in the sandbox.
 - **Credentials are found by name.** A secret in a file the rules do not recognise is
   readable, and so is `.git/config` with a token in a remote URL, and a credential file that
   was committed to the repository: `git diff`, `git show` and `git log -p` read it from git's
-  object store, which is not searched. `cat "$(printf .env)"` is
+  object store, which is not searched. Their pathspecs are read for one: a glob, an escape or a
+  magic pathspec (`git log -p -- '*.local'`, `':(icase).ENV'`), which git matches against
+  every file it ever held, asks, and a path built at run time behind their `--` (`git log -p --
+  "$f"`) goes to the model, as do objects and paths they read from their input (`git cat-file
+  --batch`, `git log -p --stdin`) and `git cat-file` of what an object named by hash, peeled to a blob
+  or read from its input holds. Any other git command given a blob's hash, or a ref or
+  note that points at one (`git show <hash>`, `git diff <hash> <hash>`, `git grep . <hash>`, a
+  tag made for it), is not caught: the hash names no file the check could read. `cat "$(printf .env)"` is
   not an ask by rule: it goes to the model, and the sandbox hides the file. Credential files in
   the temp directories are not searched for, nor are sockets elsewhere under `$HOME`.
-  **Names are judged as the tree stands before the call.** A path is judged where the kernel's
+  **Names are judged as the tree stands before the call**, and so is the text of a
+  certificate-named `.pem` that is read to prove it holds no key (a program earlier in the same
+  call may rewrite it). A path is judged where the kernel's
   walk leads, a `..` after a link included, for reads and for writes; a link `ln` or `cp -s`
   makes in the same call, or one `cp -P` copies or `mv` moves, is walked as made; a link to a
   credential location counts as a read of it. A link or a directory that another program of
@@ -964,7 +985,10 @@ message), which is why pushes and ssh use deterministic rules instead.
   the environment or a program's output, and that is not seen.
 - **Programs are judged by name.** Apart from the options listed above (git, tar, sort, make,
   fd, rg, man, sed, awk, curl, wget, the compilers and build tools, the package managers and
-  the wrappers and runners), an
+  the wrappers and runners) and a few of the read-only programs' (journalctl's vacuum and
+  rotate, `hostname NAME`, `ss -K`, `date -s`, `dmesg -C`, `pacman -Fy`, fastfetch's command
+  module and configs, `nm @file`, `less +!cmd`, `bat --pager`, `ldd` of a program outside
+  the system's directories), an
   allowed program is not checked for options that make it run another program or read a
   script. Whatever it starts runs inside the sandbox. (After a session write the safe list
   is asked about the file bash would run, not about the name; but a program put into a
@@ -1005,7 +1029,11 @@ message), which is why pushes and ssh use deterministic rules instead.
 - **ssh.** A single `git fetch/pull/push/ls-remote` or `ssh`/`scp` call sees your ssh agent, so
   it can authenticate wherever your keys open, including this machine if it runs sshd. A
   fetch, pull or push that would go into cloned submodules does not get it. The
-  rules only auto-allow `ssh` to `sshHosts`; keep that list short. The read-only checks of the
+  rules only auto-allow `ssh` to `sshHosts`; keep that list short. Any other `ssh` with only
+  harmless options of its own (`-q`, `-T`, `-p`, `-l`, `-o BatchMode/ConnectTimeout/...`; none
+  that runs a command here or forwards a port, so no `ProxyCommand`, `LocalCommand`, `-F`,
+  `-L`, `-R`, `-D`) and a remote command goes to the model, which reads the remote command and
+  may allow it; an interactive login, another option, or the model off asks. The read-only checks of the
   remote command are lexical: they read the words, not the remote machine, so a remote
   symbolic link to `/proc/<pid>/environ` is not seen, and `systemctl show` and
   `systemctl cat` print a unit's configuration, environment settings included.

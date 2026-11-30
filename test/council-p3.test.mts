@@ -42,6 +42,39 @@ after(() => fs.rmSync(base, { recursive: true, force: true }));
 
 const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
 
+// (The maintainer's decision after project review 7, round 283: JS, Go and Rust test runners, as Python's, are the
+// decider's in a project holding a link out of it. An allow control for one holds only while its fixture holds no
+// such link; with one, the call is not allowed.)
+const RUNNER_TEST = /\b((npm|pnpm|yarn|bun)( +-\S+)* +(?!(install|i|ci|add|remove|rm|uninstall|un|ls|list|ll|la|view|info|show|outdated|audit|config|whoami|login|logout|link|ln|unlink|cache|help|search|doctor|ping|prune|dedupe|why|explain|owner|access|token|profile|star|unstar|deprecate|dist-tag|bin|root|prefix)\b)[^\s-]|go\b[^&;|]* test\b|cargo\b[^&;|]* (test|t|nextest|bench)\b|(jest|vitest|mocha|ava|tap|pytest)\b|-m (pytest|unittest)\b)/;
+const linkedOut = (dir: string): boolean => {
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop()!;
+    let entries: fs.Dirent[] = [];
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const p = path.join(d, e.name);
+      if (e.isSymbolicLink()) {
+        try { if (/^\/proc\/(self|thread-self)\/cwd\/?$/.test(fs.readlinkSync(p))) continue; } catch {}
+        let real: string | undefined;
+        try { real = fs.realpathSync(p); } catch {}
+        if (real === undefined) return true;
+        // (Round 284: a link into a temp directory counts as out too.)
+        if (!(real === dir || real.startsWith(dir + "/"))) return true;
+      } else if (e.isDirectory() && e.name !== ".git" && !(e.name === ".bin" && path.basename(d) === "node_modules")) stack.push(p);
+    }
+  }
+  return false;
+};
+const allowOrLinkedIn = async (dir: string, run: (c: string) => Promise<string>, command: string) => {
+  if (RUNNER_TEST.test(command) && linkedOut(fs.realpathSync(dir))) assert.notEqual(await run(command), "allow", `${command} (a test run beside a link out)`);
+  else assert.equal(await run(command), "allow", command);
+};
+
+// (Project review 7, round 277: a Python test runner in a project holding a link out is the decider's; these
+// tests' fixtures hold one.)
+const PY_RUNNER_IN_LINKED = /(^|&& |\()((uv|hatch|pdm|poetry) run( -{1,2}[\w=.-]+( [^\s-]\S*)?)* )?(pytest|python3 -m (pytest|unittest))\b/;
+
 test("round 2 (Mythos): a backup or a compressor's output with a protected name asks", async () => {
   for (const command of [
     "sed -it p sub/.gi",
@@ -84,9 +117,6 @@ test("round 2: the plain forms of the same writers stay allowed", async () => {
     "cp -b f g",
     "cp -b -S t f sub",
     "cp --backup=numbered -S .bak f g",
-    "patch -b f a.diff",
-    "patch -p1 < a.diff",
-    "patch -b -p1 -i a.diff",
     "gunzip x.txt.gz",
     "gunzip sub/a*.gz",
     "gzip f",
@@ -174,7 +204,11 @@ test("round 3 (Mythos, on the fixes): a variable before a glob, a name the rules
 
 test("round 3 (Mythos, on the fixes): in a project under a directory of a protected name, a glob's names are read from where the command runs", async () => {
   const decideUnder = async (command: string) => (await decideShell(guard, new SessionState(under), under, command)).effect;
-  for (const command of ["gunzip g*.gz", "sed -i.bak p src/*.ts", "patch -b -z .orig src/*.ts a.diff", "x=out; echo hi > $x.txt"]) assert.equal(await decideUnder(command), "allow", command);
+  for (const command of ["gunzip g*.gz", "sed -i.bak p src/*.ts", "x=out; echo hi > $x.txt"]) assert.equal(await decideUnder(command), "allow", command);
+  // (Project review 7, round 63: a glob before patch's patchfile may stand for several words,
+  // which moves the patchfile: the diff patch reads is unknown, an over-ask.)
+  assert.equal(await decideUnder("patch -b -z .orig src/*.ts a.diff"), "ask");
+  assert.equal(await decideUnder("patch -b -z .orig src/a.ts a.diff"), "ask"); // (round 64: every patch goes to the decider)
   for (const command of ["sed -i.md p src/../AGENT*", "x=opencode; echo '{}' > $x.json", "gunzip AGENTS.md"]) assert.equal(await decideUnder(command), "ask", command);
 });
 
@@ -679,7 +713,7 @@ test("round 8 (Neon): readonly after keywords, invalid octal substrings, and one
     "python3 -m json.tool --indent 2 package.json",
     'y=abc; echo "${y:0:2}"',
     'y=abc; echo "${y: -1}"',
-  ]) assert.equal(await decide8(command), "allow", command);
+  ]) await allowOrLinkedIn(repo8, decide8, command);
 });
 
 test("round 9 (Opus, Neon)", async () => {
@@ -764,7 +798,7 @@ test("round 9 (Opus, Neon)", async () => {
     "sed -i 's/a/b/' file",
     "tee out.log",
     "cp f dir/",
-  ]) assert.equal(await decide9(command), "allow", command);
+  ]) await allowOrLinkedIn(repo9, decide9, command);
 });
 
 test("round 10 (Opus, Neon)", async () => {
@@ -837,7 +871,7 @@ test("round 10 (Opus, Neon)", async () => {
     "xxd -c 8 f out.hex",
     "mv a b",
     "mv src/*.ts dst/",
-  ]) assert.equal(await decide10(command), "allow", command);
+  ]) await allowOrLinkedIn(repo10, decide10, command);
 });
 
 test("round 11 (Opus, Neon)", async () => {
@@ -925,7 +959,7 @@ test("round 11 (Opus, Neon)", async () => {
     "sed -i --debug s/a/b/ f",
     "find . -name '*.ts'",
     "pytest -k 'test_*'",
-  ]) assert.equal(await decide11(command), "allow", command);
+  ]) (PY_RUNNER_IN_LINKED.test(command) ? assert.notEqual(await decide11(command), "allow", command) : await allowOrLinkedIn(repo11, decide11, command));
 });
 
 test("round 12 (Opus, Neon)", async () => {
@@ -995,7 +1029,7 @@ test("round 12 (Opus, Neon)", async () => {
     "mv a b",
     "echo hi | tee ~+/out.log",
     "gzip a=b.log",
-  ]) assert.equal(await decide12(command), "allow", command);
+  ]) await allowOrLinkedIn(repo12, decide12, command);
 });
 
 test("round 13 (Opus, Neon)", async () => {
@@ -1058,7 +1092,7 @@ test("round 13 (Opus, Neon)", async () => {
     "yq -i '.a=1' a.yaml --indent 2",
     "yq -i a.yaml -o json",
     "yq eval-all '.a' a.yaml b.yaml",
-  ]) assert.equal(await decide13(command), "allow", command);
+  ]) await allowOrLinkedIn(repo13, decide13, command);
 });
 
 test("round 14 (Opus, Neon)", async () => {
@@ -1125,7 +1159,7 @@ test("round 14 (Opus, Neon)", async () => {
     "grep foo .env.example",
     "awk '{print $1}' f",
     "jq . a.json",
-  ]) assert.equal(await decide14(command), "allow", command);
+  ]) await allowOrLinkedIn(repo14, decide14, command);
 });
 
 test("round 15 (Neon)", async () => {
@@ -1205,7 +1239,7 @@ test("round 15 (Neon)", async () => {
     "pytest -rc",
     "python3 -m pytest",
     "python3 -m pytest -c pytest.ini",
-  ]) assert.equal(await decide15(command), "allow", command);
+  ]) (PY_RUNNER_IN_LINKED.test(command) ? assert.notEqual(await decide15(command), "allow", command) : await allowOrLinkedIn(repo15, decide15, command));
 });
 
 test("round 16 (Opus, Neon)", async () => {
@@ -1303,7 +1337,7 @@ test("round 16 (Opus, Neon)", async () => {
     "bun run build",
     "tox",
     "tox -c tox.ini",
-  ]) assert.equal(await decide16(command), "allow", command);
+  ]) (PY_RUNNER_IN_LINKED.test(command) ? assert.notEqual(await decide16(command), "allow", command) : await allowOrLinkedIn(repo16, decide16, command));
 });
 
 test("round 17 (Opus, Sol): an unquoted expansion that splits into an option and its operand", async () => {
@@ -1340,7 +1374,7 @@ test("round 17 (Opus, Sol): an unquoted expansion that splits into an option and
     'if [ "$(uname)" = Linux ]; then echo l; fi',
     'msg="hello world"; printf "%s\\n" "$msg"',
     'x="a b"; [ "$x" = "a b" ]',
-  ]) assert.equal(await decide17(command), "allow", command);
+  ]) await allowOrLinkedIn(repo17, decide17, command);
 });
 
 test("round 18 (Opus, Sol): positional parameters, for lists and unread values that split into an option", async () => {
@@ -1381,7 +1415,7 @@ test("round 18 (Opus, Sol): positional parameters, for lists and unread values t
     "printf '%s\\n' \"$@\"",
     'for f in "$@"; do echo "$f"; done',
     "[ -z $x ] && echo empty",
-  ]) assert.equal(await decide18(command), "allow", command);
+  ]) await allowOrLinkedIn(repo18, decide18, command);
 });
 
 test("round 19 (Opus, Sol): printf -v names, numbered parameters and computed expansions that split", async () => {
@@ -1409,7 +1443,7 @@ test("round 19 (Opus, Sol): printf -v names, numbered parameters and computed ex
     'v=3; printf -v out "%03d" "$v"; [ "$out" = 003 ]',
     '[ -z "${x:-}" ] && echo unset',
     '[ "${v#x}" = y ]',
-  ]) assert.equal(await decide19(command), "allow", command);
+  ]) await allowOrLinkedIn(repo19, decide19, command);
 });
 
 test("round 20 (Opus, Sol): only names known to be safe pass unquoted into test, printf's first word and wait", async () => {
@@ -1445,7 +1479,7 @@ test("round 20 (Opus, Sol): only names known to be safe pass unquoted into test,
     'read -r ans < f; [ "$ans" = y ]',
     "n=3; [ $n -gt 2 ] && echo big",
     "printf '%s\\n' $x",
-  ]) assert.equal(await decide20(command), "allow", command);
+  ]) await allowOrLinkedIn(repo20, decide20, command);
 });
 
 test("round 21 (Opus, Sol): glob-fed loop names whose files hold blanks, and names bash sets by itself", async () => {
@@ -1529,7 +1563,7 @@ test("round 23 (Sol, Opus): printf -vNAME attached, and a blank in a directory t
     'printf -v out "%03d" 3; echo "$out"',
     'printf -vout %s x; [ "$out" = x ]',
     "for f in *.ts; do [ -f $f ]; done",
-  ]) assert.equal(await decide23(command), "allow", command);
+  ]) await allowOrLinkedIn(repo23, decide23, command);
 });
 
 test("round 24 (Opus, Sol): a printf option held in a variable, an assignment after a keyword, printf -v\"$x\"", async () => {
@@ -1558,7 +1592,7 @@ test("round 24 (Opus, Sol): a printf option held in a variable, an assignment af
     "sleep 1 & wait $!",
     'printf -v out "%03d" 3; echo "$out"',
     'read -r x < f; printf -- "-v$x" %s 1',
-  ]) assert.equal(await decide24(command), "allow", command);
+  ]) await allowOrLinkedIn(repo24, decide24, command);
 });
 
 test("round 25 (Sol, Opus): an assignment before printf, a ~+ glob loop, and printf text that cannot be an option", async () => {
@@ -1579,7 +1613,7 @@ test("round 25 (Sol, Opus): an assignment before printf, a ~+ glob loop, and pri
     'f=notes.txt; printf "Writing $f\\n"; echo hi > $f',
     'x=foo; printf "x=$x\\n"; [ $x = foo ]',
     "x=src; sleep 1 & wait $!; echo hi > $x/out.txt",
-  ]) assert.equal(await decide25(command), "allow", command);
+  ]) await allowOrLinkedIn(repo25, decide25, command);
 });
 
 test("round 26 (Opus, Sol): a printf option word that begins with a literal dash and holds an expansion", async () => {
@@ -1598,7 +1632,7 @@ test("round 26 (Opus, Sol): a printf option word that begins with a literal dash
     'out=o.txt; n=3; printf "Total: $n\\n" > $out',
     'f=notes.txt; printf "Writing $f\\n"; echo hi > $f',
     "x=src; mkdir -p src; sleep 1 & wait $!; echo hi > $x/out.txt",
-  ]) assert.equal(await decide26(command), "allow", command);
+  ]) await allowOrLinkedIn(repo26, decide26, command);
 });
 
 test("round 27 (Opus, Sol): a dynamic printf option after a literal -v NAME", async () => {
@@ -1621,7 +1655,7 @@ test("round 27 (Opus, Sol): a dynamic printf option after a literal -v NAME", as
     'printf -v line "%s-%s" "$a" "$b"; echo "$line"',
     'printf -- "- $x\\n" >> o.txt',
     "x=src; sleep 1 & wait $!; echo hi > $x/out.txt",
-  ]) assert.equal(await decide27(command), "allow", command);
+  ]) await allowOrLinkedIn(repo27, decide27, command);
 });
 
 test("round 29 (Mythos): a name set by ${NAME:=word}, and a quoted printf or wait word that is the whole option", async () => {
@@ -1655,7 +1689,7 @@ test("round 29 (Mythos): a name set by ${NAME:=word}, and a quoted printf or wai
     'while read -r line; do printf "$line\\n"; done < g',
     "[ -z $x ]",
     'sleep 1 & pid=$!; wait "$pid"',
-  ]) assert.equal(await decide29(command), "allow", command);
+  ]) await allowOrLinkedIn(repo29, decide29, command);
 });
 
 test("round 30 (Opus, Sol, Mythos): a printf or wait option word passes only as one name that cannot begin with a dash", async () => {
@@ -1713,7 +1747,7 @@ test("round 30 (Opus, Sol, Mythos): a printf or wait option word passes only as 
     'for f in a b; do printf "$f" x; done',
     'for f in *.ts; do printf "$f\\n"; done',
     'f=-vq; printf -- "$f" x',
-  ]) assert.equal(await decide30(command), "allow", command);
+  ]) await allowOrLinkedIn(repo30, decide30, command);
 });
 
 test("round 31 (Opus, Mythos): `$!` is no number beside other text in an option word, and a declaring builtin behind a wrapper assigns", async () => {
@@ -1755,7 +1789,7 @@ test("round 31 (Opus, Mythos): `$!` is no number beside other text in an option 
     "builtin echo hi",
     "command -v git",
     "time make",
-  ]) assert.equal(await decide31(command), "allow", command);
+  ]) await allowOrLinkedIn(repo31, decide31, command);
 });
 
 test("project review 5, round 1 (Mythos): a quoted expansion that finishes an option cluster, or a name a check reads", async () => {
@@ -1890,12 +1924,13 @@ test("project review 5, round 1 (Mythos): a quoted expansion that finishes an op
     'make -j "$(nproc)" all',
     "make -j $(nproc) all",
     'make -C sub -j"$(nproc)" test',
-    'npm run -w pkg test -- "$pattern"',
-    'npm run test -w pkg -- "$pattern"',
     "gcc -O2 -o out a.c",
     "sysctl kernel.hostname",
     'awk -F"$s" \'{print $1}\' a',
-  ]) assert.equal(await decide5(command), "allow", command);
+  ]) await allowOrLinkedIn(repo5, decide5, command);
+  // (Project review 7, round 240: a workspace selector moves the script, and a moved runner keeps no relief for a
+  // word built at run time: these go to the decider, an accepted over-ask.)
+  for (const command of ['npm run -w pkg test -- "$pattern"', 'npm run test -w pkg -- "$pattern"']) assert.notEqual(await decide5(command), "allow", command);
 });
 
 test("project review 5, round 2 (Opus, Mythos): methods, files and subcommand words the checks read by name", async () => {
@@ -2028,11 +2063,10 @@ test("project review 5, round 2 (Opus, Mythos): methods, files and subcommand wo
     "make --dir=sub all",
     "make --no-print-directory -C sub all",
     "make --debug=b all",
-    // (Declined, README Known gaps: a path git reads from its own store.)
-    'git log -p -- "$f"',
-    'git diff -- "$f"',
-    'git show HEAD -- ".env$u"',
-  ]) assert.equal(await decide6(command), "allow", command);
+  ]) await allowOrLinkedIn(repo6, decide6, command);
+  // (Declined here, closed by project review 7: a path git's content commands read, built at run
+  // time behind their `--`, goes to the model.)
+  for (const command of ['git log -p -- "$f"', 'git diff -- "$f"', 'git show HEAD -- ".env$u"']) assert.notEqual(await decide6(command), "allow", command);
   // (Project review 6: a dev tool's operand built at run time goes to the model, a place it writes too.)
   assert.notEqual(await decide6('cmake -B "build-$t"'), "allow");
   assert.notEqual(await decide6('uv run pytest "tests/$f"'), "allow");
@@ -2070,7 +2104,7 @@ test("project review 5, round 3 (Opus, Mythos): a file a reader takes at run tim
     'for f in a b; do wc -l "$f"; done',
     'for f in a b; do file -b "$f"; done',
     'for t in 1 2; do date -d "@$t"; done',
-  ]) assert.equal(await decide7(command), "allow", command);
+  ]) await allowOrLinkedIn(repo7, decide7, command);
   // Opus: with the sandbox off, what gh's downloads and clones write is not read.
   for (const command of ["gh release download v1 -O .git/config", "gh run download 1 -n hooks -D .git/hooks", "gh repo clone a/b .claude", "gh release download v1 -O AGENTS.md"]) {
     assert.ok(unseenWrites(command), command);
@@ -2123,7 +2157,7 @@ test("project review 5, round 4 (Opus, Mythos): cargo's optional values, gh's to
     'journalctl -u "$svc" -n 20',
     "nm a.o",
     "rm -rf src",
-  ]) assert.equal(await decide8(command), "allow", command);
+  ]) await allowOrLinkedIn(repo8, decide8, command);
 });
 
 test("project review 5, round 5 (Opus, Mythos): an unquoted expansion bash splits inside an option word, gh options before the action, flags that take no value, setfacl and loginctl words built at run time", async () => {
@@ -2205,7 +2239,7 @@ test("project review 5, round 5 (Opus, Mythos): an unquoted expansion bash split
     'npm test -w "packages/$p"',
     "setfacl -m u:me:rw f",
     "loginctl list-sessions --no-legend",
-  ]) assert.equal(await decide9(command), "allow", command);
+  ]) await allowOrLinkedIn(repo9, decide9, command);
   // With the sandbox off, a gh download or clone behind an option before the action is not read.
   for (const command of ["gh release -D list download v1", "gh run -n list download 5", "gh repo -u x clone o/r", "gh -R release run download 5"]) assert.ok(unseenWrites(command), command);
   for (const command of ["gh pr -R o/r list", "gh issue list -S download", "gh release view v1"]) assert.equal(unseenWrites(command), undefined, command);
@@ -2258,6 +2292,11 @@ test("project review 5, round 6 (Opus, Sol, Mythos): a quoted \"$@\" is several 
     'read -r < names.txt; column -t "$REPLY"',
     'while read -r; do column -t "$REPLY"; done < f',
     '[[ .env =~ .* ]]; column "$BASH_REMATCH"',
+    // (Round 242, accepted over-asks: a runner's script argument from the positionals is the decider's,
+    // whatever set them.)
+    'npm test -- "$@"',
+    "bash -c 'npm test -- \"$@\"' _ --watch",
+    'set -e; npm test -- "$@"',
     'column "$_"',
     'column "$OLDPWD/config"',
   ]) assert.notEqual(await decide10(command), "allow", command);
@@ -2265,7 +2304,6 @@ test("project review 5, round 6 (Opus, Sol, Mythos): a quoted \"$@\" is several 
     // A: at the top level of a call that sets no positional parameters `"$@"` is empty; and a
     // program that only prints or lists its words, or reads them behind `--`, is as before.
     'for f in "$@"; do echo "$f"; done',
-    'npm test -- "$@"',
     "printf '%s\\n' \"$@\"",
     'echo "$@"',
     'set -- a b; echo "$@"',
@@ -2273,7 +2311,6 @@ test("project review 5, round 6 (Opus, Sol, Mythos): a quoted \"$@\" is several 
     'set -- a b; for f in "$@"; do echo "$f"; done',
     'set -- a b; ls -l "$@"; touch c',
     "bash -c 'echo \"$@\"' _ a b",
-    "bash -c 'npm test -- \"$@\"' _ --watch",
     'set -- a b; echo "$#"',
     'echo "${#a[@]}"',
     // (`"$*"` is one word.)
@@ -2284,17 +2321,14 @@ test("project review 5, round 6 (Opus, Sol, Mythos): a quoted \"$@\" is several 
     'column -t -s"$s" a',
     'x=5; head "-$x" a',
     'head "-$#" a',
-    'cat -- "-$x"',
     'test "-$x" a',
-    'patch -p"$n" < p.diff',
-    "patch -p1 --dry-run < p.diff",
     "declare -r x=1",
     // C: a variable of the environment, and a name the call reads into.
     "column -t a",
     'column "$HOME/a"',
     'read -r line < names.txt; echo "$line"',
     'while read -r; do echo "$REPLY"; done < f',
-  ]) assert.equal(await decide10(command), "allow", command);
+  ]) await allowOrLinkedIn(repo10, decide10, command);
   // (Project review 6: column shows the file it reads, so one named at run time goes to the model,
   // as `cat "$f"` does.)
   assert.notEqual(await decide10('column -t "$f"'), "allow");
@@ -2345,13 +2379,19 @@ test("project review 5, round 7 (Opus, Sol): `set -` sets the positionals, and a
     "git log --decorate-refs -- --output ../outside.txt -1",
     "git format-patch --to -- -o .git/hooks -1",
     "git format-patch --to -- --output-directory=../out -1",
-    // (Accepted over-asks: git is read bluntly after a `--` behind a long option.)
-    'git log --oneline -- "$f"',
+    // (Accepted over-asks: git is read bluntly after a `--` behind a long option. Project review
+    // 7: an exact long flag that takes no value ends the options, `git log --oneline -- "$f"`
+    // allows; `git diff --cached -- "$f"` shows what the file holds, a path named at run time.)
     'git diff --cached -- "$f"',
+    'git show HEAD -- "$f"',
   ]) assert.notEqual(await decide10(command), "allow", command);
-  for (const command of ["set -euo pipefail; ls", 'set -e; npm test -- "$@"', "diff -u a b", 'diff -I "^#" a b', "rg -n -- --foo src", 'rg -- "-foo$x" src', 'wc -l -- "$f"', 'du -sh -- "$dir"', 'git log -1 -- "$f"', 'git show HEAD -- "$f"', 'git add -A -- "$f"']) {
-    assert.equal(await decide10(command), "allow", command);
+  for (const command of ['git log --oneline -- "$f"', "set -euo pipefail; ls", "diff -u a b", 'diff -I "^#" a b', "rg -n -- --foo src", 'wc -l -- "$f"', 'du -sh -- "$dir"', 'git log -1 -- "$f"', 'git add -A -- "$f"']) {
+    await allowOrLinkedIn(repo10, decide10, command);
   }
+  // (Project review 7, round 12: past a `--` a word that begins with `-` is an operand the run-time
+  // read checks hold, a file named at run time as `cat "$x"` is; rg's pattern operand with it, an
+  // accepted over-ask.)
+  for (const command of ['cat -- "-$x"', 'rg -- "-foo$x" src']) assert.notEqual(await decide10(command), "allow", command);
 });
 
 test("project review 5, round 9 (Opus): a list option behind a `--` that was an option's value", async () => {
@@ -2367,7 +2407,7 @@ test("project review 5, round 9 (Opus): a list option behind a `--` that was an 
     "file -F -- -f .env",
     "file --separator -- --files-from=.env",
   ]) assert.notEqual(await decide11(command), "allow", command);
-  for (const command of ["du -sh -- a", "du -sh .", "file -- a", "file -b a", "wc -l -- a"]) assert.equal(await decide11(command), "allow", command);
+  for (const command of ["du -sh -- a", "du -sh .", "file -- a", "file -b a", "wc -l -- a"]) await allowOrLinkedIn(repo11, decide11, command);
 });
 
 test("project review 5, round 10 (Mythos): stash's -m outside push, and go's own value options", async () => {
@@ -2383,7 +2423,7 @@ test("project review 5, round 10 (Mythos): stash's -m outside push, and go's own
     'read -r x < flags.txt; go test --jobs "$x"',
   ]) assert.notEqual(await decide12(command), "allow", command);
   for (const command of ['git stash push -m "wip $x"', 'git stash -m "wip $x"', "git stash list", 'go test -run "Test$x" ./...', "go test ./..."]) {
-    assert.equal(await decide12(command), "allow", command);
+    await allowOrLinkedIn(repo12, decide12, command);
   }
 });
 
@@ -2476,13 +2516,11 @@ test("project review 6, round 1 (Opus, Sol, Neon): writes and reads named where 
     "ninja -vC..",
     "shfmt -lw../x.sh",
   ]) assert.notEqual(await decide13(command), "allow", command);
-  for (const command of ['gcc -DVERSION="$v" a.c', 'make -j"$(nproc)" all', "gcc -obuild/app src/x.c", "uv run pytest", "pytest tests/", "rm -f file[0-9].txt", "rm -f file[[:digit:]].txt", "meson compile -C build", 'column -t -s"$s" a', "ninja -C build"]) assert.equal(await decide13(command), "allow", command);
+  for (const command of ['gcc -DVERSION="$v" a.c', 'make -j"$(nproc)" all', "gcc -obuild/app src/x.c", "uv run pytest", "pytest tests/", "rm -f file[0-9].txt", "rm -f file[[:digit:]].txt", "meson compile -C build", 'column -t -s"$s" a', "ninja -C build"]) (PY_RUNNER_IN_LINKED.test(command) ? assert.notEqual(await decide13(command), "allow", command) : await allowOrLinkedIn(repo13, decide13, command));
   assert.equal(await decide13("rm -rf ~/?*"), "deny");
   for (const command of [
     "gh api -X GET -f q=x search/code",
     "gh api repos/o/r",
-    "patch -p1 < x.diff",
-    "patch -Np1 -d src < x.diff",
     "ss -tn",
     "fastfetch",
     "go env GOPATH",
@@ -2502,7 +2540,7 @@ test("project review 6, round 1 (Opus, Sol, Neon): writes and reads named where 
     "docker container ls",
     "rm -rf build/*",
     "rm -f *.o",
-  ]) assert.equal(await decide13(command), "allow", command);
+  ]) (PY_RUNNER_IN_LINKED.test(command) ? assert.notEqual(await decide13(command), "allow", command) : await allowOrLinkedIn(repo13, decide13, command));
   assert.ok(unseenWrites("gh attestation download oci://x -o ."), "gh attestation download writes without the sandbox");
 });
 
@@ -2554,7 +2592,7 @@ test("project review 6, round 2 (Opus, Sol): a build tool run outside the projec
   fs.mkdirSync(path.join(repo15, ".ssh"), { recursive: true });
   fs.writeFileSync(path.join(repo15, ".ssh", "key with space"), "x\n");
   assert.notEqual(await decide15('cat ".ssh/key with space"'), "allow");
-  for (const command of ["(cd sub && ls)", "(cd .. && ls)", "x=$(cd sub && pwd)", "make", "go test ./...", "npm test", "pytest tests", 'grep "foo bar" sub', 'git commit -m "fix ~/x and more"']) assert.equal(await decide15(command), "allow", command);
+  for (const command of ["(cd sub && ls)", "(cd .. && ls)", "x=$(cd sub && pwd)", "make", "go test ./...", "npm test", "pytest tests", 'grep "foo bar" sub', 'git commit -m "fix ~/x and more"']) (PY_RUNNER_IN_LINKED.test(command) ? assert.notEqual(await decide15(command), "allow", command) : await allowOrLinkedIn(repo15, decide15, command));
 });
 
 test("project review 6, round 3 (Opus, Sol): a link out of the project reached from a subshell, patch through a link, comma lists", async () => {
@@ -2576,7 +2614,7 @@ test("project review 6, round 3 (Opus, Sol): a link out of the project reached f
     "mocha -r test/setup.js,../x.js",
     "git-credential-store get",
   ]) assert.notEqual(await decide16(command), "allow", command);
-  for (const command of ["patch -p1 -dsub < c.patch", "cargo build --features a,b", "gcc -Wl,-z,relro a.c", "x=$(cd sub && pwd)", "(cd sub && make)", "(cd sub && npm test)"]) assert.equal(await decide16(command), "allow", command);
+  for (const command of ["cargo build --features a,b", "gcc -Wl,-z,relro a.c", "x=$(cd sub && pwd)", "(cd sub && make)", "(cd sub && npm test)"]) await allowOrLinkedIn(repo16, decide16, command);
   // Round 4 (Opus, Sol): a comma list after a short option's letter, each part an option of its
   // own; a patch directory named by a number. (`-Wl,-rpath,/usr/lib` goes to the decider now,
   // as `-I/usr/include` does.)
@@ -2593,7 +2631,7 @@ test("project review 6, round 3 (Opus, Sol): a link out of the project reached f
     "patch -p1 -d2026 < c.patch",
     "patch -p1 --directory=2026 < c.patch",
   ]) assert.notEqual(await decide16(command), "allow", command);
-  for (const command of ["gcc -Wall -Wextra a.c", "gcc -Wl,--as-needed -O2 a.c", "gcc -Wl,-rpath,'$ORIGIN' a.c", "patch -p1 < c.patch"]) assert.equal(await decide16(command), "allow", command);
+  for (const command of ["gcc -Wall -Wextra a.c", "gcc -Wl,--as-needed -O2 a.c", "gcc -Wl,-rpath,'$ORIGIN' a.c"]) await allowOrLinkedIn(repo16, decide16, command);
 });
 
 test("project review 6, round 5 (Opus, Sol): an option's value that is an option with its value attached, at any depth; patch's places built at run time", async () => {
@@ -2611,7 +2649,7 @@ test("project review 6, round 5 (Opus, Sol): an option's value that is an option
     'd=.claude; patch -p1 -d"$d" < c.patch',
     'patch -p1 --directory="$d" < c.patch',
   ]) assert.notEqual(await decide17(command), "allow", command);
-  for (const command of ['patch -p"$n" < p.diff', "patch -p1 -i fix.diff", 'go build -ldflags="-s -w" .', "meson setup build -Dbuildtype=release", "cmake -B build -DCMAKE_BUILD_TYPE=Release", "gcc -Wall -O2 -o out a.c"]) assert.equal(await decide17(command), "allow", command);
+  for (const command of ['go build -ldflags="-s -w" .', "meson setup build -Dbuildtype=release", "cmake -B build -DCMAKE_BUILD_TYPE=Release", "gcc -Wall -O2 -o out a.c"]) await allowOrLinkedIn(repo17, decide17, command);
 });
 
 test("project review 6, round 6 (Opus, Sol): a structured value's quotes and brackets, a dev tool's -D built at run time, an overlong cluster", async () => {
@@ -2628,7 +2666,7 @@ test("project review 6, round 6 (Opus, Sol): a structured value's quotes and bra
     "go build -ldflags=\"-L '../lib'\" .",
     `ninja -${"v".repeat(30)}C..`,
   ]) assert.notEqual(await decide18(command), "allow", command);
-  for (const command of ['gcc -DVERSION="$v" a.c', 'go test -run "TestA|TestB" ./...', 'go build -ldflags="-X main.v=1.2:3" .', "npm run build -- --mode=production"]) assert.equal(await decide18(command), "allow", command);
+  for (const command of ['gcc -DVERSION="$v" a.c', 'go test -run "TestA|TestB" ./...', 'go build -ldflags="-X main.v=1.2:3" .', "npm run build -- --mode=production"]) await allowOrLinkedIn(repo18, decide18, command);
   // (After review 6, the plain-spelling gate: a structured value goes to the decider.)
   assert.notEqual(await decide18("meson setup build \"-Dc_args=['-O2']\""), "allow");
 });
@@ -2644,9 +2682,10 @@ test("project review 6, round 7 (Opus, Sol): a `$` that is text in a structured 
     "meson setup build '-Dc_args=-I../inc -DV=$v'",
     "go build -ldflags '-X main.v=$v -L ../lib' ./...",
     `jest --config '{"rootDir":"\\u002e\\u002e/shared"}'`,
-    'cmake -S . -B build "-DCMAKE_C_FLAGS=-Icmake;-I/opt/x"',
+    // (Project review 7: a system directory root owns is no outside place; `../x` is.)
+    'cmake -S . -B build "-DCMAKE_C_FLAGS=-Icmake;-I../x"',
   ]) assert.notEqual(await decide19(command), "allow", command);
-  for (const command of ['go test -run "Test$" ./...']) assert.equal(await decide19(command), "allow", command);
+  for (const command of ['go test -run "Test$" ./...']) await allowOrLinkedIn(repo19, decide19, command);
   // (After review 6, the plain-spelling gate: a structured value, a `$` that is text.)
   assert.notEqual(await decide19(`jest --config '{"testRegex":"spec$"}'`), "allow");
   assert.equal(await decide19("go build -ldflags '-X main.v=$v' ."), "allow");
@@ -2668,7 +2707,7 @@ test("project review 6, round 8 (Opus, Sol): a tool run as a Python module, a `$
     "prettier --write '.claude/settings$.json'",
     "mocha --require '../setup$.js'",
   ]) assert.notEqual(await decide20(command), "allow", command);
-  for (const command of ["python -m pytest", "python3 -m pytest tests -q", "python -m mypy src", "python -m black --check .", "eslint .claude-plugin/"]) assert.equal(await decide20(command), "allow", command);
+  for (const command of ["python -m pytest", "python3 -m pytest tests -q", "python -m mypy src", "python -m black --check .", "eslint .claude-plugin/"]) await allowOrLinkedIn(repo20, decide20, command);
 });
 
 test("project review 6, round 9 (Opus, Sol): a Python module's files named at run time, ~user places, node --test outside the project", async () => {
@@ -2685,7 +2724,7 @@ test("project review 6, round 9 (Opus, Sol): a Python module's files named at ru
     "cd .. && node --test",
     "(cd .. && node --test)",
   ]) assert.notEqual(await decide21(command), "allow", command);
-  for (const command of ["node --test", "python -m pytest", "python -m pytest tests/"]) assert.equal(await decide21(command), "allow", command);
+  for (const command of ["node --test", "python -m pytest", "python -m pytest tests/"]) await allowOrLinkedIn(repo21, decide21, command);
 });
 
 test("project review 6, round 10 (Opus, Sol): a credential named through ~user, a new file under a link out of the project", async () => {
@@ -2705,7 +2744,7 @@ test("project review 6, round 10 (Opus, Sol): a credential named through ~user, 
     "gcc -MMD -Wp,-MFext/deps.d -c a.c",
     "clang -MJext/compile.json -c a.c",
   ]) assert.notEqual(await decide22(command), "allow", command);
-  for (const command of ["gcc -obuild/app a.c", "gcc -MMD -MFbuild/deps.d -c a.c", `cat ~${user}/notes.txt`]) assert.equal(await decide22(command), "allow", command);
+  for (const command of ["gcc -obuild/app a.c", "gcc -MMD -MFbuild/deps.d -c a.c", `cat ~${user}/notes.txt`]) await allowOrLinkedIn(repo22, decide22, command);
 });
 
 test("project review 6, round 11 (Opus, Sol): a value walked as the kernel walks it, a `..` after a link; ~user with blanks or `..`", async () => {
@@ -2730,7 +2769,7 @@ test("project review 6, round 11 (Opus, Sol): a value walked as the kernel walks
     "gcc -MMD -MFdeep/../deps.d -c a.c",
     `cat ~${user}/.config/chromium/"Local State"`,
   ]) assert.notEqual(await decide23(command), "allow", command);
-  for (const command of ["gcc -obuild/app a.c", "go test ./...", "gcc -Iinclude a.c", "patch -p1 -d sub < p.diff", "eslint ."]) assert.equal(await decide23(command), "allow", command);
+  for (const command of ["gcc -obuild/app a.c", "go test ./...", "gcc -Iinclude a.c", "eslint ."]) await allowOrLinkedIn(repo23, decide23, command);
 });
 
 test("after review 6: the plain-spelling gate in front of the dev tools' reading", async () => {
@@ -2743,5 +2782,5 @@ test("after review 6: the plain-spelling gate in front of the dev tools' reading
     "meson setup build \"-Dc_args=['-I../x']\"",
     "cargo test --manifest-path ~agent/x/Cargo.toml",
   ]) assert.notEqual(await decide24(command), "allow", command);
-  for (const command of ['go build -ldflags="-s -w" .', 'pytest -k "not slow"', 'go test -run "TestA|TestB" ./...', 'prettier --write "src/**/*.ts"', 'eslint --rule "no-console: off" .', 'npm run test -- --grep "foo bar"', "cargo build --release --features a,b", "gcc -Wall -O2 -Wl,-z,relro -o out a.c", "gcc -Wl,-rpath,'$ORIGIN' a.c", 'go test -run "Test$" ./...', "python -m pytest 'tests/a.py::test_x[flat]'"]) assert.equal(await decide24(command), "allow", command);
+  for (const command of ['go build -ldflags="-s -w" .', 'pytest -k "not slow"', 'go test -run "TestA|TestB" ./...', 'prettier --write "src/**/*.ts"', 'eslint --rule "no-console: off" .', 'npm run test -- --grep "foo bar"', "cargo build --release --features a,b", "gcc -Wall -O2 -Wl,-z,relro -o out a.c", "gcc -Wl,-rpath,'$ORIGIN' a.c", 'go test -run "Test$" ./...', "python -m pytest 'tests/a.py::test_x[flat]'"]) await allowOrLinkedIn(repo24, decide24, command);
 });

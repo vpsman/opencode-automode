@@ -1,9 +1,1349 @@
-# opencode-automode: deferred council items (project reviews 5 and 6)
+# opencode-automode: deferred council items (project reviews 5, 6 and 7)
 
-Items the review 5 council raised that were left for later sessions: hard to close precisely,
-non-blocking by CONTRIBUTING.md "Reviewing the rules", or over-asks worth relief. Each was probed
-on main 927aa35 unless marked. Fix by asking on what the check cannot read; do not read one more
-spelling.
+Items the review 5 and 6 councils raised that were left for later sessions: hard to close
+precisely, non-blocking by CONTRIBUTING.md "Reviewing the rules", or over-asks worth relief. Each
+was probed on main 927aa35 unless marked. Fix by asking on what the check cannot read; do not read
+one more spelling.
+
+## Review 7: closed before its first round (main 9b29418)
+
+Every item below was probed on 9b29418 first; the tests are in `test/council-p7.test.mts`.
+
+- Read-only programs with options that change the system or run a command: journalctl's
+  `--vacuum-*`, `--rotate`, `--flush`, `--sync`, `--relinquish-var`, `--setup-keys`,
+  `--update-catalog` (any prefix); `hostname NAME`/`-F`/`-b`; `ss -K`/`--kill`; `date -s`,
+  `--set`, a time operand; `dmesg -c`/`-C`/`-D`/`-E`/`-n`; `pacman -Fy`, `-Ssy`, `--refresh`,
+  `--sysupgrade`: ask. fastfetch's command module and configs (`--command-*`, `-c`, `--config`,
+  `-s`, `--structure`, in any case), `nm @file`, `strings @file`, `less '+!cmd'`, `bat --pager`,
+  `ldd` of a program outside the system's directories: to the model. ss, pacman and hostname
+  are in the run-time option table (`x=-K; ss "$x"`).
+- `findmnt -F "$f"`: findmnt is a reader of files named at run time.
+- `NODE_COMPILE_CACHE` in the shell's environment and not in the plugin's: the shell gets the
+  plugin's own (or none), which the sandbox covers.
+- `prettier --write "{AGENTS,README}.md"`, `"[A]GENTS.md"`, `"AGENT?.md"`, `".cl*/x"`: a dev
+  tool's own glob, brace alternatives included, is held to the protected names.
+- `uv run -p /tmp/x/python`, `uv venv -p`, `virtualenv -p`: a python named by its path in a temp
+  directory, not written by the session, goes to the model. (`clang -gcc-toolchain /tmp/x`: the
+  one-dash spelling is read as `--gcc-toolchain`, which asks.)
+- git after a `cd` out of the project (`cd .. && git status`, in a subshell too): to the model,
+  as `git -C ..`.
+- Committed credentials: git's content commands (log/whatchanged with a patch, show, diff,
+  blame, grep, cat-file, archive, stash, format-patch, ...) read a path built at run time behind
+  a real `--` as a reader does (`git log -p -- "$f"`), and a pathspec glob or magic that can match
+  a credential name in git's reading asks (`git log -p -- '.en*'`, `':(icase).ENV'`). A whole
+  history read with no pathspec stays a README Known gap.
+- `nm @opts.txt` (round 10 note), `ctest -R -- -S x.cmake` and `just --dotenv-path -- --shell`:
+  buildToolProblem reads past a `--` that follows an option word; `rustfmt --files-with-diff` is
+  no longer listed as taking a value.
+- Over-asks relieved: a `--` right after an exact long flag of a per-program list ends the
+  options in all three `--` readers (`wc --lines -- "$f"`, `du --summarize -- "$dir"`, `git
+  restore --staged -- "$f"`, `git log --oneline -- "$f"`, `git status --short -- "$f"`,
+  `journalctl --no-pager -- "$x"`); an option letter of the variable's name is no other mention
+  of it (`n=5; head -n$n a`); pytest's `-k` and `-m` values are expressions; `cmake
+  -DCMAKE_BUILD_TYPE="$t"` (and BUILD_SHARED_LIBS, BUILD_TESTING and three switches); a system
+  directory nobody but root can write is no outside place for a dev tool (`gcc
+  -I/usr/include/x`, `-Wl,-rpath,/usr/lib`, `-DCMAKE_INSTALL_PREFIX=/usr/local`). (pytest's
+  relief was withdrawn in round 1, below.)
+- Round 1 (Opus 6, Sol 7) and three cross-checks: the pytest `-k`/`-m` relief is withdrawn
+  (pytest reads `-p` from every word before argparse, and after `--` `-k` is an operand); every
+  glob, escape, bracket or magic pathspec of git's content commands asks (a list of names or
+  extensions cannot cover `.env.<x>` and bare dotfiles, which git's `*` matches); a dev tool's
+  own glob is expanded on disk as fast-glob does (dot names, links followed) and held to the
+  protected checks, a POSIX class, extglob or `(a|b)` group to the model; a system directory
+  counts only without `..`; gcc's `-i...` options with an absolute path attached are placed.
+  Over-asks this leaves: `git log -p -- "*.ts"`, `git diff -- ':!package-lock.json'` (its reason
+  says "credential file"), `cd src && git log -p -- *.yml` where the glob matches there, `pytest
+  -k "$k"`.
+- Round 2 (Opus 9, Sol 9): `git diff --stat --check -- "$f"` (a summary flag beside one that
+  prints lines) and, also on main, git's objects and paths read from its input (`cat-file
+  --batch`, `log -p --stdin`, for every content command) and `cat-file` of any object but its
+  type, size or existence (`-t`, `-s`, `-e`, `--batch-check`), `pacman -Ssc`, `--clean`:
+  closed. Left (README Known gap, Opus r2
+  cross-check 2): any git command given a blob's hash or a ref or note that points at one (`git
+  show <hash>`, `git diff <hash> <hash>`, `git grep . <hash>`, `git tag x <hash>; git cat-file -p
+  x`, `git notes add -C <hash>; git notes show`): asking on every hex word would catch `git show
+  abc1234` of a commit; and (round 3, Opus, blocking) #18's `configAsk` read `/etc/gitconfig`, while a
+  git built with another prefix (Linuxbrew, conda, a source build, a wrapper) reads another
+  file: git is now asked, `git var GIT_CONFIG_SYSTEM`, and the hooksPath shortcut is taken only
+  where it answered. Round 3 notes left: `git add -- "$f"` allows by rule while `git add -- .env`
+  asks (staging shows nothing; the sandbox hides the file); with no pathspec or a directory
+  pathspec git's content commands read committed credentials (README Known gap).
+- Round 4 (Opus 8, Sol 9), all also on main: `sysctl -p`/`-f`/`--load`/`--system` (only the
+  reading options pass now); the system git config file itself was never protected where a call
+  could write it (now as your own); `systemPlace` now needs root to own the path and every
+  directory above it, not only that the user cannot write it. Notes left: `pytest *` beside a
+  file named `@x` (pytest 8.2 reads it as arguments, `pytest @x` asks); a test tree or Makefile a
+  dev tool runs in a pre-existing `/tmp/<dir>` (`pytest /tmp/t`, `make -C /tmp/t`; README "/tmp
+  is shared").
+- Round 5 (Opus 9, Sol 9): a system git config (and, on main too, your own) that does not
+  exist yet in a writable place was not protected, so a call could create it: now a plan
+  problem; the dev-tool glob walk skipped node_modules even with prettier's
+  `--with-node-modules` or eslint's `--no-ignore`: an option that changes the tool's ignores now
+  lets it in, and only prettier and eslint skip it at all (cross-checks: markdownlint walks into
+  it); prettier or eslint with such an option goes to the model, and so does a glob ending in
+  `**`. Left (by design, also on main): a directory operand reaching a nested protected file
+  (`prettier --write docs`, `markdownlint --fix .`).
+- Round 6 (Opus 10, Sol 9): a `**` walk skipped links to directories, which the tools'
+  glob libraries follow (also on main): such a link sends the call to the decider. Opus's notes,
+  taken: a system place needs no group or other write bit (an ACL is still not read). Not taken:
+  a hooks path from GIT_CONFIG_PARAMETERS (configured() reads no command-scope value, on main
+  too, and a shell that inherits it asks through gitElsewhere).
+- Round 7 (Opus 10, Sol 9): a bracket in a dev tool's glob is read as its class and as its own
+  text (`docs/[id]/AGENTS.md`); a bracket that closes past a `/` or begins with `]` (`[]A]`,
+  `[!]x]`) goes to the decider (Opus note, cross-check).
+- Round 8 (Opus 8, Sol 9), both in the dev-tool glob reading this review added, both also on
+  main: a brace alternative with no other glob character was never held to the protected names
+  (`{package,opencode}.json`), and picomatch's `(x)` group was read as text. Rounds 5 to 8 each
+  found a new glob spelling; the class is closed bluntly: for prettier, eslint, biome,
+  markdownlint and stylelint only `*`, `**`, `?` and braces are read, any bracket, parenthesis,
+  backslash, `!`, `+` or `@` in a glob goes to the decider (over-ask: `prettier --write
+  "src/[a]*.ts"`), and every brace alternative is read as a word of its own (protected names,
+  links, `..`, the outside check).
+- Round 9 (Opus 10, Sol 10), notes taken: `-n++` not relieved; a relative XDG_*_HOME ignored.
+- Round 10 (Neon 6), all closes this review's own changes left incomplete: a replaceable link to
+  a git config in a shared writable directory was no plan problem; `less -k` (lesskey file with
+  `#env LESSOPEN`); a dev-tool glob of only a `(...)` group; pytest's own reading cut at a `--`
+  that was an option's value; paru and yay lacked pacman's run-time option check; the
+  `-D`/`-j`/`-l`/`-O` exemption applied to read-only programs (`findmnt -l"$x"`). Notes taken:
+  an empty or /dev/null GIT_CONFIG_SYSTEM is none; a relative git config is a plan problem; the
+  pickaxe (`git log -S`/`-G`) on a credential path asks. Left: hard links to your own or the
+  system's git config are not looked for (they are for `.git/config` and its includes).
+- Round 11 (Opus 8, Sol 10; back to Opus and Sol after Neon's findings, the maintainer's rule):
+  a loop value given to git's content commands was held to the file names on disk only, not to
+  git's pathspec reading (`for f in '.env*'; do git log -p -- "$f"; done`): a glob, escape or
+  magic value now asks. Over-ask (both cross-checks): `for f in *; do git log -p -- "$f"; done`
+  asks even where `*` matches ordinary files on disk (the pattern counts as a possible value).
+- Round 12 (Opus 9, Sol 9): a pathspec that begins with `-` past git's `--` skipped the
+  run-time and loop checks (`git diff -- "-$f"`); tox's `--discover`/`--installpkg` and nox's
+  `-P`/`--force-python(s)`/`--extra-python(s)` in a temp directory join the temp-python ask
+  (every value, `-P=`, prefixes); past any program's `--` a word that begins with `-` is an
+  operand for the run-time read checks (`for f in .env; do cat -- "-/../$f"; done`, also on main).
+  Notes left: `git stash show -p` prints a stashed file (the whole-history class); a file whose
+  name holds pathspec glob characters reached through a bash glob (`pages/[id].tsx`).
+- Round 13 (Opus 8, Sol 9): a bash glob that matches an `@` name for nm, strings and pytest
+  (`nm *.o` beside `@x.o`, which binutils and pytest 8.2 read as a file of more arguments) now
+  asks (over-ask: `nm -- *.o`); tox's long options by any prefix of three or more characters.
+  Notes left: `rustc @a.txt`, `rustfmt @a.txt` (the declined `gcc @file` class);
+  `nox -f /tmp/x/noxfile.py`, `pytest /tmp/x/test_a.py`, `git -C /tmp/repo status` (README "/tmp
+  is shared"); `systemPlace` relieves any root-only path for a dev tool, by design.
+- Round 14 (Opus 9, Sol 8): the temp-python ask read the interpreter letter only on its own or
+  first in its word (`nox -rP /tmp/x`, `uv venv -qp/tmp/x`), and a run-time value hid the path
+  (`for p in /tmp/x; do nox -P "$p"; done`, now to the decider; over-ask: `uv run pytest -p
+  "$plugin"`); a loop value that is an `@` name for nm, strings or pytest now asks.
+- Round 15 (Opus 10, Sol 9): `git shortlog`/`git rev-list` with the pickaxe are content
+  commands too (also on main); Opus's notes taken: uv's `--project`/`--directory`/`--env-file`
+  in a temp directory join the temp-python ask.
+- Round 16 (Opus 8, Sol 9), both also on main: `git reflog` (log's options, `-p` included) is a
+  content command too; rev-list, shortlog and reflog with `--stdin` go to the decider (over-ask:
+  `git shortlog --stdin` with no pickaxe).
+- Round 17 (Opus 8, Sol 10): git modes that print a diff of the files named were not content
+  commands: `status`/`commit` with `-v`, the interactive `-p` of add, reset, restore, commit,
+  checkout and stash (`git status -v -- ":(icase).ENV"`); the relief that let `--verbose`/`-v`
+  end status's options is withdrawn. Notes left: `pytest -p <importable module>` past `--`
+  (pytest's preparse); `GIT_CONFIG_NOSYSTEM=2` read as false (it only adds a file to read).
+- Round 18 (Opus 8, Sol 8), both also on main: interactive add (`-i`, `--interactive`) and
+  commit (`--interactive`) print the staged patch through their diff action; `--v` abbreviates
+  `--verbose`. Both are diff modes now. With no pathspec they stay the whole-history Known gap.
+- Round 19 (Opus 8, Sol 9): journalctl's `--file`/`-D`/`--root`/`--image`/`-M` with a value
+  built at run time (also on main); `git commit --dry-run`/`--long` print the diff under a
+  user's `commit.verbose`, so they are diff modes (over-ask: with `--no-verbose`).
+- Round 20 (Opus 8, Sol 10): `-U`, `-S` and `-G` inside a cluster (`git log -wU3 -- .env`,
+  `-wSAKIA`). Rounds 15 to 20 each found one more git spelling that prints content; the log family
+  (log, whatchanged, rev-list, shortlog, reflog) is now read from a list of the options known to
+  print none (rules.ts GIT_LOG_NO_CONTENT), any other option word counting as one that may.
+  Over-ask: `git shortlog -sn -- .env`. Notes left: a loop value given to `pytest --junitxml`
+  (the sandbox holds the write; also on main).
+- Round 21 (Opus 10, Sol 9): the tool glob walk skipped `.git` for every tool (also on main);
+  now only prettier and eslint (which skip it themselves) do, and for any other tool a `.git` the
+  glob reaches is a protected match. Dot names are matched by `*`/`**` only where the tool's glob
+  library does: prettier, eslint 9, or `--dot`/`-d` (markdownlint without it matches none;
+  round 22, Opus: `-d` in any cluster).
+- Round 23 (Opus 10, Sol 8): `less +#cmd` and `+s file` (also on main): a start command passes
+  only as moving or searching (`+G`, `+F`, `+42`, `+/text`). Opus's note taken: eslint ignores
+  only the top `.git`, so a nested one is a protected match (over-ask: `eslint --fix "**/*.ts"`
+  beside a nested repository).
+- Round 24 (Opus 8, Sol 8): less reads a start command or a `-p` pattern as typed keys, so a
+  newline in one runs what follows, and a `+` inside a cluster starts one (`less -N+!date`); now
+  to the decider, as a `-p` value with `!`, `|` or `#`. Note left: eslint's top `.git` is the
+  config file's directory, not the call's (`cd sub && eslint "**/*.js"` beside a repository in
+  sub; matters only for a matching file inside that `.git`).
+- Round 25 (Opus 8, Sol 9), both also on main: `git add -e`/`--edit` (git add is now read from a
+  list of its plain staging options, any other option counting as a diff mode); less's log file
+  by a prefix of `--log-file`/`--LOG-FILE` (`--log=`, `--LOG=`) or after a number in a cluster
+  (`-j5o FILE`), which the write check and the write record missed: to the decider.
+- Round 26 (Opus 8, Sol 9): a dev tool's own `**` glob reached a nested credential file that the
+  credential check (bash's one-level `**`) missed (`prettier "**/*.json"` prints it; also on
+  main): the glob walk now holds each match to the credential names too (over-ask: `prettier
+  --write "**/*.json"` beside a credentials.json). less `-~O FILE`: a cluster with `o`/`O` and
+  any character but a letter goes to the decider.
+- Round 27 (Opus 8, Sol 10): an option word built from a variable (`x=lesskey-src; less --$x k`)
+  got past the option checks this review added for less/more, bat, fastfetch and dmesg; they
+  join the guard's KEYED table, so such a word goes to the decider. Notes left: `cat config/a/*`
+  (bash's glob) allows where a dev tool's glob reaching the same credential asks (Known gap: the
+  sandbox hides it); a directory operand (`prettier --write .`) reaches `.claude` (read-only in
+  the sandbox).
+- Round 28 (Opus 8, Sol 9): less's `-p` (a pattern less types as keys) and `-T` (a tags file)
+  were plain values in its KEYED entry, so `less -p"$x"` skipped round 24's check: both are
+  checked now. (less and bat have option tables since round 27, so the round 6 note below no
+  longer lists them.)
+- Round 29 (Opus 8, Sol 9), also on main: less reads on after an attached value (a number up to
+  its first non-digit, a string up to `$`), so `x='4 --lesskey-src=k'; less -x"$x"` ran a
+  command even without a terminal: every less option that takes a value is now checked, a
+  run-time value goes to the decider.
+- Round 30 (Opus 8, Sol 8): less reads each option word as it reads `$LESS`, so a space, a tab or a
+  `$` in a static word starts another option (`less '-N --lesskey-src=k' a`, `less '+/x$-kk' a`).
+  A less/more word before `--` that starts with `-` or `+` and holds one goes to the decider.
+- Round 31 (Opus 8, Sol 8): `less --+lesskey-src=k` (a reset that still reads its value), after
+  eight rounds of less spellings: less/more read their options from a plain list (flag letters, a
+  number for the numeric options, a -p pattern, a plain `+` start command, a list of long flags);
+  anything else goes to the decider. `file -C` (writes `<name>.mgc`), `tree -R` (writes
+  00Tree.html with -L) and `bat --generate-config-file` ask. Left: pam_krb5's
+  `/tmp/krb5cc_<uid>_XXXXXX` caches are not in the credential list (the sandbox lists them).
+- Round 32 (Opus 10, Sol 8): the file -C and tree -R checks stopped at a `--` that was an
+  option's value (`tree -I -- -R -L 1 .git`): every word is read. A control character in a less
+  pattern or start command (Opus's note) is no plain spelling.
+- Round 33 (Opus 8, Sol 8): a `$` in a less pattern given as the next word (`less -p
+  'error$--lesskey-src=k'`; less 668 reads that word whole, older ones may not) goes to the
+  decider; `bat cache` (writes or removes bat's cache files in a `--target` directory) asks.
+- Round 34: Opus 10, Sol 10. Round 35 (Neon 8): under the user's `commit.verbose`, `git commit
+  --dry-run`/`--long`/through the editor ran a session-written textconv after a write (every commit
+  is now held to the diff programs); the push-side core.hooksPath dropped a replaceable link in a
+  shared directory (said like the others); cmake reads `-D`/`-C`/`--toolchain` past a `--`
+  outside `--build` (read). Neon's notes: a less reset of a value option and `!|#` in any less
+  pattern spelling go to the decider; `DASH_DASH.ls` never held I or T. Opus's round 34 note, a
+  bare repository committed in the project runs its own config, is a README Known gap.
+- Round 36: Opus 10, Sol 10. Round 37 (Neon 7): a core.hooksPath that does not exist yet in a
+  shared directory was no plan problem (said now); a merge driver in the user's config names a
+  program git runs on `stash pop`/`checkout -m` after a write (PROGRAM_KEY); go's reading past a
+  `--`/`-args` that is a flag's value; tempPython skipped bare names (`uv run --project link`).
+  Neon's notes: `ctest -- -S` (every word is read), `pacman -Sw`. Opus's round 36 note: in a
+  credential directory a `ca`-named file is a credential (`~/.ssh/user_ca`). Left: a cmake
+  install prefix in /tmp (README: /tmp is shared).
+- Round 38 (Opus 8, Sol 10): `ctest --overwrite BuildCommand=...` replaced a dashboard command;
+  --overwrite and the dashboard modes (-T, -D, -M, --extra-submit) ask. The certificate exemption
+  (`cert`, `chain`, `public`, `ca` in a name) passed `.env.ca`: a credential's own name
+  (`.env.*`, `credentials.*`, `secrets.*`, `id_*`) keeps no exemption.
+- Round 39 (Opus 8, Sol 8): the exemption still passed `ca.key`, `cert.pfx`, `client-cert.p12`,
+  service-account JSON and `.env.pub`. It now holds only for a certificate's own file type
+  (`.crt`, `.cer`, `.pem`, `.der`, `.csr`) with no `key`/`priv` in the name, outside every
+  credential directory and path; `.pub` is public except for a credential's own name.
+- Round 40 (Opus 8, Sol 8): the round 39 rewrite dropped `id_*` from the exemption's exclusions
+  (`id_rsa_ca.pem`); restored. `ctest --launch -- cmd` and `--instrument -- cmd` run the command:
+  they ask. Left: `ninja -t browse` starts a local HTTP server (no write, no data out).
+- Round 41 (Opus 8, Sol 8): host lists were exempt by prefix (`known_hosts_ca.key`): exact names
+  now. PEM is a container (`mitmproxy-ca.pem`, `mycert.pem` hold the key): a certificate-named
+  `.pem` passes only when its text, read, holds no `PRIVATE KEY`, and never under a `private`
+  directory; one that cannot be read asks. (Asking on every `.pem` would hide a project's
+  certificate test fixtures in the sandbox.)
+- Round 42 (Opus 8, Sol 9): the PEM read blocked on a FIFO (every decision froze) and read only
+  the first 1 MiB: only a regular file of at most 1 MiB, opened without blocking and read whole,
+  proves it holds no key.
+- Round 43 (Opus 8, Sol 10): a UTF-16 PEM hid its key label, and git's pathspec reads print what
+  history holds, not the file on disk. Asked after six rounds in this class, the user chose a
+  strict proof: plain printable ASCII, 1 byte to 1 MiB, at least one BEGIN line and every label a
+  certificate or CRL (`PEM_PUBLIC`); no proof for git (`git add ca.pem` asks too, an over-ask),
+  nor for a relative word with no resolved path.
+- Round 44 (Opus 8, Sol 9): other programs print other bytes under the name (`tar -xOf x.tar
+  ca.pem`, `unzip -p`, `diff ca.pem sub/`, `tar -C sub`) and a loop value reached git through
+  readVerdict: the proof counts only for programs that read the named file as it stands
+  (`PEM_PROOF_PROGRAMS`: cat, head, tail, less, bat, wc, grep, rg, file, od, xxd, hashes...);
+  `cp ca.pem` asks too (an over-ask). README: a certificate's text is judged as the tree stands
+  before the call.
+- Round 45: Opus 10, Sol 10. Round 46 (Neon 7): git's option parser takes a `--` after an option
+  that wants a value as that value (`git branch --format -- -D victim`, `git log --decorate-refs
+  -- -p --stdin`): gitCall and gitDestroys read every word where the `--` follows an option
+  word. `ss -F` prints its filter file's text: asks. paru's and yay's long options name programs
+  (`--pacman`, `--pacmanbin`, `--bat`) or configs: any goes to the decider. Neon's note: the
+  rules' loop read check (readsExpansion) holds the PEM proof to its program too.
+- Round 47 (Opus 8, Sol 10): the hook reading (`gitHooksRun`) cut at that `--` too (`git stash
+  push -m -- -k` runs post-checkout after a write). Every git reader that cut at the first `--`
+  now asks `gitOptionsEnd` (rules.ts): add's plain staging list, checkout's branch relief, the
+  `--output` targets, checkout's ref writes, the hooks.
+- Round 48 (Opus 10, Sol 8): gitShowsContent cut at that `--` (`git log --grep -- -p -- "$f"`):
+  gitOptionsEnd. Opus's note: the tables were read without `Object.hasOwn` (`git valueOf -m --
+  y` threw, then asked): own keys only.
+- Round 49: Opus 10, Sol 10. Round 50 (Neon 7): `gitOptionsEnd` returning -1 let relief read past
+  a `--` (`git restore --no-quiet -- a.txt --staged`, `git checkout --no-quiet -- del.txt`): what
+  relieves, and the test for paths behind a `--`, now read only up to the first `--`, and
+  `--staged` not as `-s`'s value; heldRewritten's relief flags the same (`hasRelief`).
+  `format-patch --to --stdout` wrote files unrecorded: `--stdout` counts only as an option of its
+  own. `git stash -m list` is a push: the subcommand is the first word. The remaining git tables
+  in decide.ts are read by own keys (Opus's round 49 note).
+- Round 51 (Opus 8, Sol 8): git keeps the last spelling (`--stdout --no-stdout` wrote a test file
+  that `npm test` ran), and `--staged` may be cancelled or an option's value (`--staged
+  --no-staged`, `--pathspec-from-file --staged`): restore is index-only only from a short list
+  (`restoreStagedOnly`), `--stdout` only with no `--no-stdout` prefix in the call, and a relief
+  flag in heldRewritten only where no word negates it.
+- Round 52 (Opus 8, Sol 8): restoreStagedOnly's `-s` took the `--` as its value (`--staged -s --
+  --worktree a.txt`): an `-s` with no word before the first `--` is no proof.
+- Round 53: Opus 10, Sol 10. Round 54 (Neon 7): xz/zstd take the last mode (`xz -t -d f.xz`
+  decompresses): a test or a listing reads only with no decompression in the call. The `--env-file
+  .env` exemption held for any program and any position (`git log -p --line-prefix --env-file .env
+  test` printed it): only the runners that take it (uv, node, bun, deno, docker, podman, tsx), and
+  only as an option of its own. Neon's notes: git's `--au` prefix negates (four characters); sort's
+  plain list had `human-readable` for `human-numeric-sort`. Left: `git checkout <deleted file>`
+  restores it from the index (recorded as a write).
+- Round 55: Opus 10, Sol 10. Round 56 (Neon 7): the `--env-file` exemption still trusted a word
+  named `test` anywhere (`uv run --group test --env-file .env yq -n 'strenv(S)'`): it holds only
+  where the runner's first plain word is the test runner (pytest, vitest, jest, mocha; bun/deno
+  `test`). `mv --exchange a .env` swaps them: every operand is read. A bare `git bisect start`
+  during a bisect checks its start out: held to no bisect in progress, as `reset` is (heldRewritten;
+  the probe harness does not reach it, so it is checked by reading). Neon's note: the long-flag
+  tables are `bare` (`git toString -- "$x"` threw). Left: `uv run -q --env-file .env pytest`
+  asks (an option word before `--env-file`, an over-ask).
+- Round 57 (Opus 8, Sol 8): the runner's first plain word could be an option's value (`uv run
+  --group pytest --env-file .env yq ...`): an option word with no attached value, `--env-file`
+  aside, ends the exemption.
+- Round 58: Opus 10, Sol 10. Round 59 (Neon 7): a backup renames a credential to a name the check
+  does not know (`cp -b a.txt .env` makes `.env~`; `sed -i.bak ... secrets.json`): cp/mv/ln/install
+  with `-b`, `-S`, `--backup`, `--suffix` read every operand, and `sed -i` with a suffix keeps no
+  exemption. `git bisect view -p -- '.en*'` runs git log: view/visualize with any word, and replay,
+  go to the decider. Neon's notes: the `--env-file` exemption keeps only uv, bun and deno (`node
+  --eval=... pytest`); `git reflog drop` asks.
+- Round 60 (Opus 8, Sol 10): more backups under names the check did not know (`cp -rb x/config .`
+  renames `config/.env` to `config/.env~`; patch's `.orig`; unzip -B's `~`). Closed at the name: a
+  backup under a standard suffix (`~`, `~N`, `.~N~`, `.orig`, `.bak`, `.old`) of a credential is
+  one (rules.ts `BACKUP_SUFFIX`, sandbox.ts `maybeSecret`), whatever program made it. A recursive cp
+  with a suffix of its own choosing and unzip -B ask; patch reads its diff and asks on a
+  credential it names.
+- Round 61 (Opus 7, Sol 8): the patch reading missed quoted and escaped names (`"a/.env"`,
+  `"\056env"`), `--input`'s prefixes (`--inp=`), and `-o`/`--output` on a diff it cannot read
+  (standard output or a name of the call's own, which no backup suffix covers): each goes to the
+  decider. A recursive cp's suffix passes only as exactly `~`, `.orig`, `.bak` or `.old`
+  (`.backup~` asked nothing).
+- Round 62 (Opus 8, Sol 8): the patch reader missed a name before a space and a timestamp, an
+  indented diff, and took the first of several input redirects. With `-o`/`--output`, the one form
+  that shows a patched file, patch goes to the decider whatever the diff says; the reader (an
+  extra layer for in-place patching, whose backups are credentials by name) takes indented
+  headers, the whole name and its first word, the last redirect (several: no reading), and asks
+  on a `.git` name.
+- Round 63 (Opus 7): the reader still took only some spellings (`---<tab>.env`, `Index:.env`,
+  `diff --git  a/.env  b/x` with a rename): it is strict now (rules.ts `patchDiff`). A header-like
+  line passes only in the one form it reads, a rename or copy is never read, and either goes to
+  the decider; no diff the check can open (a pipe, a file not there yet) is in-place patching as
+  before. One source finder serves both readings. Sol: `--o` abbreviates `--output`: any `--o...`
+  counts as output.
+- Round 64 (Opus 8, Sol 8): `-d` chose another input file, RFC 934 `- ` encapsulation hid a header,
+  and a here-document or `-i -` read as no diff. After five rounds in the patch reading, the user
+  chose: every patch goes to the decider; a readable diff naming a credential or a git directory
+  asks outright, and the `-d` protected-place checks stay.
+- Round 65: Opus 10, Sol 10. Round 66 (Neon 7): a PEM backup inherited the original file's
+  certificate proof (`ca.pem.bak` holding a key beside a certificate-only `ca.pem`): a backup is
+  judged by its name only; the sandbox's `maybeSecret` strips chained backup suffixes
+  (`server.pem.bak~`); `git apply` and `git am` that apply go to the decider, as patch does (a
+  `copy from .env` diff, the index too with `--cached`); apply's checking and summing up, and
+  am's abort, quit and showing, pass. The dev-tool glob walk holds no PEM proof.
+- Round 67: Opus 10, Sol 10. Round 68 (Neon 8): a dev tool's glob with `**` joined to text in a
+  part (`{docs,sub/**}.md` expands to `sub/**.md`; `**.md`) crosses directories in picomatch and
+  tinyglobby, which the walk read as `*`: the decider's. Neon's note (sandbox.ts ignoring a relative
+  XDG value) was tried and reverted in round 69 (Opus: git reads a relative `XDG_CONFIG_HOME`
+  from where it runs, so ignoring it drops the config git reads). Left: a relative `XDG_*` in the
+  user's own environment is read as written, as on main; the agent cannot set one without an ask.
+- Round 69: Opus 10, Sol 10. Round 70 (Neon 7): a `for` loop's value passed to a dev tool skipped the
+  tool's own checks (projectToolPlaces: globs, protected files, configs and code from outside the
+  project), `for p in '.claude/settings.json'; do prettier --write "$p"; done`: a loop's value
+  given to a dev tool or a `python -m` tool goes to the decider (an over-ask for `for f in
+  src/*.ts; do prettier ...`).
+- Round 71 (Opus 10, Sol 8): the same for curl and wget, whose scheme checks read only the command's
+  words (`for url in telnet://...; do curl "$url" < a; done`): a loop's value given to them goes
+  to the decider. Other readers with checks of their own (sed, awk, dd, openssl, tar) already ask
+  or go to the decider on a loop's value.
+- Round 72 (Opus 7, Sol 8): a loop's value in a curl option word (`curl -H"$h"` with h=@.env), and a
+  loop's value given to a project tool that runtimeReads does not read (`go fmt -- "$p"`, `cargo
+  fmt -- --config-path "$p"`): any curl or wget word built at run time, and a loop's variable a
+  project tool is given (rules.ts projectToolPlaces), go to the decider. (Other words built at run
+  time stay with the checks that judge them: `make -j$(nproc)`, `go test -run "$T"`.)
+- Round 73 (Opus 8, Sol 8): the loop tracking skips a loop whose values hold a blank and a subshell,
+  and a binding list misses the rest (`set --`, `p=$(...)`, `printf -v`, the environment): any
+  operand built at run time a project tool is given goes to the decider, whatever bound it, and in
+  a command that binds a variable (for, select, read, mapfile, readarray) any word built at run
+  time does; an option's value (`go test -run "$T"`, `-j$(nproc)`, `clippy -- -W "clippy::$l"`),
+  not one of an option that names a path (`--config-path`, `--manifest-path`), and a program's own
+  arguments (an npm-family script's past `--`, `cargo run`/`test`/`bench`'s past `--`, `go run`'s
+  after the package) stay with the checks that judge them.
+- Round 74 (Opus 8, Sol 8): any option before such a word made it a value, `cargo fmt -- -v "$1"`
+  (`-v` takes none): a word built at run time is an option's value only after an option of a short
+  list that takes one and names no file (rules.ts `PROJECT_VALUE_OPTIONS`); otherwise an operand.
+- Round 75 (Opus 8, Sol 8): a word bash splits (`$p`, `$(...)`, `"$@"`) is the value and operands at
+  once, and past `--` nothing reads the operands (`cargo fmt -- --color $p`): past `--` no word
+  built at run time is an option's value, clippy's lint levels aside; cargo's `--target` takes a
+  target JSON's path too, so it is off the list.
+- Round 76: Opus 10, Sol 10. Round 77 (Neon 7): the value list was one for every tool (`-m` is
+  cargo's manifest path), a value attached with `=` passed unread (`bun test --preload="../$x"`,
+  `go build --overlay=...`, `uv --config-file=...`), and `go run`'s `.go` files and `bun test`'s
+  operands passed as program arguments: the list is by tool (`PROJECT_VALUE_OPTIONS`), read for
+  `opt value` and `opt=value` alike, any other option word built at run time is the decider's,
+  and only `bun run` and a `go run` of a package keep program arguments. `python -m compileall -i`
+  (a list file, printed; `-i.env`) asks.
+- Round 78 (Opus 8, Sol 8): go's `-gcflags`/`-asmflags` were on the value list, but their compiler
+  and assembler flags write profiles and read includes (`-gcflags="all=-cpuprofile=$d"`): off the
+  list, and checked by name with `-gccgoflags`. `go run -tags netgo main.go "./$1.go"` took the
+  tag for the package: go run keeps program arguments only with the package right after `run`.
+- Round 79 (Opus 8, Sol 10): go's value table was read past `go tool`, whose tool parses its own
+  flags (`go tool pprof -tags "$P"`: pprof's -tags takes no value, `$P` is its profile source, a
+  URL or a file): past `go tool`, any word built at run time goes to the decider (guard.ts, and
+  rules.ts projectToolPlaces relieves no go value there). Left: a function named `nproc` in the
+  same call (`nproc(){ ...; }; make -j $(nproc)`), not plausible.
+- Round 80 (Opus 8, Sol 8): known global options (`go -C .`, `cargo -q`) sent the call to decide.ts's
+  re-check without them, which quotes every word, so a word built at run time read as text and
+  rounds 70 to 79 never saw it: a call with such a word gets no allow from that re-check (an
+  over-ask for `go -C . test -run "$T"`); the `go tool` check finds `tool` past go's global options.
+- Round 81 (Opus 8, Sol 8): make's, go's and cargo's `-C`/`--directory` move the tool before it reads
+  its other paths, but they were judged from where the command started (`cd sub && make -C .. -f
+  ../out/Makefile` ran an outside Makefile; `go -C sub fmt a.go` with sub/a.go a link to
+  .agents): rules.ts projectToolPlaces and decide.ts's global-options re-check judge them from the
+  `-C` directory, and one named at run time goes to the decider.
+- Round 82 (Opus 7, Sol 8): make and ninja take `C` inside a cluster of flags (`make -sC ..`,
+  `ninja -vC ..`), make takes any prefix of `--directory` (`--dir=..`), and ninja's `-C` was not
+  read at all: projectToolPlaces reads each, with only flags that take no value before the `C`
+  (`-fCustom.mk` stays -f's value).
+- Round 83 (Opus 8, Sol 8): go reads `--C`/`--C=..` as `-C`, ctest's `--test-dir` moves it before
+  it reads `--resource-spec-file`/`--tests-from-file`, and a compiler's `-working-directory` moves
+  it too: projectToolPlaces reads the first two (ctest's `-C` stays the configuration), the
+  third goes to the decider, and decide.ts's global-options re-check reads `--C`.
+- Round 84 (Opus 8, Sol 8): make's `-L` was missing from the cluster letters (`-LC ..`), and ctest
+  and ninja keep only their last directory, read from where the call stands (`ctest --test-dir sub
+  --test-dir ..`): make's letters are read one by one, an unknown or optional-value letter before
+  a `C` goes to the decider, and a second directory option for any tool but make does too.
+- Round 85 (Opus 7, Sol 8): ninja's and make's attached `-C=sub` lost its `=` (a `=sub` link
+  outside), `meson compile --ninja-args` hands ninja words read from the build directory past
+  ninja's checks, and just's `-d` moves it before `--dotenv-path` (and `--dotenv-filename` is
+  searched in parent directories): the value is read as it stands (go and cargo strip the `=`),
+  and meson's `--ninja-args`/`--vs-args`/`--xcode-args`, just's `-d`/`--working-directory` with any other
+  option, and `--dotenv-filename`, go to the decider.
+- Round 86 (Opus 7, Sol 8): cmake --build hands its `--target` values to make too (`--target
+  SHELL=./sh`, `--target=-f../x.mk`), meson takes a prefix of `--ninja-args` (`--ninja-a=`), and
+  meson's `-Dc_args=`/`-Dc_link_args=` hand the compiler options as gcc's do: a target that is
+  not a plain name, every prefix, and every `*_args` option ask. Notes left: just's `dir/recipe`
+  form and the build directory's own files (build.ninja, Makefile) are not read for a change
+  time; meson's `--native-file`/`--cross-file` are config.
+- Round 87 (Opus 7, Sol 8): cmake splits a quoted `'--target -fx'` at its space, and meson
+  `--internal exe -- <cmd>`, `runpython -c`, `rewrite` and `env2mfile` run a command or code, or
+  write files, the call names: the space counts as `=`, and those meson calls go to the decider.
+- Round 88 (Opus 8, Sol 8): `nox -f`, `eslint -c`, `prettier --config`/`--plugin`, `markdownlint
+  -c`/`-r` and nextest's `--config-file`/`--tool-config-file` import or run the file they name,
+  with no change-time read; ctest's `--script-run` runs a script; CMake's parser splits an option
+  word at a space (`'--script x.cmake'`): codeFiles reads those files, `--script-run` asks, and a
+  cmake or ctest option word with a space asks (a `-D` value or a `-G` name aside).
+- Round 89 (Opus 7, Sol 9): nextest's config was read only with `nextest` first (`cargo -q
+  nextest`), a `'-D CMAKE_TOOLCHAIN_FILE=x'` with a space after the D passed the -D exemption,
+  `eslint --init`/`--inspect-config`, `vitest init`, `golangci-lint custom` download and run
+  packages, nox takes a prefix of `--noxfile`, eslint's `-f ./x.js` loads a formatter and
+  pyright's `--pythonpath` runs an interpreter: each is read or asks. Notes left: mypy's and
+  flake8's config can name plugins (config, by design); eslintrc-mode options (ESLint 8).
+- Round 90 (Opus 7, Sol 8): `vitest --root . init`, `golangci-lint --color always custom` hid the
+  subcommand behind an option's value; nox's `-f=x` is `x` to argparse (a `=x` decoy was read);
+  eslint's `--parser ./p.js` imports a file; `nox -P ./py` and `tox --discover ./py` run the
+  interpreter named: the subcommand is looked for among every operand, an attached `=x` is read
+  both ways, `--parser` with a path is read for a change time, and those interpreters ask.
+- Round 91 (Opus 7, Sol 8): nox's interpreters in a cluster (`-rP ./py`), after a version (`-P
+  3.12 ./py`), `--force-pythons`, `--extra-python(s)`; tox's `--discover py` (a bare name is `./py`)
+  and `--installpkg`; and a test runner's option file attached with `=` (`vitest --config=v.ts`,
+  `jest --setupFiles=./h.js`): tempPython reads every nox and tox value (a `/`, or a file here,
+  for nox; anything but a system path for tox) and the attached files are read for a change time.
+- Round 92 (Opus 8, Sol 9): a short option's file attached with no `=` (`mocha -r./h.js`, `vitest
+  run -cv.ts`, `jest -ch.js`) was not read, and nox looks an interpreter name up from its
+  noxfile's directory (`nox -f sub/noxfile.py -P py`): the attached value is read for a change
+  time, and a nox interpreter that is no version (`3.12`, `python3.11`) goes to the decider.
+- Round 93 (Opus 7, Sol 8): `python -m pytest test_h.py`/`-m unittest` operands, a file inside a
+  short-option cluster (`mocha -br./h.js`, `jest -ich.js`), mocha's comma lists (`-r ./a.js,./h.js`),
+  an extensionless module (`--require ./h`) and uv's `-p ./py` skipped the change-time read: each
+  is read (every tail of a short-option word; Node's extensions and index files), and uv's or
+  virtualenv's interpreter path goes to the decider.
+- Round 94 (Opus 7, Sol 9): a Python module name (`unittest test_h`, `pkg.test_h`, `pytest -p h`)
+  and a JS runner's bare module (`mocha -r h`) skipped the change-time read, and uv's `-qp ./py`
+  took its value from the next word: each module name is read as its file (and its packages'
+  `__init__.py`; Node's extensions), and the cluster's next word is read.
+- Round 95 (Opus 8, Sol 8), closed bluntly as the module-lookup class circled: jest's
+  `--rootDir`/`--roots` and vitest's `--root`/`-r`/`--dir` move where named files are found (to
+  the decider); a bare package path (`mocha -r h/index.js`) is read in node_modules here and above;
+  pytest's `-p NAME` under a PYTHONPATH (assigned, exported, `env`, inherited) or `-o pythonpath`,
+  and every `--pyargs`, go to the decider. Notes left: a compiled `h.so`/`h.pyc` beside `h.py`, and
+  a directory's package.json `main`.
+- Round 96 (Opus 8, Sol 8): the node_modules walk stopped six levels up, and jest takes
+  `--root-dir` and moves its rootDir through a `-c` config or one above: the walk goes to the
+  root, and a relative path in a jest file option (`--setupFiles`, `-c`, `--globalSetup`, ...)
+  goes to the decider.
+- Round 97 (Opus 8, Sol 8): `--env`, `--runner`, `--preset`, `--snapshotSerializers` and
+  `<rootDir>/x` were outside the round 96 list: the list is turned around, so any jest option's
+  relative path or `<rootDir>` goes to the decider, but those of the options that take no file
+  (`-t`, `-w`, `--coverage`, `--testPathPattern`, `--no-*`, ...).
+- Round 98 (Opus 7, Sol 8), closed bluntly as jest's module lookup circled a third round:
+  `--projects p2` (a directory), every word after an array option (`--setupFiles /abs/ok.js
+  ./h.js`) and a prefixed package name (`--env h` is jest-environment-h; vitest's `--environment
+  h`): any value of a jest option outside the no-file list goes to the decider, but jest's own
+  names (`jsdom`, `node`, ...).
+- Round 99 (Opus 10, Sol 9): eslint loads a formatter named bare from node_modules (`-f h` is
+  eslint-formatter-h), and so a bare `--parser` and prettier's bare `--plugin`: each goes to the
+  decider, but eslint's own formatters and `espree`. Opus's notes: `rsync -a src/ .` onto
+  AGENTS.md is held by the sandbox's read-only mount, not the rules.
+- Round 100 (Opus 8, Sol 9): eslint looks for eslint-formatter-<name> in node_modules before its
+  own (`-f json`, the default stylish), `--plugin h` is eslint-plugin-h, and vitest's dotted options
+  attached with `=` (`--coverage.customProviderModule=./p.js`) were not read: an own formatter
+  name with such a package here or above, and every `--plugin`, go to the decider; the dotted
+  option's value is read for a change time. Note left: rustc's `--extern pm=./libpm.so`.
+- Round 101 (Opus 8, Sol 9): `--parser espree` may be a project's node_modules/espree, a formatter
+  package made in the same call was missed by the existence check, and jest looks for
+  jest-environment-<name> up from its rootDir before its own (`--env node`): every `--parser` goes
+  to the decider, and the formatter and environment packages are read here and above through the
+  write record and their change time. Note left: a scoped name read as a relative path.
+- Round 102 (Opus 8, Sol 10): npm's scripts run with every node_modules/.bin from the project up
+  to / in front of the PATH (as npx's, which npmShadow read): a `sh` or `node` there, or a write
+  under a node_modules/.bin, sends an npm, pnpm or yarn call to the decider.
+- Round 103 (Opus 8, Sol 9): `npm --prefix sub test` (and `-C`, `--dir`, `--cwd`, workspaces)
+  was walked from the shell's directory, a rename into place (`mv ../x ../node_modules`) and any
+  word of a script but sh and node shadowed from above, and bun was not read: the selected
+  directories and every package's are walked, any node_modules/.bin outside the project, or any
+  write with a node_modules in its path, sends npm, pnpm, yarn or bun to the decider.
+- Round 104 (Opus 8, Sol 9): a project's own runner (cargo, go, pytest, just, eslint, ...) reads
+  config upward (`../.cargo/config.toml`, `../go.work`) but D3 kept a write above the project from
+  counting, and npm's workspace walk stopped at depth 4 without asking: D3 stays, but a write of
+  a config a runner reads upward (go.work, conftest.py, a justfile, an eslint config, `.cargo/`,
+  ...) in a writable directory above the runner's place counts; a `-w` path is walked, and a walk
+  cut short goes to the decider.
+- Round 105 (Opus 8, Sol 9): the upward-config names were a list of spellings (`.pytest.ini`,
+  `pytest.toml`, `tox.toml`, `JUSTFILE`, `.flake8` missed): the names count in any case, and so
+  does every dotfile and every file of a config kind (`.toml`, `.ini`, `.cfg`, `.json`, `.yaml`,
+  `.js`, `.ts`); a plain write above the project (`../notes.txt`, `../x.py`) keeps D3. Notes left:
+  `go.mod` above a project with none; pnpm's root `.pnpmfile.cjs`; vite's upward PostCSS config.
+- Round 106 (Opus 8, Sol 10): pytest imports a package root's modules from the first directory
+  above with no `__init__.py` (a written `../__init__.py` runs; any `../x.py` may shadow an import),
+  and pipenv reads a `../Pipfile` upward: for Python runners a written `__init__.py` above counts,
+  and so does any `.py` where the runner's place is a package; Pipfile and go.mod count too.
+- Round 107 (Opus 8, Sol 10): a whole package above a package root (`../requests/__init__.py`,
+  a `.pyc`) and runners that run pytest (`make test`, `npm test`) slipped past round 106's names:
+  above a package root any write in or below a writable directory counts, for every runner, and
+  `__init__.py` counts for every runner.
+- Round 108 (Opus 8, Sol 8): an unlisted write (`tar -xf x.tar -C ../.cargo`, `-C ../requests`
+  above a package root) and a `../node_modules/.bin/node` before `make test` (which runs npm)
+  slipped past the upward reading: an unlisted mark is judged as any file in its directory, and a
+  write with a node_modules in its path above the place counts for every runner. Notes left:
+  `../Directory.Build.props`, `../settings.gradle.kts`, `../.mvn/` (their tools go to the model).
+- Round 109 (Opus 8, Sol 10): uv takes a `../.venv` above a project with no pyproject, and yarn a
+  plugin deep in `../.yarn/plugins/`: a write at any depth under a dot-directory of a writable
+  directory above the place counts (an unlisted mark too); a plain directory there keeps D3.
+  Note left: path dependencies above the project (`path = "../shared"`) are D3 by design.
+- Round 110 (Opus 8, Sol 8): the upward rules asked for the ancestor to be writable (with
+  allowedPaths naming `~/.cargo` alone, `~/.cargo/config.toml` then `cargo build` allowed), a
+  dot-directory link (`../.venv -> env`) recorded the write at its real place, and Bundler reads a
+  `../Gemfile`: an allowed write counts whatever the ancestor, a dot or node_modules link there is
+  followed, and Gemfile, gems.rb and `.rb` count (a dot-directory the place itself lies in aside).
+- Round 111 (Opus 8, Sol 8): a write through a link was recorded only where it lands (a nested
+  `../.cargo/config.toml -> ../dots/x`, `../.venv/bin -> ../shared/bin`, `../Gemfile -> spec`, and
+  in the project `scripts -> ../shared`, `.venv -> /tmp/x`): decide.ts records it where it was
+  spelled as well, in the call and in the session's record, so every runner check reads both.
+- Round 112 (Opus 7, Sol 8): round 111 kept one spelling per place and only for a shell's named
+  writes: an edit through a link, an unlisted mark through one (`tar -C .venv/bin`), a second alias
+  of the same place, and a write by the real place of a project link that leads out slipped past:
+  every spelling is kept, the edit tool and the marks keep theirs, and a write under the real place
+  of a project link that leads out counts for every runner.
+- Round 113 (Opus 7, Sol 8), closed by the maintainer's decision (D3 narrowed): the link walk of
+  round 112 stopped short and links nested above the project reached a write by its real place:
+  every write of the session outside the projects (and every unlisted mark there) counts for a
+  project's own runner now; git keeps its reading, and a device or /proc place does not count.
+  The D3 tests that wrote `../elsewhere.txt` before a runner expect the model now.
+- Round 114 (Opus 8, Sol 8): round 113's git exemption took a project file named `git` run by a
+  path (`./bin/git`), and its /dev exemption a write in `/dev/shm`: only a bare `git` is exempt, and
+  only the sink devices. The maintainer's decision: `ssh` with only harmless options and a remote
+  command goes to the model (was always-ask); `ProxyCommand`, `-F`, forwards, a login still ask.
+- Round 115 (Opus 8, Sol 9): OpenSSH reads options after the host too (`ssh host -o
+  ProxyCommand=x cmd`, `ssh host -A cmd`, `ssh host -t`): an option word after the target asks;
+  past `--` the words are the remote command. ssh's output piped into a shell is a critical ask,
+  as curl's is.
+- Round 116 (Opus 8, Sol 10): a run-time word right after the ssh target may become an option
+  (`ssh host $o cmd`, `$e -oProxyCommand=x`), and the pipe-to-shell check is lexical (`ssh host
+  'cd d; cat x' | sh`, `| /bin/sh`, `bash <(ssh ...)`): such a word keeps the ask, and ssh whose
+  output feeds another command or is read as a file keeps the ask (only its plain output goes to
+  the model). Note left: curl's and wget's pipe-to-shell check is lexical too (main has it).
+- Round 117 (Opus 8, Sol 10): the run-time-word check read the wrong word behind a wrapper
+  (`timeout 5 ssh host "$e" -oProxyCommand=x`), and ssh in a piped compound (`{ ssh ...; } | sh`)
+  had no `|` of its own: the word is read past the wrapper, and a call that holds ssh and a pipe
+  keeps ssh's ask (a pipe inside the quoted remote command is no local pipe).
+- Round 118 (Opus 8, Sol 10): the ssh-and-a-pipe check read only the call's own parse (`bash -c
+  '{ ssh ...; } | sh'`, `eval`), and ssh's output saved to a file was no download (`ssh host cat x
+  > run.sh; sh run.sh`): the check runs at every level of parsing, and ssh's output is fetched, as
+  curl's is. Note left: a shell reading a downloaded file on stdin (`sh < f`) is not traced (main).
+- Round 119 (Opus 8, Sol 10): a pipe after a group (`(ssh host cat x; :) | sh`) sits on no
+  command's `next`, and a pipe around nested code (`bash -c 'ssh ...;' | sh`) is outside the level
+  that holds ssh: a `piped` command counts, and a piped command hands `inPipe` down to the code it
+  runs. Notes left (main shares them with curl): a compound's redirect (`{ ssh ...; } > f`) and
+  `source`/`make -f` of a downloaded file are not traced to the download.
+- Round 120 (Opus 9, Sol 9): a piped group around nested code (`{ bash -c 'ssh ...'; } | sh`) lost
+  the pipe before the code, and README's summary still listed ssh as an ask: ssh inside code
+  another shell runs (`bash -c`, `sh -c`, `eval`, a compound assignment) keeps its ask, and the
+  summary says which ssh asks and which goes to the model. Note left: `ssh ... > a.sh; sh < a.sh`
+  goes to the model (curl's too, on main).
+- Round 121 (Opus 8, Sol 10): xargs fills a word in next to ssh's target (`xargs -I{} ssh host {}
+  cmd`, `-IHOST ssh HOST`, `--replace`, `-i`): ssh anywhere in xargs's words keeps its ask. Note
+  left: a shell reading its program from a here-document or here-string (main, curl too).
+- Round 122 (Opus 8, Sol 10): ssh sent local data the model cannot read (`ssh host ./deploy.sh
+  "$TOKEN"`, `< notes.txt`, `<<< "$KEY"`, a here-document): a run-time word anywhere in ssh's words,
+  or any input but `/dev/null`, keeps its ask. Note left: `find -exec ssh host {} \;` goes to the
+  model (find's `{}` starts with the start point, so it is no option).
+- Round 123 (Opus 8, Sol 10): ssh sends the input it inherits, so a redirect on its group, loop,
+  `if` or an earlier `exec` (`while read l; do ssh ...; done < list`) sent local data to the model's
+  call: ssh keeps its ask in a call where any command redirects input (but `/dev/null`) or holds a
+  subshell (whose own redirect the parse does not keep).
+- Round 124 (Opus 8, Sol 10): ssh forwards variables its config names (`SendEnv NO_COLOR
+  COLORTERM`, Debian's default; `TERM` with `-t`): a call that sets a variable before ssh, behind
+  `env`, or by an assignment or `export` before it keeps ssh's ask.
+- Round 125 (Opus 8, Sol 10), closed bluntly as ssh's siblings circled a sixth round: other ways
+  to set a variable ssh forwards (`printf -v TERM`, `for TERM in`, `builtin export`, `eval`,
+  `getopts`, `mapfile`): ssh reaches the model only beside commands that set and run nothing
+  (echo, printf with no -v, true, false, :, sleep, date, cd); anything else beside it keeps the ask.
+- Round 127 (Neon 6, after Opus 10 and Sol 10 in round 126): ssh was found by any word
+  (`printf ... ssh; ssh -t`), an inert companion could assign (`: "${NO_COLOR:=$T}"`, `printf "$f"`),
+  `find -exec ssh` was unread, D3's narrowing missed runners in allowedPaths or a temp directory, npm's
+  and pnpm's workspace selectors named places the global-options re-check skipped (`npm -w ../out
+  test`, `--workspace="$w"`), a `--` an option takes as its value stopped the directory scan (`make
+  -o -- -C ..`), jest's array options were read for one value, and pytest's `-p` in a cluster was
+  missed: each is closed (ssh by its program; assigning expansions and printf's run-time words are not
+  inert; ssh behind find asks; a runner anywhere counts outside writes; a workspace value that is a
+  path, built at run time or .git gets no relief, npm's only under a literal project directory; a
+  directory option after `--` goes to the decider; every array value; `-p` in a cluster).
+- Round 128 (Opus 7, Sol 8): round 127's ssh-by-program test hid ssh behind a runner (`uv run ssh`)
+  from the companion check, a jest array option with `=` was read for its attached value only, and
+  npm's workspace relief took `packages/../../$p`: ssh counts as present by any word, the words after
+  `=` are read, and a `..` or `.git` part refuses the relief.
+- Round 129 (Opus 8, Sol 9): pytest's `-o pythonpath` in a cluster (`-qo`, `-qopythonpath=src`) was
+  missed, and `npm uninstall/rm/prune`, `yarn/pnpm/bun remove`, `uv remove`, `uv version` re-install the
+  lockfile's tree and run install scripts with no ask: any pytest word holding `pythonpath` moves the
+  search path, and those subcommands ask as installs do (unless `--ignore-scripts`/`--dry-run`, or
+  `--no-sync`/`--frozen` for uv). Notes left: `docker build ~` sends the home directory as context
+  (README gap); `npm version --sign-git-tag` signs as `git tag` does.
+- Round 130 (Opus 8, Sol 9): round 129's removal exemption read the flag anywhere (`-- --ignore-scripts`,
+  `--ignore-scripts false`, `--no-ignore-scripts` after it, `--dry-run=false`): it counts only before
+  any `--`, with no value word after it and no `--no-` or `=` spelling anywhere. By design, as
+  `cargo build` fetching from Cargo.lock: plain `uv run`, `uv lock`, `uv tree`, `uv export` stay
+  allowed though they may sync or build a source package's metadata (`uv run --with` and `uv sync`
+  ask).
+- Round 131 (Opus 8, Sol 9), closed bluntly: nopt reads a prefix (`--no-dry`, `--ignore-script=false`),
+  `no-` in any case or repeated, and `-x` for `--x`, so round 130's reading still missed the cancel:
+  the exemption holds only where every option word of the call is the exempting flag itself.
+- Round 132 (Opus 8, Sol 10): yarn classic ignores an option it does not know, so `yarn remove
+  --dry-run` removed for real: `--dry-run` exempts only npm's and bun's removals; yarn and pnpm keep
+  `--ignore-scripts` only. Note: `npm version patch` runs the version scripts, as `npm test` runs its.
+- Round 133 (Opus 8, Sol 10): `npm version` in workspace mode (`--workspaces`, `-ws`, `-w a`)
+  reifies the tree and runs install scripts, as `npm prune` does: npm's or pnpm's `version` with any
+  workspace option, or a prefix of one, asks. A project `.npmrc` with `workspaces=true` is its config.
+- Round 134 (Opus 8, Sol 8): npm enters workspace mode by itself in a workspace's folder (`cd
+  packages/a && npm version patch` reinstalls), and nopt strips every leading dash (`-script-shell=`,
+  `-workspaces`): npm's or pnpm's `version` with a new version asks unless `--no-workspaces` or
+  `--workspaces=false`, and an npm single-dash word of three letters or more asks (but `-ws`, `-iwr`,
+  `-dd`, `-ddd`, and words after `--`).
+- Round 135 (Opus 7, Sol 8): nopt strips any number of dashes (`---script-shell=./x`) and toggles each
+  `no-` (`--no-no-workspaces`), and `--no-workspaces false` turns it back: three dashes or more ask
+  for npm, pnpm, yarn and bun (pnpm's single-dash long words too), and workspaces count as off only
+  where `--no-workspaces` (no value word after it) or `--workspaces=false` is the one word naming them.
+- Round 136 (Opus 8, Sol 8): npm's option reader strips any number of `no-` and keeps the value
+  (`--no-script-shell=./x`), and npm hands a CLI key on to its scripts lowercased with `_` for `-`, which
+  a nested npm reads (`--Script-Shell=./x`): npm-family words are matched with dashes, case, `_` and
+  `no-` folded (long words only; short options such as `-s` stay short).
+- Round 138 (Neon 6, after Opus 10 and Sol 10 in round 137): a repeated exempting flag hid the value
+  word after the second (`npm prune --dry-run --dry-run false`), nopt reads `-config.script-shell=` and
+  shorthand clusters (`-sC sub`, `-sw sub`), the PATH walk read `--prefix`/`--workspace` unfolded
+  (`--no-workspace=sub`, `--Prefix=sub`, `--no-no-workspaces`), and `pnpm audit --fix` installed: the exemption needs each flag once and no value word anywhere, npm's
+  and pnpm's single-dash words of two characters or more ask (but `-ws`, `-iwr`, `-dd`, `-ddd`), the
+  walk folds long words, `audit --f...` asks, and a glob after the ssh target counts as local data
+  sent (Neon's note). By design (B8-3, the maintainer's decision): an unlisted write in a sibling
+  package (`tar -xf a.tar -C packages/b`, then `cd packages/a && npm test`) keeps its reach as built.
+- Round 139 (Opus 8, Sol 9): round 138's audit check missed pnpm's `--no-fix=false`, `--no-no-fix`, and
+  the walk read nopt's prefixes as no option (`npm test --prefi=sub` ran a planted
+  `sub/node_modules/.bin/node`): audit asks on any word that folds to `--f...`, and a long word that
+  only begins an option the walk reads sends the call to the decider.
+- Round 140 (Opus 8, Sol 10): nopt reads a long spelling of a shorthand as the shorthand (`npm test
+  --ws` ran a planted `packages/a/node_modules/.bin/node`): an npm-family long word of three letters or
+  fewer (but `--dir`, `--cwd`, which the walk reads, `--all`, `--dev`) sends the call to the decider, and pnpm's `--filter-prod` starts the workspace walk.
+- Round 141 (Opus 8, Sol 10): nopt expands a long word of shorthand letters of any length (`npm test
+  --sssC sub` ran a planted `sub/node_modules/.bin/node`): a long word of npm's shorthand letters only
+  (`? B C D E H L O P S a c d f g h l m n p q s v w y`, pnpm's `F`, `r` too), as written, holding one
+  that moves the manager (npm's `C`, `w`; pnpm's `C`, `F`, `r`, `w`), other than the
+  options the walk reads by name, sends the call to the decider.
+- Round 142 (Opus 8, Sol 10): pnpm's `--parallel` is `--recursive` with more (`pnpm run --parallel test`
+  ran every package's script unwalked): `--parallel` and `--sequential`, and their prefixes, start the
+  workspace walk, and `-iwr` stays exempt for npm only (pnpm's shorthands are not npm's).
+- Round 143 (Opus 8, Sol 10): a prefix of pnpm's `--filter-prod` (`--filter-pro=a`) was not in the walk's
+  prefix list, and the walk did not follow a workspace package linked to a directory elsewhere
+  (`packages/b -> ~/x/other` with its own `node_modules/.bin/sh`): `--filter-prod` joins the list, and
+  the walk starts at the directory a link met in it leads to as well.
+- Round 144 (Opus 8, Sol 8): round 143 started at a link's target but did not walk into it, so a linked
+  workspace parent (`packages -> ~/x/pkgs`) hid its packages' `node_modules/.bin/sh` from `npm test
+  --workspaces` (reproduced with npm 11.19.1): the walk goes on into the directory a link outside the
+  project leads to, within the same budget (cut short: the decider's), each directory once.
+- Round 145 (Opus 8, Sol 10): round 144 skipped a link whose target is in the project, but the walk does
+  not enter node_modules (`packages/a -> ../node_modules/foo` with a nested `.bin/node`, reproduced with
+  npm 11.19.1): such a target starts the walk again, and one under a node_modules or .git sends the
+  call to the decider.
+- Round 146 (Opus 8, Sol 8): a workspace list may name a directory outside the project
+  (`"workspaces": ["../sib"]`, reproduced with npm 11.19.1), which no walk of the project reaches: an
+  entry of package.json's `workspaces` or pnpm-workspace.yaml that is absolute, starts with `~` or holds
+  a `..` part, or a list the check cannot read, sends the call to the decider.
+- Round 147 (Opus 8, Sol 8): a brace hid the `..` (`{..,.}/sib`, reproduced with npm 11.19.1), and npm and
+  pnpm read the list nearest where they run (`cd app && npm test --workspaces` with `app/package.json`):
+  every workspace list from each start directory up to `/` is read, and an entry passes only as a plain
+  relative pattern (`[A-Za-z0-9_@./*-]`, no `..`, no leading `/`, a leading `!` allowed); in
+  pnpm-workspace.yaml only plain items of one block `packages:` pass. Anything else is the decider's.
+- Round 148 (Opus 8, Sol 8): a workspace list above the project names directories outside it
+  (`mono/package.json` with `packages/*`, then `npm test -w sib` in `mono/packages/app`, reproduced with
+  npm 11.19.1), and an indented or escaped `packages:` key was read as no list: any workspace list
+  outside the project sends the walk to the decider, pnpm's `--workspace-root` starts it, and
+  pnpm-workspace.yaml is read only when every top-level line is a plain key from column 0.
+- Round 149 (Opus 8, Sol 10): a YAML alias passed as a plain item (`x: &a ../sib` with `- *a`): an
+  anchor anywhere, or an unquoted item starting with `*` or `&`, sends the walk to the decider, and so
+  do two `"workspaces"` keys in package.json (a parser keeping the first reads another list).
+- Round 150 (Opus 8, Sol 8): the duplicate check read one spelling (`"workspac\u0065s"`), YAML breaks a
+  line at a lone CR (`name: x\rpackages:\r  - ../sib`), and a `#` with no blank before it is part of the
+  value: every package.json key is decoded, pnpm-workspace.yaml past CRLF holds only a tab, LF or
+  printable ASCII, and an item's comment needs a blank before its `#`; anything else is the decider's.
+- Round 151 (Opus 8, Sol 10): npm enters workspace mode from its config (`.npmrc` `workspaces=true`,
+  `npm_config_workspaces`), so a plain `npm test` ran `../sib`'s script with no list read (reproduced
+  with npm 11.19.1): a workspace key (or one built from `${...}`) in any npmrc from a start directory
+  up to `/`, the user's, or the environment starts the walk, and an npmrc the check cannot read does too.
+- Round 152 (Opus 8, Sol 8): npm's ini reader sets a key with no `=` to true (`workspaces`) and decodes a
+  quoted key's escapes (`"work\u0073paces"=true`), both reproduced with npm 11.19.1: the walk reads the
+  npmrc with npx's strict reader (npmrcKeys, now in guard.ts), so a section or a line it cannot read
+  as npm does starts the walk too.
+- Round 153 (Opus 8, Sol 8): an npmrc may name another npmrc (`userconfig=.cfg/rc`, `globalconfig=`) whose
+  `workspaces=true` the walk never read (reproduced with npm 11.19.1): `userconfig` and `globalconfig`
+  keys or variables start the walk too; the default global npmrc is read, and so is `<prefix>/etc/npmrc`
+  for a `prefix` (one the check cannot place starts the walk); an npmrc that is not a regular file (a
+  FIFO) is not read but sends the walk on.
+- Round 154 (Opus 7, Sol 8): a prefix naming itself looped (a hang), npm reads a relative prefix from where
+  it runs and cuts a value at `;` or `#`, and a command-line prefix moves the global npmrc too: only an
+  absolute (or `~/`) prefix of plain characters is placed, each read once (any other starts
+  the walk); `<dir>/etc/npmrc` is read for every start directory (`--prefix`, `-C`, `--dir`, `--cwd`
+  included; one the check cannot place starts the walk); and the global npmrc beside each node on the
+  PATH is read, as opencode's own program is not the node npm runs under.
+- Round 155 (Opus 9, Sol 8): npm's global prefix is `PREFIX` where the environment sets it, and `DESTDIR`
+  goes in front of the default one: an inherited `PREFIX` is placed as a prefix is, an inherited
+  `DESTDIR` starts the walk, and npm's builtin config (`npmrc` in its package directory) is read too.
+- Round 156 (Opus 9, Sol 10): npm expands `~/` only, so a bare `~` prefix is a directory named `~` where it
+  runs (reproduced with npm 11.19.1): only `/...` and `~/...` are placed; a bare `~` starts the walk.
+  Known and accepted: corepack's and other wrappers' npm resolve to the wrapper, not npm's own builtin
+  config; PATH entries that are not absolute are not looked through.
+- Round 157 (Opus 9, Sol 10): npm resolves a `~/` prefix's rest from home, so `~//abs` is `/abs`
+  (reproduced with npm 11.19.1): a `~/` whose rest is absolute is not placed and starts the walk.
+- Round 159 (Neon 7, after Opus 10 and Sol 10 in round 158): a directory option starting with `~` was
+  placed under the call's directory (`make -C ~/proj/sub -f ../../out/Makefile` ran an outside Makefile;
+  `npm test --prefix=~/proj/sub` ran a planted `.bin/node`), and two `"packages"` keys in the object form
+  of `workspaces` hid a list: a directory starting with `~` is not placed (the decider's) in the build
+  tools' directory scan, the global-options re-check and the npm walk, two decoded `packages` keys
+  are the decider's, the workspace lists are read only from regular files, and an npmrc `prefix` key
+  with no `prefix=` line starts the walk.
+- Round 161 (Neon 8, after Opus 10 and Sol 10 in round 160): the judged text shows arithmetic as `0` and
+  drops a descriptor copy, so `: $((TERM=1)); ssh host env`, `ssh host $((-4)) env` and `ssh host id <&3`
+  reached the model where main asked: where the text that runs holds `$((`, `((` or `<&N`, or a
+  variable is assigned unseen, ssh keeps its ask; a `~` after the target is local data sent; pnpm's
+  `--workspace-root` joins the walk's prefix list.
+- Round 163 (Neon 7, after Opus 10 and Sol 10 in round 162): nopt takes `null` as `--no-workspaces`' value
+  (`npm version patch --no-workspaces null` reinstalled the tree, reproduced with npm 11.19.1), and an
+  assigning expansion in a wrapper's option before ssh (`exec -a"${NO_COLOR:=$S}" ssh host env`) was
+  read by no ssh check: `null`/`undefined` cancel workspaces-off and only words before `--` name them;
+  any `${x:=}` beside ssh, any run-time word or glob in ssh's own command, and a process substitution
+  keep ssh's ask.
+- Round 165 (Neon 8, after Opus 10 and Sol 10 in round 164): an option that takes a value takes
+  `--no-workspaces` as it (`npm version patch --loglevel --no-workspaces` reinstalled the tree, reproduced
+  with npm 11.19.1): workspaces count as off only where every other option word is one of npm version's
+  flags that take none; and the `--env-file` exemption holds only for a dotenv file in the project
+  (`../.env`, `~/.env` stay credential reads).
+- Round 166 (Opus 8, Sol 10): uv and the other python project managers find the project and its
+  environment from where they run, so `cd /tmp/x && uv run pytest` ran a temp `.venv` that `--project
+  /tmp/x` asked about: uv, poetry, pdm, hatch, pipenv, tox and nox run in a temp directory outside the
+  project go to the decider. Open, the maintainer's to decide: other runners in a temp subdirectory
+  (`make -C /tmp/x`, `pytest /tmp/x`, `npm test --prefix /tmp/x`, `cargo test --manifest-path
+  /tmp/x/Cargo.toml`) allow, as isLocal counts a temp directory as the session's own.
+- Round 167 (Opus 8, Sol 10): tox's own directory options (`--root`, `--workdir`, `--conf`) and nox's
+  (`--envdir`, `--noxfile`) point them at a temp project as `cd` did: they are read as uv's `--project` is.
+- Round 168 (Opus 8, Sol 8): and their short spellings, tox's `-c` and nox's `-f` (`tox -rc /tmp/x/tox.ini`,
+  `nox -f projlink/noxfile.py`): read in any cluster, attached or `=` form, as the long ones are. These name a
+  place, not an interpreter, so they are read for a temp directory only (round 167 had put them among
+  the interpreter options, which sent an in-project `tox -c tox.ini` to the decider).
+- Round 170 (Neon 8, after Opus 10 and Sol 10 in round 169): uv's config file, find-links and indexes name a
+  place it resolves and builds from (`uv lock --config-file /tmp/x/uv.toml`, `-f /tmp/x`, `-i file:///tmp/x`),
+  and `uv pip compile` its files: read as place options (a `name=` and `file://` taken off), for a temp
+  directory.
+- Round 171 (Opus 8, Sol 8): `file:/tmp/x` with one slash, `FILE:`, an index name before a bare path
+  (`--index mine=/tmp/x`), an option between `pip` and `compile`, and an attached `-c`/`-b`: a `name=` and
+  any `file:` are taken off (a file URL naming no absolute path is the decider's), `compile` is found
+  past options, and an attached short option's value is read.
+- Round 172 (Opus 8, Sol 8), closed bluntly as the reading circled: a global option's value before `compile`
+  (`uv pip --color auto compile`), clusters (`-qe/tmp/x`) and dotted index names (`--index my.idx=/tmp/x`):
+  every word of a uv call is read for a temp place (the word, after its first and last `=`, from its first
+  `/`, any `file:` taken off).
+- Round 174 (Neon 7, after Opus 10 and Sol 10 in round 173): the global-options re-check judged the call only
+  at the moved directory and chained a second directory option, where main asked (`npm --prefix src pack
+  ../other` ran its prepare script; `cargo -C sub -C . fmt -- --config-path gitlink/config` allowed): a
+  second directory option is no allow from it, and the words are judged where the call stands too, the
+  stricter verdict holding; and uv's attached short values with a relative or bare link (`-e./lnk`,
+  `-elnk`) are read as every suffix after the option letters.
+- Round 175 (Opus 8, Sol 10): uv's `--directory` after the subcommand moves where it resolves relative paths
+  (`cd sub && uv pip compile --directory .. -e ../evilpkg` built a package outside the project), which the
+  rules read from where the call stands: a uv call with `--directory` in any position is the decider's.
+- Round 176 (Opus 10, Sol 8): uv decodes a file URL's `%`s (`file:///R/local%20packages/p` through a link into
+  /tmp): a file URL holding `%` is not placed (the decider's); and any prefix of `--directory` counts.
+- Round 177 (Opus 10, Sol 8): a file URL's query or fragment (`file:///R/pkg#egg=demo`), which uv takes off,
+  hid a link into /tmp: a file URL holding `%`, `?` or `#` is not placed. And `uv run -mpip ...` (uv reads
+  `-m -p ip`): a cluster holding `m` after `uv run` is the decider's.
+- Round 178 (Opus 7, Sol 8): `uv run -m X` runs `python -m X` from where it stands and `uv run -s X` runs the
+  file X as python, but the runner read X as the program (`uv run -m test` ran `./test.py`; main too): they are
+  judged as python's are (`PY_MODULES` allow, any other module or script is the decider's); and uv cuts a
+  fragment off a plain path (`-e ./pkg#egg=demo`): a uv word holding `#` is not placed.
+- Round 179 (Opus 7, Sol 10): round 178 judged `uv run -m json.tool IN OUT` as python's, which allows, but
+  guard.ts reads json.tool's output only for a python program, so OUT went unchecked (`- package.json` then
+  `npm test` ran a planted script): `uv run -m json.tool` is the decider's.
+- Round 180 (Opus 8, Sol 10), closed bluntly: unittest's module names are read for a change time only for a
+  python program too (`uv run -m unittest test_h` ran a changed test file; main asked): under `uv run -m`
+  only pytest, ruff, mypy, black and isort, which guard.ts reads by their own name, are judged as python's;
+  any other module is the decider's.
+- Round 182 (Neon 6, after Opus 10 and Sol 10 in round 181): the global-options re-check dropped the model's
+  verdict, so rules.ts's own allow of `cd a/b && npm --prefix ../.. test ../outside/x` stood; a workspace
+  selector that is a link (`npm -w outlnk test`) got the re-check's allow over the place check's ask; uv
+  strips extras (`-e ./pkg[dev]`); `uv pip compile -` reads stdin: the re-check's classify (or no verdict)
+  is kept as a classify rule, a selector that is a link is not placed, a uv word holding `[` is not
+  placed, and a uv call with `-` is the decider's.
+- Round 183 (Opus 8, Sol 10): uv reads standard input through an option's value `-` too (`--override=-`,
+  `-c-`); and npm, pnpm and yarn run a script from the package's root, just a recipe from the justfile's
+  (`cd src && npm test ../outside/x` ran outside code, reproduced with npm 11.19.1): a uv word whose value
+  is `-` is the decider's, and so is an npm-family or just word with a `..` part.
+- Round 184 (Opus 8, Sol 8): a `..` inside an attached value (`npm test -- -r../outside/h.js`, reproduced with
+  npm 11.19.1) or in a variable the call assigns (`p=../x; npm test -- "$p"`): a `..` anywhere in the word,
+  or in it with the call's variables expanded, is the decider's. A word built at run time keeps its allow
+  (a program's own arguments, by design).
+- Round 185 (Opus 8, Sol 8), closed at the root of the class: npm, pnpm and yarn run a script from the package
+  root and just a recipe from the justfile's, so every relative word, not only `..`, is read from another
+  place (`cd src && npm test lnk/x.test.js` through a root link; reproduced with npm): where the call
+  stands holds no package.json (justfile), every word but the subcommand, the script and plain flags is
+  the decider's. `exec`, `dlx`, `create`, `init` and `bun test` run where the call stands.
+- Round 186 (Opus 7, Sol 8): the root check skipped an unknown directory (`(cd src; npm test lnk/x)`, reproduced),
+  a selector after the subcommand (`npm test -w packages/a lnk2/x`, `-ws`, `--prefix`, `pnpm -C`, `-F`, `-r`,
+  reproduced), a justfile named in another case (`JustFile`), and attached short values (`-cconfig`): it
+  now applies where the directory is unknown or a selector moves the script too, finds a justfile in any
+  case, and counts only `--word` and a one-letter `-x` as plain flags (the selector and its value aside).
+- Round 187 (Opus 7, Sol 8): a script's own `--filter lnk/x` after `--` was taken for a selector, pnpm's `-w` and
+  `--workspace-root` (no value; the root) were read as npm's `-w <name>`, just's `-f`/`--justfile`/recipe path
+  and yarn's `run -T` move the script too: selectors are read only before `--`, by each manager's own
+  table, and just with another justfile or a recipe path counts as moved.
+- Round 188 (Opus 7, Sol 7), closed bluntly as the package-root reading circled: pnpm and yarn give the script
+  every option after its name (`pnpm run test --filter lnk/x`), npm's `-C` is `--prefix` (reproduced), a
+  yarn script named with `:` may run in the workspace that defines it, and just runs a module's recipe from
+  the module's directory (`just foo::test lnk/x`): pnpm's and yarn's selectors count only before the first
+  operand, npm's `-C` is a selector, a yarn `:` script counts as moved, and every just call counts as
+  moved (a recipe's arguments, but plain flags and run-time words, are the decider's; an accepted over-ask).
+- Round 189 (Opus 7, Sol 10): an unquoted variable the call assigns (`p=lnk/x; cd src && npm test -- $p`) was
+  dropped as a run-time word, and a workspace chosen by the project `.npmrc` (`workspace=packages/a`) did not
+  count as moved (both reproduced with npm): words are read with the call's variables expanded, and an
+  npmrc workspace key from where the call stands up to `/`, or an `npm_config_workspace*` variable, counts
+  as moved. bun's selectors, like pnpm's and yarn's, are its own only before the first operand.
+- Round 190 (Opus 7, Sol 10): round 189's npmrc read was a plain pattern, so a quoted, escaped key
+  (`"work\u0073pace"=a`) and an npmrc naming another (`userconfig=ws.rc`) still moved the script (reproduced with
+  npm): the package-root check reads npmrc files with npmrcKeys (moved into rules.ts, guard.ts and
+  decide.ts import it), counting a workspace, userconfig, globalconfig or `$` key, an unreadable line or a
+  file that is not regular, from where the call stands up to `/` and the user's own.
+- Round 191 (Opus 8, Sol 10): yarn classic's `.yarnrc` takes `--cwd packages/a`, which moves the script as npm's
+  npmrc workspace does: a `.yarnrc` from where the call stands up to `/`, or the user's, holding `cwd` or
+  not a regular file, counts as moved.
+- Round 192 (Opus 8, Sol 10): yarn reads a quoted token as JSON (`"--\u0063wd"`) and other rc files
+  (`~/.config/yarn/config`, `~/.yarn/config`, `/etc/yarn/config`, `/etc/yarnrc`, `$YARN_CONFIG`): those are
+  read too, a quoted or escaped key (a line's first token) in any counts as moved, and `YARN_CONFIG` set at all
+  does (a quoted value, as yarn writes them, does not).
+- Round 193 (Opus 8, Sol 10): a yarn rc key need not start its line (`a, "--\u0063wd" packages/a`, pairs on one
+  line), and yarn reads `~/.config/yarn` whatever XDG_CONFIG_HOME says: a `\`, a `,`, a quoted key or more
+  than two tokens on a line outside a comment, or `cwd` anywhere, counts as moved, and both the XDG and
+  the `~/.config` paths are read.
+- Round 194 (Opus 8, Sol 10): yarn loads the rc file `--use-yarnrc` names from any place in the call, past `--`
+  too, whose `yarn-path` runs a program and whose `--cwd` moves the script: `--use-yarnrc` in any place asks,
+  as npm's `--userconfig` does.
+- Round 195 (Opus 8, Sol 8): a variable holding `--use-yarnrc` (`x=--use-yarnrc; yarn test -- "$x" f`), and
+  pnpm's root found by `package.yaml`, `package.json5` or `pnpm-workspace.yaml`: yarn's words are read
+  expanded and a yarn word still built at run time asks (yarn reads every word for that option); pnpm's
+  root check counts its other manifests and its workspace file.
+- Round 196 (Opus 9, Sol 8): `pnpm exec -r pytest t.py` (and `--recursive`, `--filter`, `-w`, `--parallel`
+  among exec's own words) runs the command in each package it picks, where the checks did not read its
+  words (main allows it too); and npm passes over a `package.json` that is not a regular file (a directory,
+  a FIFO, a dangling link), `cd src && npm test lnk/x.test.js` with `src/package.json/`: a pnpm exec with a
+  selector is the decider's (closed bluntly), a selector also ends the runs-here relief for `exec`/`dlx` in
+  the moved check, and a non-regular `package.json` from where the call stands up to `/` counts as moved.
+- Round 197 (Opus 8, Sol 10): pnpm's `exec` changes to the package root it finds before it runs (unlike
+  `npm exec` and `pnpm dlx`), `cd src && pnpm exec vitest run lnk/x.test.ts` (main allows it too): pnpm exec's
+  whole line goes to the moved check, with its program as its own word, so the words after the program ask
+  where the call stands below the root (an over-ask for a subcommand word, `pnpm exec vitest run`, accepted).
+- Round 198 (Opus 8, Sol 10): tox finds its config where the call stands or above and runs its commands from
+  the config's directory, `cd src && tox -- lnk/x.py`, `-- ../tests/t.py` (main allows it too); hatch runs from
+  its project's root as well: closed bluntly with `rootedRunner`. Where the call's directory holds no config
+  of the tool's own but one above does, where it is not known, or where an option names the config or
+  project, every word handed on (tox's after `--`, hatch's after its subcommand and `run`'s script) but a
+  plain flag or a run-time word is the decider's.
+- Round 199 (Opus 8, Sol 8): tox passes over a `setup.cfg` without `[tox:tox]` and a `pyproject.toml` without
+  `[tool.tox]` (a package's own in a monorepo, `cd pkg/a && tox -- lnk/x.py`), and hatch over a lone
+  `hatch.toml`: where the call stands counts as the root only for a regular `tox.ini` with a `[tox]` section
+  (tox) or a `pyproject.toml`/`setup.py` (hatch); any config file counts above (over-asks accepted).
+- Round 200 (Opus 8, Sol 10): argparse takes a prefix of tox's `--root`/`--conf`, `cd src && tox --roo .. --
+  lnk/x.py`; and nox changes to its noxfile's real directory, `cd src && nox -f ../noxfile.py -- lnk/x.py`
+  (main allows both): a prefix of three letters or more counts as the option in `rootedRunner`, and nox
+  joins it, moved by `-f`, a cluster holding `f`, a prefix of `--noxfile`, a linked `noxfile.py` where the
+  call stands, or an unknown directory; the words after `--` are then the decider's.
+- Round 201 (Opus 8, Sol 10): cargo starts each test or bench binary in its package's manifest directory and
+  go test each test binary in its package's directory, `cd src && cargo test --test golden -- lnk/config`,
+  `cargo test -p a -- lnk/config`, `go test ./pkg -args lnk/config` (main allows them too): closed bluntly in
+  `rootedRunner`. cargo is moved by a package selector (`-p`, `--package`, `--manifest-path`, `--workspace`,
+  `--all`, `--exclude`, `-C`), a call's directory without a regular Cargo.toml or with a workspace one, or an
+  unknown directory; go by any package but `.`. The words handed to the binary (cargo's test-name words and
+  those after `--`; go's after `-args`, and an unknown `-x=value`) but a plain flag, a numeric `--x=N` or a
+  run-time word are then the decider's (an over-ask for a test name at a workspace root, accepted).
+- Round 202 (Opus 8, Sol 7): go's own parser hands the binary more than `-args` gives (`--` and all after it,
+  an unknown flag and all after it, `./pkg -config lnk/config`, and a word after a flag that follows the
+  package list, `./pkg -v lnk/config`); TOML allows `[ workspace ]` and dotted keys; cargo takes `-qp other`.
+  go's words are read as its parser splits them; any `workspace` outside a comment in the call's Cargo.toml,
+  and any short cluster holding `p` or `C`, count as moved.
+- Round 203 (Opus 8, Sol 8): every `-test.X` flag read as go's own (`go test ./pkg -test.config=lnk/config`),
+  and a flag go knows but the table did not (`-fullpath`, `-modcacherw`, `-artifacts`) ending the walk before
+  the packages (`go test -fullpath ./pkg -- lnk/config`): go's tables now list a flag taking a value and one
+  not (`-pgo`, `-buildmode`, `-compiler`, `-gccgoflags`, `-installsuffix` take one), a `-test.X` is known
+  only where `-X` is, and an unknown flag ending the walk counts as moved.
+- Round 204 (Opus 8, Sol 8): go's `-args` may be a flag's value (`go test -skip -args ./pkg -args lnk/config`),
+  go knows `-test.X` only for the flags it passes to the binary (`-test.o`), and `meson test -C build` changes to
+  build before its tests run (`--test-args lnk/config`; main allows it too): `-args` is found in the walk past
+  skipped values, `-test.X` is known only for go's passed flags, and meson with a directory option beside a
+  `--test-args` word is the decider's.
+- Round 205 (Opus 8, Sol 10): meson's argparse reads `-vC build` as `-v -C build`, `meson test -vC build
+  --test-args lnk/config`: any short cluster holding `C` counts as meson's directory option.
+- Round 206 (Opus 10, Sol 8): TOML reads an escaped key, `["\u0077orkspace"]`, as `workspace`: any `\` outside
+  a comment in the call's Cargo.toml ends cargo's runs-here relief too.
+- Round 207 (Opus 10, Sol 10): nothing blocking; to the Neon gate.
+- Round 208 (Neon 6): seven holes in the moved-runner closes (main allows them too): decide.ts's re-check
+  dropped pnpm's `--parallel`/`--sequential` (and npm's `--include-workspace-root`) from the selectors it
+  keeps; hatch's handed words were read through its own value options and a `pyproject.toml/` directory held
+  the root; go's `-C` after the packages is the binary's; `-clnkfile` read as a plain flag; pnpm's manifests
+  as directories; npm's nopt folding (`--no-no-workspaces`, `--no-workspace=a`) and its global config
+  (`<prefix>/etc/npmrc`, the PATH's node and npm); nox's posargs without `--`. Closed bluntly: those
+  selectors are kept; hatch hands every word after its subcommand (and `run`'s script), and a manifest
+  holds the root only as a regular file; go's `-C` is its own only as the first flag; only `--word`,
+  `--word=N` and a one-letter `-x` are plain in `rootedRunner` (go's flag package reads `-clnkfile` as one flag
+  name, so a single-dash word stays plain for go); any non-regular pnpm manifest counts as moved; an npm or
+  pnpm option word that folds as nopt does (dashes, case, `_`, `no-` prefixes) to a prefix of a selector's
+  name counts as moved (but `--no-workspaces`/`--workspaces=false`), and the moved check reads
+  npm's global config as guard.ts's walk does; nox, once moved, hands every word but its place options'
+  values (session names over-ask, accepted).
+- Round 209 (Opus 8, Sol 10): a moved nox reads a relative `--envdir` from the noxfile's directory and reuses
+  the virtualenv there (`nox -f sub/noxfile.py -r --envdir envs`; main allows it too): once nox is moved, any
+  `--envdir` (a prefix too) is the decider's.
+- Round 210 (Opus 10, Sol 10): nothing blocking; to the Neon gate.
+- Round 211 (Neon 7): nopt takes a word after `--no-workspaces` as its value (`npm test --no-workspaces false
+  lnk2/x`, workspaces on); npm reads `<prefix>/etc/npmrc`, which the moved check did not read at the prefix the
+  re-check judges at (`npm --prefix sub test lnk2/x` with `sub/etc/npmrc` naming a workspace); just hands options
+  after the recipe to the recipe (`cd src && just test -d lnk/x`). All three also allow on main. The off
+  spelling holds only where the next word is not `true`, `false`, `null` or `undefined` (any case) nor a run-time word; the call's own `etc/npmrc` is read;
+  just's own options count only before the recipe, as pnpm's, yarn's and bun's do.
+- Round 212 (Opus 10, Sol 10): nothing blocking; to the Neon gate. Known (rare spelling): a glob in the word
+  after `--no-workspaces` (`fals?` with a file named `false`).
+- Round 213 (Neon 6): `bun run --config bunfig.toml printenv` took the option's value for the target, which
+  exists, so the system command was never judged (main allows it too); bun's `--workspaces`, `--parallel`,
+  `--sequential` and attached `-Fa` were not selectors in the moved check; just's first word may be a
+  `VAR=value` override or a module path (`cd src && just VAR=lnk/x`, `just lnk/x`), which the moved check
+  took for the recipe. An option between `bun run` and its target but a known no-value flag or an attached
+  `--x=value` asks; bun's selectors are added; only a plain recipe name is just's own word.
+- Round 214 (Opus 10, Sol 10): nothing blocking; to the Neon gate. Known: `bun test --inspect=0.0.0.0` (README,
+  network); `bun run --cwd=X <script>` matching the script against the call's own package.json.
+- Round 215 (Neon 6): a moved runner runs a path program from its root (`cd src && pnpm exec ./pytest`,
+  `hatch run ./pytest`); cargo's `-m` is `--manifest-path` (`cargo test -m sub/Cargo.toml -- lnk2/config`,
+  `-qm`; reproduced with cargo); just's `-E`/`--dotenv-path` before the recipe (its value read as the recipe,
+  the file loaded from the justfile's directory). All also allow on main. A word with a `/` is never a moved
+  runner's own (hatch's script word too); `m` joins cargo's selector letters; any just option before the
+  recipe but its directory and justfile options and a few no-value flags is the decider's, the walk skipping
+  `-f`'s and `-d`'s values itself.
+- Round 216 (Opus 10, Sol 10): nothing blocking; round 215's just close over-asked just's read-only listings
+  (`just --list`, `-l`, `--summary`, `--show default`), which main allows: they join just's own options.
+- Round 217 (Opus 10, Sol 10): nothing blocking; to the Neon gate.
+- Round 218 (Neon 7): a runner (`hatch run`, `pdm run`, `pipenv run`, `uv run`, `poetry run`, `pnpm exec`) may
+  resolve its command to a project script or env binary first, so `hatch run test AGENTS.md` with a `test`
+  script was judged as POSIX `test` and its words were never read; and pdm finds its project upward and runs a
+  script from a `working_dir` (`cd src && pdm run pytest lnk/x.py`). Both also allow on main. The command's
+  words are read as the runner's own place words too, whatever the command's name; pdm joins `rootedRunner` as
+  hatch is read, and a `working_dir` in the call's own pyproject.toml counts as moved.
+- Round 219 (Opus 8, Sol 8): TOML reads an escaped key, `"working\u005fdir"`, as `working_dir` (main allows it
+  too): as for cargo's Cargo.toml (round 206), any `\` outside a comment in the call's pyproject.toml counts as
+  moved for pdm. Known: `bundle exec` is the one runner outside PROJECT_TOOLS (`bundle exec test lnk/x`, rare).
+- Round 220 (Opus 8, Sol 8): a `#` inside a TOML string (`_ = { env = { C = "#" }, "working\u005fdir" = "sub" }`) hid
+  the escaped key from round 219's comment exemption: any `\` anywhere in the call's pyproject.toml (pdm) or
+  Cargo.toml (cargo, and `workspace` anywhere) counts as moved (a backslash in a comment over-asks, accepted).
+- Round 221 (Opus 8, Sol 10): tox's `changedir` (`change_dir` in tox.toml) runs its commands from another directory
+  (`cd w && tox -- lnk2/x.py` with `changedir = sub`; main allows it too): a tox config where the call stands
+  (tox.ini, tox.toml, setup.cfg, pyproject.toml) holding either name in any case, or a `\`, counts as moved; a
+  tox.toml where the call stands counts as tox's root.
+- Round 222 (Opus 8, Sol 10): round 221's tox.toml root reopened round 198 (tox before 4.21 does not read tox.toml,
+  and a later one skips one that does not parse, walking on to the tox.ini above): a tox.toml where the call
+  stands is no root again (an over-ask on tox 4.21+, accepted).
+- Round 223 (Opus 8, Sol 10): tox skips a tox.ini it cannot decode (a Latin-1 byte in a comment) and walks on to
+  the one above; Node's utf8 read replaced the byte and the `[tox]` test held: the tox.ini is decoded as strict UTF-8.
+- Round 224 (Opus 8, Sol 10): the moved-runner checks read the tree as it stands before the call, so a call that
+  removes the runner's manifest first (`cd t/w && rm package.json && npm test lnk2/x.js`, reproduced with npm)
+  sent the runner up to the one above unseen. Closed bluntly in evaluateParsed: a call that removes (rm,
+  unlink, rmdir, a mv or git rm/mv source) a runner's manifest or config by name, or anything through a glob or
+  a run-time word, and runs a runner the moved checks read, is the decider's (`rm *.log && npm test`
+  over-asks, accepted). Known (README gap, by name): `~/.s3cfg`, `~/.config/sops/age/keys.txt` and the like.
+- Round 225 (Opus 8, Sol 8): round 224's list of removers missed a compressor (`gzip package.json`, reproduced with
+  npm), `shred -u`, nested code (`bash -c 'rm package.json'`, `eval`) and a removed directory (`rm -rf w && mkdir w`).
+  Closed bluntly as the removers circled: a call holding any command outside a short list that removes nothing
+  (cd, echo, ls, cat, mkdir, the runners and dev tools themselves, wrappers around them...) counts every runner in
+  it as moved (rules.ts `changesTree`, `scope.treeChanged`): only the words a runner hands on go to the decider, so
+  `rm -rf dist && npm run build` keeps its allow, and `git status && cargo test foo` over-asks (accepted).
+- Round 226 (Opus 8, Sol 8): round 225's wrapper test took any later safe-looking word (`env rm -rf package.json
+  test`, `nice rm -rf w test`), and a listed runner's launcher ran an unlisted program (`uv run rm package.json`,
+  `pnpm exec rm`, `poetry run gzip tox.ini`, `uv run sh -c '...'`): the program a wrapper runs (past its options,
+  assignments and durations) and the program a launcher runs (`uv run`, `uvx`, `npx`, `npm exec`/`x`, `pnpm
+  exec`/`dlx`, `pnpx`, `bunx`, `bun x`, `yarn exec`/`dlx`, `poetry`/`pdm`/`hatch`/`pipenv run`) are judged instead.
+- Round 227 (Opus 8, Sol 8): a launcher's option took the next word as its value (`uv run --group test rm
+  package.json`), and listed programs empty a directory (`python3 -m venv --clear w`, reproduced with npm; `uv venv
+  --clear`; `pytest --basetemp=.`): an option without `=value` before a launcher's program leaves it unknown (not
+  safe), and any `python -m`, `uv venv` and pytest's `--basetemp` count as tree changes. Known: `uv export -o tox.ini`
+  is not read as a write of tox.ini (contrived).
+- Round 228 (Opus 8, Sol 10): listed tools remove through an option (`tox --devenv w`, `go mod vendor -o w`, `eslint
+  --cache-location package.json` without `--cache`): closed bluntly, in a call of more than one command any option
+  word on a listed runner or dev tool counts as a tree change (shell utilities keep theirs; `cargo build --release &&
+  cargo test foo` over-asks, accepted).
+- Round 229 (Opus 8, Sol 10): a listed tool's own subcommand deletes a fixed directory with no option word (`cargo
+  vendor`, `cargo clean`, reproduced with cargo and npm; `go mod vendor`): in a call of more than one command, a
+  subcommand of npm, pnpm, yarn, bun, cargo, go, uv, poetry, pdm, hatch, pipenv, tox or meson other than one that
+  builds, tests or runs counts as a tree change.
+- Round 230 (Opus 8, Sol 10 limited): yarn's and bun's `run` runs a dependency's binary where no script has the name
+  (`yarn run rimraf vendor`): a word after it but a common build, test or run script name is judged as the program
+  launched (`yarn run format && ...` over-asks, accepted). The tree check reads only calls of two or more commands
+  (a lone `bun run src/index.ts` keeps its allow); nested code is read at its own level.
+- Round 231 (Opus 8, Sol 10): the tree check read a program word by its basename, so a project script named like a
+  listed tool (`script/test`, `bin/cat`, `bin/npm`; reproduced with npm) counted as removing nothing: a program word
+  with a `/` is a tree change. Known (two tool calls racing): a background `(sleep 3; rm package.json) &` before a
+  later call.
+- Round 232 (Opus 10, Sol 10): nothing blocking; to the Neon gate.
+- Round 233 (Neon 7): a subshell's `cd` leaves the rules' directory unknown, where tempPython skipped a relative place
+  or interpreter (`(cd t/sub && uv run -p py pytest)`), and guard.ts placedReads worked out the decider's verdict where
+  it runs but kept it only for "outside the project"; bash's `cd` is logical, so `cd link && cd ..` goes back through
+  the link's name while the rules followed the real path (reproduced with bash and npm), `cd -P` the other way. Main
+  allows all of these. placedReads keeps an in-project classify where it runs (but where the call's own words are
+  built at run time, `x=$(cd sub && pwd)`); an option's relative value or an interpreter not a plain version is the
+  decider's where the directory is unknown; a `cd` that crosses a link, or `-P`, leaves the directory unknown.
+- Round 234 (Opus 10, Sol 8): a literal `$` anywhere in the call (`--junitxml='report$.xml'`) dropped placedReads'
+  kept verdict, and a bare `python` passed as a version where the directory is unknown, though uv takes a local
+  file of that name for a path: only a command substitution (`$(`, a backtick) drops the verdict, and only a plain
+  version (`3.12`, `cpython@3.12`) passes there. Known over-ask: a `cd` into any linked directory leaves it unknown.
+- Round 235 (Opus 10, Sol 10): nothing blocking; to the Neon gate.
+- Round 236 (Neon 7): placedReads dropped its verdict for any program word holding `$(`, `(cd t/sub && ninja -j$(nproc)
+  -C . -C .. -f lnk/build.ninja)` (ctest, nox too), and a quoted or escaped literal `$` passed the moved-runner checks
+  as a run-time word, `cd src && npm test 'lnk/$id.test.ts'` (reproduced with bash; pnpm, cargo, go, tox, hatch, pdm,
+  just too). Main allows both. placedReads drops it only for a call of nothing but assignments; a build tool's
+  directory option where the directory is unknown, and an attached short value (`-fnoxlnk`), are the decider's;
+  tempPython and rootedRunner take the caller's run-time marks, so only a word bash builds at run time keeps the
+  relief; decide.ts's judgeAt keeps a word's expansion live (double-quoted) as the call had it.
+- Round 237 (Opus 8, Sol 8): the run-time mark was kept by text, so a literal shared it with an equal expanded word
+  (`--expected 'lnk/$id.json' --actual "lnk/$id.json"`); and a variable the call assigns where the check does not
+  follow it (`cd src && f=lnk/x && npm test -- $f`, any `( ... )` in the call; reproduced with bash and npm) passed as
+  a run-time word, for the `..` check too. A text is run-time only where every occurrence is, and only from variables
+  the call never sets; the `..` check counts a variable the call sets but the check did not expand. judgeAt keeps
+  live only a plain variable reference or an emptied `$()`; a literal backtick or `$(text)` stays quoted.
+- Round 238 (Opus 8, Sol 10): a run-time word may hand on the call's own literal, `${f:-lnk/x.test.js}`, `"$f"lnk/x`,
+  `$(true)lnk/x` (reproduced with bash and npm): only a whole word that is one plain reference (`$f`, `${f}`) to a
+  variable the call never sets keeps the relief.
+- Round 239 (Opus 8, Sol 10): a plain reference to a variable the environment or bash gives a value, `npm test -- $USER`
+  with a link named after it (reproduced with bash and npm), kept the run-time relief, and from the root a script's
+  run-time argument was never placed: the relief needs a name neither the environment nor bash sets (BASH_SETS gains
+  HOSTNAME, HOSTTYPE, MACHTYPE, OSTYPE, MAILCHECK, PS1-PS4, IFS, HISTFILE...), and a script's argument from the
+  environment is placed by its value (`npm test -- "$HOME"` now asks, outside the project).
+- Round 240 (Opus 8, Sol 8): the shell's environment is not this process's (opencode sets `OPENCODE_SESSION_ID`,
+  `AI_AGENT`, bash a default `TERM`; reproduced with bash and npm), and an unquoted environment value splits into
+  several words (`npm test -- $TEST_FILES`). Closed bluntly: a moved runner keeps no run-time relief at all (`cd src &&
+  npm test -- "$f"` is the decider's, an over-ask); a script's argument naming a variable opencode or bash gives the
+  shell is the decider's, one whose environment value holds a glob too, and each word of a value is placed.
+  (Project review 5's `npm run -w pkg test -- "$pattern"` allow becomes an ask with it: a workspace selector moves
+  the script; cargo with no Cargo.toml anywhere counts as not moved, it fails.)
+- Round 241 (Opus 8, Sol 8): at the root a script's argument with an operator or text beside an expansion was never
+  placed, `npm test -- "${f:-lnk/x.test.js}"` (reproduced with bash and npm), `"${HOME%/}/.cache"`, `"$f"lnk/x`: it is
+  read as bash makes it (defaults and alternatives taken, the environment's values filled in, unset ones empty) and
+  each word of the value placed; another `${...}` operator, a substitution beside other text, or a variable the call
+  sets unseen is the decider's. A whole-word substitution keeps round 190's relief. The positionals (`"$@"`, `$1`)
+  read as empty, but where the call sets them (`set -- x`, `set x`) they are the decider's (main allows that too).
+- Round 242 (Opus 7, Sol 8): the value read in round 241 was placed whole, so an option's value inside it was not,
+  `npm test -- --config="${f:-lnk/jest.config.js}"`, `-c"${f:-...}"`: each word of the value now goes through the
+  reading a written word does. And the positionals come in by more ways than a `set` word the check sees, `command set
+  --`, `time set --`, `bash -c 'npm test -- "$1"' _ lnk/x` (reproduced with bash and npm; main allows them too):
+  closed bluntly, a positional in a script argument is the decider's. Accepted over-ask: `npm test -- "$@"` in a call
+  that sets none (project review 3's allow becomes an ask).
+- Round 243 (Opus 8, Sol 8): the value read in round 241 skipped the written word's spelling gate, `npm test --
+  --config="$CFG"` with `CFG='{"rootDir":"\u006cnk"}'`: a value with a quote, a backslash or a `~user` is the
+  decider's. And this process's environment is not the sandboxed shell's (envKept drops secrets and long values), so
+  `${MY_TOKEN:-lnk/x}` takes its default there (reproduced with lockwrite): a `-` or `=` operator on a variable this
+  process holds is the decider's.
+- Round 244 (Opus 8, Sol 8): round 243's "`+` and a plain reference only give the shell less" holds only for a
+  whole word: `${MY_TOKEN}lnk/x`, `${MY_TOKEN:+src/}lnk/x`, with the value dropped, leave `lnk/x`, another path.
+  Closed bluntly: a variable this process holds, in a script argument, is the decider's under any operator or beside
+  any text; only a word that is the one plain reference keeps its relief. Accepted over-asks: `"$HOME/x.test.js"`,
+  `"${CI:+--ci}"` in a script argument.
+- Round 245 (Opus 10, Sol 10), no fix. Neon's gate (round 246) could not run (quota); the user chose Mythos alone.
+- Round 246 (Mythos 7): the value read in rounds 241-244 met the place checks but not the credential check,
+  `npm run dev -- --env-file="${E:-.env}"`, `cargo run -- "${CFG:-.env}"`: each word of it (after `=` and an attached
+  short option too) meets `secretIn`/`globSecret`. A moved cargo's clippy hands rustc its words past `--` from the
+  package's directory (`cd src && cargo clippy -- @lnk/args`, reproduced with cargo 1.99): read as `cargo test`'s are,
+  a lint level's value kept. pytest joins a relative `pythonpath`/`cache_dir` override to its rootdir (`cd src &&
+  pytest -o pythonpath=..`): placed only where the call's directory holds a pytest.ini and no word may move the
+  rootdir (an operand, `-c`, `--rootdir`, `-p`), else the decider's (accepted over-ask: a project whose pytest config
+  is in pyproject.toml). And `AUTOMODE_*` names join the shell-given ones; any `+` operator in a script argument is
+  the decider's.
+- Round 247 (Opus 8, Sol 8): the pytest close held only for the program named `pytest`; `cd src && python3 -m
+  pytest -o pythonpath=..` and `uv run -m pytest` came in under another name: every name pytest comes in by.
+- Round 248 (Opus 8, Sol 10): a credential file attached to a written short option, `npm run dev -- -e.env`,
+  `-ve.env`, `-e@.env` (reproduced with npm and a parseArgs script; main allows it too), was read by its basename
+  only: for the runners that hand words to a program whose options the check does not know (npm-family, bun, cargo,
+  go, uv, deno), the rest after each of the option's leading letters is held to the credential names, as round 246
+  reads a run-time value. A known tool's letters keep their own reading (`git commit -mt.env` is a message).
+- Round 249 (Opus 8, Sol 8): round 248's reading held only for its runner list (`python3 app.py -e.env`, `./run.sh
+  -e.env`, `poetry run`, `tox -- -e.env`, `make run ARGS=-e.env`, reproduced with argparse and parseArgs scripts), and
+  a value built at run time was read after the first letter only (`-ve"${E:-.env}"`): one reading (rules.ts
+  `shortTailSecret`) for both, for every program but the tools whose letters take text (`SHORT_TEXT_TOOLS`: git, date,
+  hexdump, the grep family, sed, awk, jq, yq, printf, echo), and a make variable's `-` value too. Accepted over-asks:
+  a program's own attached option whose rest happens to be a credential name, `pytest -c.env`.
+- Round 250 (Opus 8, Sol 8): the `NAME=` reading held only for a plain name and `=` (`ARGS+=-e.env`, `ARGS:=`,
+  `test.args=`), and only for a written word (`npm run dev -- ARGS=-e"${E:-.env}"`): `shortTailSecret` drops any
+  assignment prefix before a `-` itself, for both readings.
+- Round 251 (Opus 10, Sol 10), no fix.
+- Round 252 (Mythos 7): a workspace member's clippy runs rustc from the workspace root (`cd crates/a && cargo
+  clippy -- @lnk/args`, reproduced with cargo): for clippy a Cargo.toml above the call's directory counts as moved. A
+  pytest operand after an attached value ending in `o` (`-nauto packages/a`) moved the rootdir unseen: only a
+  `name=value` right behind an exact `-o`/`--override-ini` is an override. A credential in an option's value nested in
+  another's (`--node-args=--env-file=.env`, `ARGS=--env-file=.env`, reproduced with npm) is read after the first and
+  the last `=`, as the place check reads it.
+- Round 253 (Opus 8, Sol 8): a nested value that is a list was read whole, `mocha --node-option=env-file=.env,
+  no-warnings`, `--node-args='--env-file=.env --inspect'` (pm2's form): each entry, split on a blank, a comma or a
+  semicolon, is read in full, a bare one as a name, and a URL is skipped per entry; only an option's or an
+  assignment's value (a word of code, ssh's remote command or `bash -c`'s, keeps its own readers). Accepted over-ask:
+  an option value of free text that names a credential file, `npm run dev -- -m="fix .env"`.
+- Round 254 (Opus 8, Sol 8): a list given as its own word, `npm start -- --node-args '--inspect --env-file .env'`
+  (pm2's form), was never split: any word with a blank, a comma or a semicolon is read entry by entry, for every
+  program but the text tools (gh joins them) and a word of code (a shell's, ssh's, su/sudo's, the word after `-c`,
+  `-e`, `--eval`, `--command`, `-exec`). Accepted over-ask: a free-text argument naming a credential file, `npm test
+  -- -t 'reads .env'`.
+- Round 255 (Opus 8, Sol 8): a run-time list split on blanks only (`npm test -- --file "${E:-.env,.env.local}"`,
+  mocha splits on commas): a comma or a semicolon too. And a shell's words were all taken for code (`bash run.sh
+  '--env-file .env'`): only the word after its `-c` (or a cluster ending in it, `-lc`) is code; a script's arguments
+  and the positionals after `-c code _` are read as data.
+- Round 256 (Opus 8, Sol 10): the code-option exemption held for every program (`npm run dev -- -e '.env,.env.local'`):
+  only an interpreter's or a shell's `-c`/`-e`/`--eval`/`--command`/`--exec` before its script operand takes code;
+  elsewhere the word is read entry by entry.
+- Round 257 (Opus 10, Sol 10), no fix.
+- Round 258 (Mythos 8): a credential in a variable the call sets was handed to a script unread (`A=--env-file=.env;
+  npm start -- "$A"`, reproduced with npm; `ENVS=.env,.env.local`, `V=-e; ... "$V.env"`): the credential readings take
+  the word with such a variable filled in, as the place check does.
+- Round 259 (Opus 8, Sol 10): a `file:` URL naming a credential file was skipped as a URL (`npm start -- --import
+  file:///repo/.env app.js`, reproduced with npm and node 24, which printed the file): a `file:` URL, in any case, whole
+  or after `=`, is read as its path (query and fragment dropped, `%` decoded, only an empty or `localhost` host).
+- Round 260 (Opus 8, Sol 8): the list readers skipped every entry with `://` before secretIn saw it (`mocha -n
+  import=file:///repo/.env,no-warnings`): only a scheme other than `file:` is skipped as text.
+- Round 261 (Opus 10, Sol 8): a rootless `file:` URL was read as a relative path (`npm start -- --import
+  file:home/x/alias.js`, which node reads as `/home/x/alias.js`, a link to `.env`): a `file:` URL is resolved by node's
+  own URL parser (`fileURLToPath(new URL(...))`); one it refuses, or with a host other than `localhost`, asks.
+- Round 262 (Opus 8, Sol 8): the place check still read a rootless `file:` URL as a relative path (`npm test --
+  --import file:home/x/evil.mjs`, reproduced with npm and node: the outside module ran): it is placed where node's
+  parser puts it, and one the parser refuses is the decider's. And secretIn reads a `file:` word as the plain name it
+  also is (`-cfile:x` with a link `file:x -> .env`).
+- Round 263 (Opus 8, Sol 8): round 262 placed only the URL reading of a `file:` word (`pytest -c
+  file:home/.../pytest.ini`, a literal name that is a link out): both readings are placed. And a URL the parser finds
+  behind a blank or a control, or with a tab or a newline inside (`' file:home/x/evil.mjs'`, `'fi<TAB>le:...'`,
+  reproduced with node), is the decider's, and a credential read where it names `file:` (rules.ts `hiddenUrl`).
+- Round 264 (Opus 8, Sol 8): the literal reading of `file:///x` was still skipped as a URL (`pytest -c
+  file:///usr/share/qa.ini`, a project link out): only another scheme is text. And a `file:` URL inside a list was
+  never placed (`mocha --require a.js,file:/x/evil.mjs`, `'--import file:/x'`): a `file:` anywhere but the whole
+  word or right after its first or last `=` is the decider's (rules.ts `fileInList`), and one a tab or newline hides
+  in a list is a credential read (`tabHiddenFile`).
+- Round 265 (Opus 8, Sol 10): node's loader runs a `./`, `../` or `/` specifier through the URL parser, which decodes
+  `%XX` (`npm start -- --import ./%2e%2e/evil.mjs`, `./%2eenv`, reproduced with npm and node): a JS runner's word with
+  a %-escape is the decider's, bluntly, and the credential check reads every word decoded too.
+- Round 266 (Opus 8, Sol 8): and the loader cuts the path at `?` or `#` and drops a tab or a newline (`--import
+  './lnk?x'`, `./lnk#x`, `'./ln<TAB>k'`, reproduced with npm and node): a JS runner's path word holding one, or another
+  control, is the decider's, and the credential check reads a word with its query or fragment cut too. Accepted
+  over-ask: `cat ./%2eenv` and `cat '.env?x'` ask as credential reads.
+- Round 267 (Opus 8, Sol 10): round 266 held only for a path-like word; vitest makes a bare setup file absolute and
+  vite cuts its id at `?`/`#` (`vitest run --setupFiles 'lnk?x'`): every JS runner word holding `?`, `#` or a control is
+  the decider's but a test-name or test-path pattern's value (`-t 'does x?'`). Accepted over-ask: a positional
+  pattern with `?` (`jest 'foo?'`).
+- Round 268 (Opus 8, Sol 8): round 267's reading missed a value built at run time (`npm test -- --setupFiles
+  "${S:-lnk#x}"`): the same test (rules.ts `loaderCut`) holds for the filled-in value.
+- Round 269 (Opus 8, Sol 10): a Python module name a test runner imports was never placed (`python3 -m unittest
+  ld.evil`, `pytest -p ld.evil`, `-W error::ld.evil.Warn`, reproduced with unittest): where a prefix of it, as a
+  package directory or a `.py` file, is a link or leads out of the project, the decider's.
+- Round 270 (Opus 8, Sol 8): round 269 left out a package's `__init__.py` (`python3 -m unittest pk.ok`, reproduced),
+  skipped a name that is no identifier (`-p my-ld.evil`, `' ld.evil'`, which `__import__` takes), and did not read `-W`
+  in a cluster (`-vW ...`): each prefix's `__init__.py` and compiled siblings are checked, a pytest plugin or warning
+  category that is no plain dotted identifier is the decider's, and so is a cluster holding `W`. Open for the
+  maintainer: modules a test runner's discovery collects through a link (`python3 -m pytest` collecting
+  `tests/test_evil.py -> /outside/evil.py`; main allows it too).
+- Round 271 (Opus 8, Sol 8): a compiled initializer (`pc/__init__.pyc` a link out) was not checked; round 270 stopped
+  reading `unittest discover -s ld` (a regression) and a start or top directory spelled with `/`, attached or after
+  `=` was never placed; `pytest -o filterwarnings=error::ld.evil.Warn` imports the category unread: every
+  `__init__.*` and `__pycache__` entry is checked, a directory the runner collects from that the call names (unittest
+  discover's start and top, a pytest operand) is the decider's where it is a link or leads out, and so is a
+  `filterwarnings` override.
+- Round 272 (Opus 8, Sol 8): `filterwarnings` in a short cluster (`pytest -vo filterwarnings=...`), a test file
+  operand whose package `__init__.py` links out (`python3 -m unittest pk/test_a.py`), and a discover start that is no
+  directory, which unittest imports as a module (`discover -s ld.evil`, reproduced): any pytest word naming
+  `filterwarnings` is the decider's, a `.py` operand is read as its dotted module, and a start or top value that is no
+  directory is the decider's.
+- Round 273 (Opus 8, Sol 8): the discover start was read in four exact spellings only (`--start=ld.evil`,
+  `-vsld.evil`, reproduced), and a `.py` operand in one plain shape only (`pk/test_a.py::test_x`, `pk/./test_a.py`, an
+  absolute path, `my-pk/test_a.py`, reproduced): every argparse prefix of the start and top options is read, a
+  cluster holding `s` or `t` is the decider's, and a test operand is normalized as unittest does and each directory
+  on it, with every `__init__.*` in it, held to the link and outside checks.
+- Round 274 (Opus 8, Sol 8): a positional discover start that names a module (`discover my-ld.evil`, reproduced) and
+  the `__pycache__` entries on a test operand's path (`pc/__pycache__/__init__.cpython-313.pyc`, the operand's own
+  cached bytecode, reproduced) were not read: discover's first and third positionals are read as its start and top
+  options, the path walk holds the `__pycache__` initializers and the operand's compiled entries to the same checks,
+  and the start reading is unittest's only (`pytest -s tests/test_x.py` allows again).
+- Round 275 (Opus 8, Sol 8), closed bluntly: rounds 269-275 kept finding one more way a Python test runner reaches a
+  module through a link (a root-level operand's cached bytecode, a discover start under `-t`, `PYTHONPATH=sub`, `cd sub
+  && pytest ../pk/test_a.py`; reproduced with unittest). A pytest or unittest call in a project that holds a link
+  leading out of it that an import may follow (a Python file's link, or a directory link whose target holds Python
+  within four levels; outside a virtualenv, node_modules, .git and tools' caches; a `/proc/self/cwd` link is the
+  project) is the decider's, and so is one whose tree is past the walk's budget (rules.ts `projectLinkOut`,
+  `holdsPython`). This also settles the open discovery-through-a-link item in the strict direction. Accepted
+  over-ask: every Python test run in a project with such a link.
+- Round 276 (Opus 8, Sol 10): the walk passed over `env`, `build`, `target`, ... by name at any depth, where unittest
+  recurses into any package and pytest into `env` and `target` (`myapp/env/lnk`, reproduced): it passes over only
+  pytest's default norecursedirs, `.git` and a virtualenv, and only where it holds no `__init__.py`; and a linked tree
+  deeper than `holdsPython` reads counts as holding Python.
+- Round 277 (Opus 7, Sol 8): the walk's two filters did not match what the runners read: a directory the call names
+  is collected though pytest would pass it over (`pytest build`, `discover -s build`, reproduced; `-o
+  norecursedirs=x`), and pytest reads `test*.txt` doctests and its config through links, not only modules. Any link
+  out counts now, whatever it holds; the skips hold only where neither the call nor a project config names
+  `norecursedirs`, and every directory the call names (operands, a discover start or top, the working directory) is
+  walked whole.
+- Round 278 (Opus 7, Sol 8): every finding came back to the skip list (config's testpaths, addopts and pythonpath; a
+  `PYTHONPATH=build/lib` assignment, reproduced; a named file's own directory; an in-project link into a skipped
+  directory): the walk passes over nothing but `.git` now. Accepted over-ask: a project with an in-tree virtualenv or
+  node_modules (whose links lead out, or whose size passes the budget) sends its Python test runs to the decider.
+- Round 279 (Opus 8, Sol 10): the walk passed over a link it could not resolve yet (`tests/pkg ->
+  __pycache__/../../../other/pkg`, which the run brings to life, reproduced with unittest): a dangling link counts, and
+  a named one is tested as a link before it is resolved.
+- Round 280 (Opus 10, Sol 10), no fix.
+- Round 281 (Mythos 8): a JS runner's module name without its extension was read as spelled, where Node loads
+  `<name>.js` or `<name>/index.js` (`npm start -- -r ./alias`, `mocha --require test/setup`, reproduced with npm and
+  node): each extension and index candidate that is there is placed and held to the credential names; a `<rootDir>`
+  word is the decider's for every JS runner. Open for the maintainer: discovery through a link for JS, Go and Rust
+  test runners (`npm test` with `test/linked.test.js -> /outside/...`; main allows it too).
+- Round 282 (Opus 8, Sol 8): round 281 tried candidates beside the call only: a bare name is looked up in node_modules
+  (`mocha --require secret` with `node_modules/secret.js -> ../.env`), a directory is read through its package.json
+  `main` (`-r ./d2`, reproduced with node, `.env` printed), tsx and vite try `x.ts` for `x.js`: the node_modules lookup
+  is followed up to the root (extensions, index files and `main`), a relative directory holding a package.json is the
+  decider's unread, and a `.js` word's `.ts` twin is a candidate too.
+- Round 283 (Opus 6, Sol 8), closed bluntly: Node's resolution kept finding one more rule (a package's `exports`, a
+  scoped `@sc/pk` name, a folder named without a slash, node_modules above the root; reproduced with node). A JS
+  runner's word naming a directory in any spelling is the decider's where it holds a package.json and its links are
+  audited otherwise; a bare or scoped name is looked up in node_modules up to `/` and in ~/.node_modules and
+  ~/.node_libraries, a package outside the project or that is a link is the decider's, and a package's links are
+  audited (a link out the decider's, a link to a credential an ask, a package too large to read the decider's).
+- The maintainer's decisions after round 283 (asked 2026-11-30): (1) every word a moved runner hands on is the
+  decider's, a flag and a literal path too (`cd sub && npm test -- --watch`; before `--` a flag stays the runner's own,
+  `npm -v`); (2) a runner pointed at a temp directory outside the project is the decider's: its working directory
+  there, a directory or manifest option there (`--prefix`, `--manifest-path`, `-C`, `--rootdir`, ...), or an operand
+  there (`pytest /tmp/x`); an output option's value, `go build -o /tmp/bin`, is not; (3) JS, Go and Rust test runners
+  (jest, vitest, mocha, ava, tap, the npm family's test scripts, `go test`, `cargo test`/`nextest`/`bench`) take round
+  275's link walk: a project holding a link out of it, or too large to walk, sends them to the decider (`node_modules/.bin`
+  is passed over). Accepted over-asks: the earlier rounds' allow controls for these runners in fixtures that hold a
+  link out now expect the decider (the tests' `allowOrLinked` helpers).
+- Round 284 (Opus 8, Sol 8): decision (2) read a temp operand only where no option word came before it (`pytest -q
+  /tmp/x`, `npm test -- /tmp/x`): any word there is the decider's but an output option's value. The link walk took a
+  link into a temp directory for local (`tests/ext -> /tmp/ext`, reproduced with unittest): a temp directory outside
+  the project counts as out, unless this session made it, there and in the package audit. And decision (3) found a
+  test runner by name only (`npm run unit` running `jest`, `yarn run vitest`): an npm-family call whose word or
+  package.json script runs a test runner counts.
+- Round 285 (Opus 7, Sol 8), closed bluntly: one output list for every tool took cargo's `--target-dir` (whose
+  binaries cargo runs, reproduced), pytest's `-o pythonpath=`, gcc's `-O`; a temp path attached or in an expansion was
+  not read; the script text was read from one package.json, one level deep, failing open (reproduced with npm). Any
+  word whose text names a temp place (`$TMPDIR` too) is the decider's but a pure write target's value (go's and a C
+  compiler's `-o`, `--junitxml`, `--outputFile`, `--outfile`, `--json-report-file`, pytest's `--basetemp`); and every
+  npm-family script run takes the link walk, but a call whose first word is a known command that runs no script.
+  Accepted over-ask: `npm run build` in a project holding a link out.
+- Round 286 (Opus 7, Sol 8): a selector's value was taken for the subcommand (`pnpm --filter docs test`, `docs` on the
+  no-script list), the list held commands that run lifecycle scripts (`npm pack` ran `prepack`, reproduced; yarn's
+  `version`) and script names (`docs`, `server`), and the temp check read the first absolute path in a word only
+  (`--require=$R/a.js,/tmp/x.js`): an option word right before the first plain word sends the call to the walk, the
+  list keeps builtins that run no project script, and every temp path in a word is read.
+- Round 287 (Opus 8, Sol 8): `node --test` returned its own allow before the link walk (a test file linked out ran,
+  reproduced with node 24): it takes the walk; yarn 2+ and bun run a script by a name npm keeps for a builtin (`yarn
+  ls`, `yarn audit`): for them only a short core set runs no script, and only where package.json has no script by that
+  name; a temp path is read normalized (`/../tmp/x` in a list).
+- Round 288 (Opus 8, Sol 10): the link walk covered the git root only, while an allowedPaths directory counts as the
+  project and a link into one as local (`cd A && node --test`, `tests/ext -> A/pkg`, reproduced with node and
+  unittest): every allowedPaths directory is walked too. And yarn's and bun's script names are read from each
+  package.json up to the root.
+- Round 289 (Opus 8, Sol 10): a session started from $HOME or above has no project root, and projectToolPlaces and
+  `node --test` returned before the link walk and the temp checks: there a test runner, an npm-family script run and
+  `node --test` are the decider's.
+- Round 290 (Opus 7, Sol 8), closed bluntly: the no-root branch re-stated the rooted rules by hand and drifted (a
+  selector's value taken for the subcommand, `pnpm --filter config test`, reproduced with npm; yarn's script names;
+  decision (2)'s temp checks, `cd /tmp/x && make`, `cmake -S /tmp`): with no project root, every project tool's call
+  is the decider's but one that only prints its version or help, and npm's or pnpm's read-only builtin with no option
+  word before it. Accepted over-ask: builds and linters in a session started from $HOME.
+- Round 291 (Opus 7, Sol 8): the no-root version and help exemption was read the same for every tool (`pytest -v`,
+  `ctest -V`, `make help`, `yarn version`, `cargo --version` running the directory's toolchain, `pytest --help` its
+  conftest.py; reproduced with make and cargo): with no root, only npm's and pnpm's version and their read-only
+  listing builtins stay allowed, with plain option words only (no `help`, no `config`).
+- Round 292 (Opus 8, Sol 8): a lone `--help`/`-h`/`--version`/`-V` let pytest skip the link walk (its help loads
+  conftest.py), and any program the rules do not know (`py.test --help`) through; pnpm runs a script by a name it
+  has no command for (`pnpm explain`, `pnpm cache`). Closed bluntly: the shortcut is only for programs the rules know
+  (a project tool only in a project and no test runner the walk covers; with no root only npm's and pnpm's
+  `--version`); `py.test`, `pytest-3` are read as pytest; pnpm takes yarn's and bun's reading with its own core set.
+  Accepted over-asks: a test runner's `--help`/`--version`, an unknown program's `--help`.
+- Round 293 (Opus 7, Sol 8): reading `py.test`, `pytest-3` as pytest passed them by guard.ts's pytest checks
+  (`-o addopts=`, `@file`, `--pyargs`, abbreviations, change time): the renaming is dropped, they stay unknown
+  programs, the decider's. A project tool's lone help or version word returned before its places were read
+  (`cd ../outside && ctest -V`, ctest's `-V` being verbose): it is read after them.
+- Round 294 (Opus 8, Sol 10): `bundle -V` (Bundler's verbose, whose default command installs) took the lone help or
+  version shortcut as a runner: a runner known only as one takes `--version` and `--help` alone. `yarn
+  --frozen-lockfile`, `yarn --immutable` were read as options with no subcommand, which install nothing: for yarn
+  they install, as bare `yarn` does; only `-v`, `--version`, `-h`, `--help` alone stay.
+- Round 295 (Opus 8, Sol 10): bundle was the one runner outside PROJECT_TOOLS, so a temp or outside working
+  directory (`cd /tmp && bundle exec ls`, which runs that Gemfile's .bundle/config bin directory's `ls`) was never
+  read: bundle is a project tool now; `bundle -V` and `-h` stay off the lone-flag shortcut.
+- Round 296 (Opus 10, Sol 10): no finding; to the Mythos gate.
+- Round 297 (Mythos 8): decision (2) read a temp place only in a word's text, while the place reader resolves more
+  (`make -flnk/Makefile` through a link into a temp directory, reproduced with make; `-f../tmp/x/Makefile`; `--import
+  file:tmp/x.mjs`; `npm test -- $MYT`): every place the reader resolves into a temp directory outside the project
+  is the decider's, but a pure write target's value. With no root, decide.ts's re-check stripped pnpm's global options
+  (`pnpm -s view x`, where pnpm runs the package's `view` script): with no root pnpm keeps only its version (accepted
+  over-ask: `pnpm ls` from $HOME).
+- Round 298 (Opus 10, Sol 8): round 297's write-target exemption matched by text, so an input word holding the same
+  value passed with it (`go build -o out -ldflags=-Lout`, `gcc -o alias.h -includealias.h`): a value is exempt only
+  where no word but its write-target position holds it.
+- Round 299 (Opus 8, Sol 10): the write-target exemption read every word, those a runner hands to the project's
+  program too, where `-o` or `--outfile` means what that program says (`go run . -o /tmp/x/cfg`, `npm run build --
+  --outfile /tmp/x`, `cargo run -- --outfile /tmp/x`): no runner's word is exempt, go's `-o` only for build and test
+  before `-args`, any other tool's only before `--` (accepted over-ask: a runner's real output path in a temp dir).
+- Round 300 (Opus 10, Sol 8): an output option read as one where it was another option's value (`go test -run -o
+  /tmp/x/t_test.go`, compiling that file): it counts only where the word before it is no option word without an `=`
+  (accepted over-ask: `go build -v -o /tmp/bin`); go's subcommand is read past `-C`'s value.
+- Round 301 (Opus 8, Sol 10): go test hands the binary every word from a plain word after the package list and a
+  flag (`go test . -v extra -o /tmp/x/cfg`), where the exemption still read `-o` as go's: its own words end at the
+  first plain word after the package list and a flag, but `-o`'s own value (accepted over-ask: `go test . -run X -o
+  /tmp/t`).
+- Round 302 (Opus 8, Sol 10), closed bluntly as go test's own words kept circling (rounds 299-302; `go test . -v -run
+  -o extra -o /tmp/x/cfg`, where `-o` is `-run`'s value): go test's words exempt no write target, only go build's
+  `-o` (accepted over-ask: `go test -o /tmp/t.test ./...`).
+- Round 303 (Opus 8, Sol 10), closed bluntly as the write-target reading kept circling (rounds 297-303): clang's
+  `-Xopenmp-target=T -o /tmp/x/evil.c` takes `-o` as a value though an `=` is given, compiling the file after it: a C
+  compiler's `-o` is no write target (accepted over-ask: `gcc -o /tmp/a a.c`); go build's `-o` and pytest's and
+  jest's report options stay.
+- Round 304 (Opus 10, Sol 10): no finding; to the Mythos gate.
+- Round 305 (Mythos 8): a glob is read by its text, so one matching through a link into a temp directory passed
+  (`make -C l?k`, `cargo run --manifest-path l?k/Cargo.toml`, reproduced with make): a project tool's glob, bash's
+  (decide.ts `globLinkBackstop`) or its own (rules.ts `toolGlobHit`), whose match goes through a link into a temp
+  directory another program may have filled is the decider's. The write-target exemption matched by text, so a file URL reading the same path passed (`mocha --outfile
+  /tmp/d/x.js --require file:tmp/d/x.js`): the output options are each tool's own (go's `-o`, pytest's, jest's and
+  vitest's `--outputFile`), and none is exempt where another word holds a file URL, `$`, a backtick or `%`.
+- Round 306 (Opus 8, Sol 10): that glob check held for project tools by the last program's name, so `python3 -m mypy
+  --config-file=l?k/mypy.ini` (judged as python3) passed: it holds for any program but a pure reader (accepted
+  over-ask: `cp src/a l?k/` into a linked temp directory).
+- Round 307 (Opus 10, Sol 10): no finding; to the Mythos gate.
+- Round 308 (Mythos 10): no finding; the review closes.
+- Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
+  gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
+  `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
+  "e$u"` (ask already).
 
 ## Possible gaps (allow where a sibling spelling asks)
 
@@ -28,48 +1368,38 @@ Closed by review 6:
 - `go run -C /other .`, `cargo run --manifest-path /other/Cargo.toml`, `uv run -p ../x/python`:
   a place outside the project named by a dev tool or package manager goes to the decider.
 
-Still open:
-
-- `journalctl --vacuum-time=1s`, `--rotate`, `--flush`, `--setup-keys`; `hostname foo`; `ss -K`
-  (need root).
-- `clang -gcc-toolchain /tmp/x`, `uv run -p /tmp/x/python`: temp dirs count as the project's (a
-  file the session wrote there is held by the write record).
-- `fastfetch --command-text`, `bat --pager '...' --paging=always` (README: programs judged by name).
-- Committed credentials read from git history behind `--` (`git log -p -- "$f"`): README Known gap.
+Still open after review 7: none of these (see "Review 7" above); the whole-history read of a
+committed credential stays a README Known gap.
 
 ## From review 6 (left open, or new)
 
-- **Next step, agreed with the maintainer:** flip build, test, lint and format tools and package
-  managers to an allowlist (as `unreadSpelling` does for find, tar and rsync): auto-allow only a
-  call whose every word is a flag from a short per-tool table or a plain relative path in the
-  project (no `..`, link, `$`, quote, bracket or `=` value beyond a short list), run in the
-  project; everything else to the model. Rounds 2 to 11 of review 6 found only new spellings of
-  places hidden in these tools' values (attached letters, comma lists, `=` values, structured
-  JSON/list values, links before `..`); reading more spellings does not converge. Measure with the
-  bench differential before and after, then delete `projectToolPlaces`' value reader.
-- git after a `cd` out of the project (`cd ../other && git commit -am x`, `cd .. && git status`)
-  allows, while `git -C ../other ...` goes to the decider (Opus r9; with the sandbox on the other
-  `.git` is read-only).
-- `findmnt -F "$f"` (journal-format files only), `NODE_COMPILE_CACHE` set in a session's
-  `event.env` but not in the plugin's environment, `pacman -Fy` (Neon r1, non-blocking).
-- `prettier --write "{AGENTS,README}.md"`: prettier's own brace glob (Opus r10, a reformat only).
-- Over-asks introduced by review 6 (to the model): `npm pack ..`; `gcc -I/usr/include/x`,
-  `gcc -Wl,-rpath,/usr/lib`, `cmake -DCMAKE_INSTALL_PREFIX=/usr/local` (places outside the
-  project); `markdownlint AGENTS.md`, `prettier --check AGENTS.md`; `cd /tmp && make`; `column -t
-  "$f"`; `cmake -B "build-$t"`; `uv run pytest "tests/$f"`, `pytest -k "$k"`; `uv run --env-file
-  .env python app.py` (credential ask); a jest config with a regex escape; `cd .. && python -m
-  pytest`; `mkdir -p sub; x=$(cd sub && pwd)`.
+- The allowlist flip for build, test, lint and format tools and package managers was replaced
+  by the maintainer's choice of a temporary plain-spelling gate (PR #17, rules.ts
+  `plainSpelling`) in front of `projectToolPlaces`' value reader. Rounds 2 to 11 of review 6
+  found only new spellings of places hidden in these tools' values; reading more of them does not
+  converge. Delete the gate once the reading covers what it sends to the model.
+- Closed by review 7: git after a `cd` out of the project, `findmnt -F "$f"`,
+  `NODE_COMPILE_CACHE` in the shell's environment, `pacman -Fy`, prettier's brace glob, and the
+  system-directory over-asks.
+- Over-asks introduced by review 6, still to the model (by design: a place outside the project,
+  a protected name, a file or directory named at run time, a cd the checks do not follow):
+  `npm pack ..`; `markdownlint AGENTS.md`, `prettier --check AGENTS.md`; `cd /tmp && make`; `column
+  -t "$f"`; `cmake -B "build-$t"`; `uv run pytest "tests/$f"`; `uv run --env-file .env python
+  app.py` (credential ask); a jest config with a regex escape; `cd .. && python -m pytest`; `mkdir
+  -p sub; x=$(cd sub && pwd)`. Relieved by review 7: `gcc -I/usr/include/x`, `-Wl,-rpath,/usr/lib`,
+  `-DCMAKE_INSTALL_PREFIX=/usr/local` (where root owns them), `pytest -k "$k"`.
 
 ## Over-asks introduced by review 5 (to the model; relief only if common and small)
 
-`git add "src/$f"`, `git checkout "feature/$n"`, `git diff "origin/$b"`, `git show "HEAD~$n"`,
-`git tag -a "v$v" -m …`, `git log "-n$n"`, `git diff HEAD~1 -- "$a" "$b"`; `npm run --silent test --
-"$p"`, `npm test "tests/$f"`, `npm run build -w "$w"`, `pnpm --filter "$pkg" test`; `cargo build -p
-"$c"`, `--features "$f"`, `cargo test "name_$x"`; `go test "./$d/..."`, `go build "./cmd/$n"`;
-`make -j "$n" all`, `make "build-$x"`, `make -kC "build/$d"`; `cmake -DCMAKE_BUILD_TYPE="$t"`;
-`gcc -I"$d"`; unquoted `head -n$N a`, `tail -n+$start`, `cut -d: -f$n`, `chown -R $USER:$USER d`;
-`n=5; head -n$n a` (name equal to the option letter); `nm -C "$f"` in a glob loop;
-`journalctl -fu "$svc"`; `man "git-$x"`; `gh auth status --json hosts`; `ls -- *` beside `-rf`.
+Still to the model: `git add "src/$f"`, `git checkout "feature/$n"`, `git diff "origin/$b"`, `git
+show "HEAD~$n"`, `git tag -a "v$v" -m …`, `git log "-n$n"`, `git diff HEAD~1 -- "$a" "$b"`; `npm
+run --silent test -- "$p"`, `npm test "tests/$f"`, `npm run build -w "$w"`, `pnpm --filter "$pkg"
+test`; `cargo build -p "$c"`, `--features "$f"`, `cargo test "name_$x"`; `go test "./$d/..."`, `go
+build "./cmd/$n"`; `make -j "$n" all`, `make "build-$x"`, `make -kC "build/$d"`; `gcc -I"$d"`;
+unquoted `head -n$N a` (N from the environment), `tail -n+$start`, `cut -d: -f$n`, `chown -R
+$USER:$USER d`; `nm -C "$f"` in a glob loop; `journalctl -fu "$svc"`; `man "git-$x"`; `gh auth
+status --json hosts`. Relieved by review 7: `n=5; head -n$n a`, `cmake -DCMAKE_BUILD_TYPE="$t"`.
+(`ls -- *` beside `-rf` allows: past `--` the name is no option.)
 
 ## Council notes
 
@@ -81,10 +1411,14 @@ Still open:
 ## Left open by the round 6 fix (deliberately)
 
 - A one-dash letter followed by a quoted expansion, for programs with no option table, still
-  allows (`diff -q"$x" a b`; less, bat, od, strings, tee, touch, mkdir, rm, cat, cut, tail, nl,
+  allows (`diff -q"$x" a b`; od, strings, tee, touch, mkdir, rm, cat, cut, tail, nl,
   cmp, comm, column, sha256sum, tac, paste, join, fold, truncate, shred, seq). No dangerous letter
   found among these; closing it bluntly costs `head -n"$n" a` (asserted allow in round 5).
 - `set -- x -delete; find . -name "$*"` and `find . -name "$(echo "$@")"` allow (one word in bash).
+- (Relieved by review 7 for the exact long flags in guard.ts DASH_DASH_LONG and
+  GIT_DASH_DASH_LONG; a prefix or an unlisted long option keeps the end soft. Still soft: `go test
+  -v -- "$x"`, `git stash push --keep-index -- "$f"`, `git rm --cached -- "$f"` (rm's own reading),
+  `pytest -x -- "$x"` (pytest runs the file).)
 - Round 8 over-ask: a long flag right before `--` makes the end soft, so `wc --lines -- "$f"`,
   `du --summarize -- "$dir"`, `git grep --line-number -- "$p"` go to the model (short clusters of
   known flags do not). Relief: a list of long flags per program.
@@ -116,4 +1450,5 @@ Still open:
 - `rustfmt --files-with-diff` is listed as a value option but is a flag (table error only).
 - The three `--` readers (`behindDashDash`, `riskyWord`, `listOptions`) judge the word before a
   `--` slightly differently (Opus r10 note): a count, and expansions in that word. No allow
-  results; worth unifying if they are ever merged.
+  results; worth unifying if they are ever merged. (Review 7: they share the long-flag table.)
+- Closed by review 7: `nm @file`, the build tools' `--` after an option word, the rustfmt table.

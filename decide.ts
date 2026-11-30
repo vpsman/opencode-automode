@@ -38,6 +38,9 @@ import {
   tarReading,
   unreadSpelling,
   within,
+  gitOptionsEnd,
+  restoreStagedOnly,
+  npmrcKeys,
   type Action,
   type Matcher,
   type Scope,
@@ -45,6 +48,7 @@ import {
   type UserRules,
   type Simple,
   type Verdict,
+  tempOutsideProject,
 } from "./rules.ts";
 import { scoreCommand, type ClassifierConfig } from "./kev.ts";
 import { TEMP_CODE_CACHES, findGitEntries, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
@@ -2395,7 +2399,7 @@ const GLOB_AFTER: Record<string, RegExp> = {
 // segment (`src/`, `./`, `../`), so that no file it matches can become an option or pathspec
 // magic (`:(...)`, `:!`).
 function globPathOk(sub: string, rest: string[], at: number): boolean {
-  const after = GLOB_AFTER[sub];
+  const after = Object.hasOwn(GLOB_AFTER, sub) ? GLOB_AFTER[sub] : undefined;
   if (!after || at < 0 || rest.slice(0, at).some((w) => /^--pathspec-from-file/.test(w))) return false;
   const previous = rest[at - 1];
   const option = previous !== undefined && previous.startsWith("-") && previous !== "--" && !rest.slice(0, at - 1).includes("--");
@@ -2738,7 +2742,7 @@ function remoteUrls(dir: string, sub: string, rest: string[]): string[] {
     // `git remote update` alone takes the group `remotes.default`, or every remote.
     return remotesNamed.length ? remotesNamed.flatMap(named) : op === "update" ? every() : [];
   }
-  const table = sub === "ls-remote" ? LS_REMOTE_OPTIONS : GIT_OPTIONS[sub];
+  const table = sub === "ls-remote" ? LS_REMOTE_OPTIONS : Object.hasOwn(GIT_OPTIONS, sub) ? GIT_OPTIONS[sub] : undefined;
   if (!table) throw unknown("its options are not read here");
   const got = getopt(rest, table);
   if (got.unknown) throw unknown(`${got.unknown} is not an option of git ${sub} that is known here, so which word names the remote cannot be told`);
@@ -2992,7 +2996,7 @@ const GIT_WRITE: Record<string, GitWrite | ((words: string[], rest: string[]) =>
   rebase: "git-only", fetch: "git-only", pull: "git-only", push: "git-only", mv: "git-only", rm: "git-only", gc: "git-only", prune: "git-only", "pack-refs": "git-only", "update-index": "git-only",
   // `restore` without --staged writes only the work tree, but is listed as before.
   restore: "git-only",
-  stash: (words) => (["list", "show"].includes(words[0] ?? "") ? undefined : "git-only"),
+  stash: (words, rest) => (["list", "show"].includes(rest[0] ?? "") ? undefined : "git-only"),
   branch: (words, rest) => (words.length > 0 && !rest.some((w) => /^(-l|--list|-a|--all|-r|--remotes|--contains|--merged|--no-merged|--show-current|--points-at)$/.test(w)) ? "git-only" : undefined),
   tag: (words, rest) => (words.length > 0 && !rest.some((w) => /^(-l|--list|-n\d*|--contains|--no-contains|--merged|--no-merged|--points-at|-v|--verify)$/.test(w)) ? "git-only" : undefined),
   notes: (words) => (["list", "show", undefined].includes(words[0]) ? undefined : "git-only"),
@@ -3282,7 +3286,8 @@ function movesNothing(sub: string, rest: string[]): boolean {
   const first = rest.find((w) => !w.startsWith("-"));
   switch (sub) {
     case "stash":
-      return first === "list" || first === "show";
+      // (Round 50, Neon: the first word, `git stash -m list` is a push.)
+      return rest[0] === "list" || rest[0] === "show";
     case "worktree":
       return first === "list";
     case "remote":
@@ -3302,6 +3307,17 @@ function movesNothing(sub: string, rest: string[]): boolean {
 // what this one finds.
 function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: () => string[], after?: string): string | undefined {
   const words = c.rest.filter((w) => !w.startsWith("-"));
+  // (Round 50, Neon: relief flags only before the first `--` and not as another option's value.)
+  const reliefEnd = c.rest.indexOf("--");
+  // (Round 51, Opus: git keeps the last spelling, `--quit --no-quit`: a flag that a word of the
+  // call may negate, by its `--no-` form or the plain form of a `--no-` flag, any prefix, is none.)
+  const negates = (name: string) => (w: string) => {
+    const head = w.split("=")[0];
+    const other = name.startsWith("--no-") ? `--${name.slice(5)}` : name.startsWith("--") ? `--no-${name.slice(2)}` : undefined;
+    // (Round 54, Neon: git takes `--au` for `--autostash`: four characters.)
+    return other !== undefined && head.length >= 4 && other.startsWith(head);
+  };
+  const hasRelief = (...names: string[]) => !names.some((n) => c.rest.some(negates(n))) && (reliefEnd < 0 ? c.rest : c.rest.slice(0, reliefEnd)).some((w, k, ws) => names.includes(w) && (k === 0 || !/^-[^=]*$/.test(ws[k - 1]) || names.includes(ws[k - 1]) || /^-\d+$/.test(ws[k - 1])));
   const has = (...names: string[]) => c.rest.some((w) => names.includes(w));
   // A stash's `-u`/`-a` in any spelling git takes: in a cluster of short options, a long one by
   // any prefix (thirteenth pass; run with git 2.47.3: `-qu`, `push -ku`, `--incl`, `--al` stash
@@ -3324,7 +3340,7 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
   // A commit that HEAD holds already: a merge of it, or a rebase onto it, has nothing to do.
   const contained = (commit: string) => now && gitRun(["-C", c.dir, "merge-base", "--is-ancestor", commit, "HEAD"]).status === 0;
   // An autostash that the config asks for (and no `--no-autostash` on the line).
-  const autostash = (key: string) => !has("--no-autostash") && bool(key) !== false;
+  const autostash = (key: string) => !hasRelief("--no-autostash") && bool(key) !== false;
   // `branch.<name>.mergeOptions` of the branch HEAD is on, which git merge reads before the
   // words of the call (thirteenth pass; Sonnet's C12 F-4, run: `--autostash` there, a merge with
   // AGENTS.md changed was allowed and failed with 128): a word git may take for `--autostash` (a
@@ -3356,7 +3372,7 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
         return target === undefined ? "none" : target === null ? "cannot tell" : { from: "HEAD", to: target };
       }
       case "merge": {
-        if (has("--quit") || idle()) return "none";
+        if (hasRelief("--quit") || idle()) return "none";
         const operands = plainOperands(c.rest, PLAIN_MERGE, true);
         if (!operands || operands.length !== 1) return "cannot tell";
         // (FETCH_HEAD is every head the fetch marked for merge, and git merges them all; read
@@ -3373,19 +3389,19 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
         }
         // ("Already up to date" comes before an autostash: run, none is made.)
         if (contained(operands[0])) return "none";
-        if (autostash("merge.autoStash") || (!has("--no-autostash") && branchStash())) return "cannot tell";
+        if (autostash("merge.autoStash") || (!hasRelief("--no-autostash") && branchStash())) return "cannot tell";
         const base = gitRun(["-C", c.dir, "merge-base", "HEAD", operands[0]]);
         return base.status === 0 ? { from: base.out.trim(), to: operands[0], merges: "from" } : "cannot tell";
       }
       case "cherry-pick":
       case "revert": {
-        if (has("--quit") || idle()) return "none";
+        if (hasRelief("--quit") || idle()) return "none";
         const operands = plainOperands(c.rest, PLAIN_PICK);
         if (!operands || operands.length !== 1 || /\.\.|^\^/.test(operands[0])) return "cannot tell";
         return { from: `${operands[0]}^`, to: operands[0], merges: c.sub === "revert" ? "to" : "from" };
       }
       case "rebase": {
-        if (has("--quit", "--show-current-patch") || idle()) return "none";
+        if (hasRelief("--quit", "--show-current-patch") || idle()) return "none";
         const operands = plainOperands(c.rest, PLAIN_REBASE);
         if (!operands || operands.length > 1) return "cannot tell";
         // (A rebase stashes before it finds it is up to date, and puts the stash back: run.)
@@ -3430,14 +3446,14 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
         return { paths: isDir ? [...sources, ...sources.map((w) => path.join(dest, path.basename(w)))] : named };
       }
       case "rm":
-        return has("--cached") ? "none" : { paths: words.filter((w) => w !== "--"), pathspecs: true };
+        return hasRelief("--cached") ? "none" : { paths: words.filter((w) => w !== "--"), pathspecs: true };
       case "restore":
-        return has("--staged", "-S") && !has("--worktree", "-W") ? "none" : "cannot tell";
+        return restoreStagedOnly(c.rest) ? "none" : "cannot tell";
       case "apply":
         // (`--apply` by any prefix git takes for it: `--ap` is no other option of apply.)
-        return has("--cached") || (has("--check", "--stat", "--numstat", "--summary") && !c.rest.some((w) => w.length >= 4 && "--apply".startsWith(w))) ? "none" : "cannot tell";
+        return hasRelief("--cached") || (hasRelief("--check", "--stat", "--numstat", "--summary") && !c.rest.some((w) => w.length >= 4 && "--apply".startsWith(w))) ? "none" : "cannot tell";
       case "clean":
-        return has("-n", "--dry-run") ? "none" : "clean";
+        return hasRelief("-n", "--dry-run") ? "none" : "clean";
       case "worktree":
         return words[0] === "add" ? { paths: words.slice(1) } : "none";
       case "read-tree":
@@ -3448,7 +3464,10 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
         // (With no bisect, `git bisect reset <commit>` checks the commit out: thirteenth pass,
         // Sonnet's C12 F-1, run: allowed, HEAD moved and AGENTS.md left as it was.)
         if (words[0] === "reset" && words.length === 1 && now && absent(BISECT_FILES)) return "none";
-        return ["log", "help", "visualize", "view", "terms"].includes(words[0] ?? "") || (words[0] === "start" && words.length === 1) ? "none" : "cannot tell";
+        // (Project review 7, round 56, Neon: a bare `start` during a bisect checks out its start,
+        // as `reset` does: held to no bisect being in progress too.)
+        if (words[0] === "start" && words.length === 1 && now && absent(BISECT_FILES)) return "none";
+        return ["log", "help", "visualize", "view", "terms"].includes(words[0] ?? "") ? "none" : "cannot tell";
       case "submodule":
         return words[0] === "update" ? "cannot tell" : "none";
       case "svn":
@@ -3472,7 +3491,7 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
   // directory the command writes, whatever else it does; one that lies in a read-only path
   // fails there with "Read-only file system" (Sonnet's C10 F-3 and C11 F-3).
   if (DIFF_OUTPUT.has(c.sub)) {
-    const end = c.rest.indexOf("--");
+    const end = gitOptionsEnd(c.rest, c.sub);
     const options = end < 0 ? c.rest : c.rest.slice(0, end);
     const targets: string[] = [];
     for (let i = 0; i < options.length; i++) {
@@ -3682,7 +3701,7 @@ export function sandboxBreaks(command: string, cwd: string, session: SessionStat
     // (With an option it may make a branch: a ref. `-m`, which can write objects, is not told
     // apart. `git checkout [<tree>] -- <paths>` moves no HEAD; a `--` with no path after it
     // takes none, and `git checkout -b x --` makes a branch (eleventh pass).)
-    if (sub === "checkout" && rest.includes("--") && rest.indexOf("--") < rest.length - 1) return [];
+    if (sub === "checkout" && gitOptionsEnd(rest, sub) >= 0 && gitOptionsEnd(rest, sub) < rest.length - 1) return [];
     if (sub === "switch" || sub === "checkout") return plainWords(rest) ? ["logs"] : ["refs", "logs"];
     if (sub === "add") return ["objects"];
     if (sub === "branch" || sub === "reset" || (sub === "tag" && plainWords(rest))) return ["refs", "logs"];
@@ -4354,22 +4373,8 @@ const NPMRC_HARMLESS_KEY = /^(?:@[A-Za-z0-9._-]+:registry|\/\/[^\s=]*:(?:_authTo
 // of carriage returns and newlines), each a comment, a section or `key`, `key = value`,
 // `key[] = value`. The reader decodes more than that (quotes, escapes, a comment inside a key),
 // so a key that is not plain is not read here: it is a problem. undefined when there is no such
-// file; a string when it, or a line of it, cannot be read.
-function npmrcKeys(file: string): string[] | string | undefined {
-  if (!lexists(file)) return undefined;
-  const text = readText(file);
-  if (text === undefined) return `${file} cannot be read`;
-  const keys: string[] = [];
-  for (const raw of text.split(/[\r\n]+/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith(";") || line.startsWith("#")) continue;
-    if (line.startsWith("[")) return `${file} holds a section (${line.slice(0, 40)})`;
-    const key = line.split("=")[0].trim();
-    if (!/^[A-Za-z0-9_@\/:.-]+(\[\])?$/.test(key)) return `${file} holds a line the check cannot read as npm does (${line.slice(0, 40)})`;
-    keys.push(key.replace(/\[\]$/, ""));
-  }
-  return keys;
-}
+// file; a string when it, or a line of it, cannot be read. (npmrcKeys, in rules.ts, which the
+// npm workspace walk reads too.)
 // What a project's .npmrc holds that is not known to be harmless.
 function npmrcProblem(file: string): string | undefined {
   const keys = npmrcKeys(file);
@@ -4807,7 +4812,8 @@ export function urlWordProblem(sub: string, rest: string[]): string | undefined 
   }
   return undefined;
 }
-const PROGRAM_KEY = (diff: boolean) => (diff ? /^(filter\..*\.(clean|smudge|process)|diff\.external|diff\..*\.(command|textconv))$/ : /^filter\..*\.(clean|smudge|process)$/);
+// (Project review 7, round 37, Neon: a merge driver runs on `git stash pop`, `checkout -m`.)
+const PROGRAM_KEY = (diff: boolean) => (diff ? /^(filter\..*\.(clean|smudge|process)|merge\..*\.driver|diff\.external|diff\..*\.(command|textconv))$/ : /^(filter\..*\.(clean|smudge|process)|merge\..*\.driver)$/);
 // B10-10: whether git skips an included file as one that is not there (config.c: access() fails
 // with ENOENT or ENOTDIR, and git reads nothing), and nothing on the way to it could lead elsewhere:
 // the deepest part of the path that is there is no symbolic link. (A link that leads nowhere is
@@ -5021,10 +5027,12 @@ const HOOK_OPTIONS: Record<string, Getopt> = {
   push: GIT_OPTIONS.push,
 };
 export function gitHooksRun(sub: string, rest: string[]): string[] {
-  const hooks = new Set(HOOKS_OF[sub] ?? []);
+  // (Round 49, Opus: own keys only, as for the tables in rules.ts.)
+  const hooks = new Set(Object.hasOwn(HOOKS_OF, sub) ? HOOKS_OF[sub] : []);
   if (REF_WRITERS.has(sub)) hooks.add("reference-transaction");
   if (INDEX_WRITERS.has(sub)) hooks.add("post-index-change");
-  const end = rest.indexOf("--");
+  // (Project review 7, round 47, Opus: `git stash push -m -- -k` keeps the index: gitOptionsEnd.)
+  const end = gitOptionsEnd(rest, sub);
   const own = end < 0 ? rest : rest.slice(0, end);
   const first = own.find((w) => !w.startsWith("-"));
   // B10-4: `git remote update` and `git remote add -f` fetch, and a fetch starts `gc --auto`;
@@ -5035,7 +5043,7 @@ export function gitHooksRun(sub: string, rest: string[]): string[] {
   // which implies it) checks the index's files out again, and `git stash branch` checks a branch
   // out: post-checkout (tried by the variant check). Read wide: a letter in any cluster.
   if (sub === "stash" && (first === "branch" || own.some((w) => /^-[a-zA-Z]*[kp]/.test(w) || (w.length > 2 && ("--keep-index".startsWith(w) || "--patch".startsWith(w)))))) hooks.add("post-checkout");
-  const table = HOOK_OPTIONS[sub];
+  const table = Object.hasOwn(HOOK_OPTIONS, sub) ? HOOK_OPTIONS[sub] : undefined;
   if (!table) return [...hooks];
   const got = getopt(rest, table);
   if (got.unknown) return [...hooks];
@@ -5557,6 +5565,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // nothing that picks a program).
   const managerAllow = new Set<string>();
   const managerAsk: Matcher[] = [];
+  const managerClassify: string[] = [];
   const managerOther = new Set<string>();
   {
     const plain = rulesFor(guard, undefined, undefined, false);
@@ -5568,12 +5577,67 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
         const rest = withoutGlobals(name, cmd.argv.slice(p + 1));
         if (!rest) continue;
         const own = cmd.argv.slice(p).join(" ");
-        const words = [cmd.argv[p], ...rest].map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(" ");
-        const v = at === undefined ? undefined : bashVerdict(words, scopeFor(guard, session, at, plain));
-        if (v?.action === "allow") managerAllow.add(own);
+        // (Round 186, Opus: a workspace selector before the subcommand moves the script too, `pnpm -F a
+        // test lnk2/x`: it is kept, before the rest as the call put it, so the rules see the call is moved.)
+        const removedEarly = cmd.argv.slice(p + 1, cmd.argv.length - rest.length);
+        // (Round 187: pnpm's `-w` is `--workspace-root`, with no value.)
+        // (Round 208, Neon: pnpm's `--parallel`/`--sequential` run in each package too, and npm's
+        // `--include-workspace-root`: kept with the selectors.)
+        const selWords = removedEarly.flatMap((w, i) => (name === "pnpm" && /^(-w|--workspace-root)$/.test(w) ? [w] : /^(-w|--workspace|-F|--filter|--filter-prod)$/.test(w) ? [w, removedEarly[i + 1] ?? ""] : /^(-w|--workspace|-F|--filter|--filter-prod)=|^(-ws|--workspaces|-r|--recursive|--workspace-root|--parallel|--sequential|--include-workspace-root|-iwr)$/.test(w) ? [w] : []));
+        const words = [cmd.argv[p], ...selWords, ...rest].map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(" ");
+        // (Project review 7, round 81, Sol: a global option that changes the directory, `go -C sub`,
+        // `pnpm --dir web`, `npm --prefix x`, moves where the operands are read from: judged there,
+        // and no allow where the place is built at run time.)
+        const removed = cmd.argv.slice(p + 1, cmd.argv.length - rest.length);
+        let where = at;
+        let placeUnknown = false;
+        // (Round 174, Neon: a second directory option, `cargo -C sub -C . ...`, is a place this reading
+        // does not follow.)
+        let moves = 0;
+        for (let i = 0; i < removed.length; i++) {
+          // (Round 127, Neon: a workspace selector names a place too, `npm -w ../out test`, `pnpm
+          // --filter ../out test`: one that is a path, built at run time or .git gets no allow here.)
+          const sel = /^(-w|--workspace|-F|--filter)(=(.*))?$/.exec(removed[i]);
+          const selValue = sel ? (sel[3] ?? removed[i + 1]) : undefined;
+          if (selValue !== undefined && /[\/$`{}]|\.\.|^\.git$|^\./.test(selValue)) placeUnknown = true;
+          // (Round 182, Neon: a bare name that is a link on disk, `npm -w outlnk test`, names a place too.)
+          if (selValue !== undefined && at !== undefined) {
+            try {
+              if (fs.lstatSync(path.resolve(at, selValue)).isSymbolicLink()) placeUnknown = true;
+            } catch {
+              // No such entry: a package name.
+            }
+          }
+          const m = /^(-C|--C|--dir|--cwd|--prefix|--directory|--project|--manifest-path)(=(.*))?$/.exec(removed[i]);
+          const attached = /^-C(.+)$/.exec(removed[i]);
+          const value = m ? (m[3] ?? removed[i + 1]) : attached?.[1];
+          if (value === undefined) continue;
+          if (m && m[3] === undefined) i++;
+          if (++moves > 1) placeUnknown = true;
+          // (Round 159, Neon: a directory starting with `~` is not placed, `go -C ~/proj/sub fmt ...`.)
+          if (/[$`]/.test(value) || /^~/.test(value) || where === undefined) placeUnknown = true;
+          else where = path.resolve(where, m?.[1] === "--manifest-path" ? path.dirname(value) : value);
+        }
+        // (Round 174, Neon: a manager may read an operand from where the call stands, not the moved
+        // directory, `npm --prefix src pack ../other`: the words are judged at both, and the allow
+        // holds only where both allow; otherwise the stricter verdict.)
+        const judgeAt = (dir: string) => bashVerdict(words, scopeFor(guard, session, dir, plain));
+        const vWhere = where === undefined || placeUnknown ? undefined : judgeAt(where);
+        const vAt = vWhere && at !== undefined && where !== at ? judgeAt(at) : vWhere;
+        const rank = (x: typeof vWhere) => (x === undefined ? 1 : x.action === "deny" ? 3 : x.action === "ask" ? 2 : x.action === "allow" ? 0 : 1);
+        const v = vWhere === undefined ? undefined : vAt === undefined ? undefined : rank(vAt) > rank(vWhere) ? vAt : vWhere;
+        // (Project review 7, round 80, Opus, Sol: the words are quoted here, so one bash builds at
+        // run time reads as text, `go -C . fmt -- "$1"`, and the checks of rounds 70 to 79 never
+        // see it: such a call gets no allow from this reading.)
+        const built = (cmd.dyn ?? []).some(Boolean) || cmd.argv.some((w) => /[$`]/.test(w));
+        if (v?.action === "allow" && !built) managerAllow.add(own);
         // The same text elsewhere in the call, where it does not get an allow, allows neither.
         else managerOther.add(own);
         if (v?.action === "ask" || v?.action === "deny") managerAsk.push({ source: `${name} without its global options: ${v.reason}`, test: (t) => t === own || t === cmd.argv.join(" ") });
+        // (Round 182, Neon: the model's verdict there, or none where the place is not known, is kept too,
+        // `cd a/b && npm --prefix ../.. test ../outside/x`: the rules' own reading of the call must not
+        // stand in its place.)
+        else if (v === undefined || v.action === "classify") managerClassify.push(`${name} without its global options: ${v?.reason ?? "a place the check cannot follow"}`);
       }
     }
   }
@@ -5589,7 +5653,13 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // (Round 6, Mythos: nor one assigned on a line that a failure before the assignment may end,
   // `: $((1/0)); x=foo⏎echo hi > AGENTS.md$x`: read off the text that runs, for the same reason.)
   scope.reassigned = new Set([...arithmeticSets, ...skippable(run).flatMap((c) => c.argv.flatMap((w) => /^([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=/.exec(w)?.[1] ?? []))]);
-  const verdict = bashVerdict(text, scope);
+  // (Project review 7, round 161, Neon: what the judged text does not show, for ssh's checks.)
+  // (Round 163, Neon: and a process substitution, `ssh host echo <(...)`.)
+  scope.unjudged = /\$\(\(|\(\(|<&\s*\d|[<>]\(/.test(run);
+  // (Round 182: kept after the whole reading, so a stricter ask of it stands: an allow becomes the
+  // model's where the re-check gave the model's verdict, or none.)
+  const judged = bashVerdict(text, scope);
+  const verdict: Verdict = judged.action === "allow" && managerClassify.length ? { action: "classify", reason: managerClassify[0] } : judged;
   if (verdict.action === "deny") return fromRules(verdict);
   const cwdKnown = !/(^|[\s;&|(])(cd|pushd|popd)(\s|$)/.test(text);
   const here = scope.cwd ?? cwd;
@@ -5628,8 +5698,26 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     const dir = cmd ? where.cwd.get(cmd) : cwdKnown ? here : undefined;
     // `~user`, `~+` and `~-` are other directories: such a word cannot be placed either.
     // Walked as the kernel walks it (round 4, finding 19, second pass).
-    if (!/^~[^/]/.test(p) && (path.isAbsolute(p) || dir !== undefined)) return physical(path.isAbsolute(p) ? p : `${dir ?? here}/${p}`);
+    if (!/^~[^/]/.test(p) && (path.isAbsolute(p) || dir !== undefined)) {
+      const raw = path.isAbsolute(p) ? p : `${dir ?? here}/${p}`;
+      // (Walked as written: a `..` after a link is the link's parent, so the spelling is kept apart.)
+      const real = physical(raw);
+      const spelled = path.normalize(raw);
+      // (Not a spelling through /proc or /dev, which names the shell's own places.)
+      if (real !== spelled && !/^\/(proc|dev)(\/|$)/.test(spelled)) spelledAs.set(real, new Set([...(spelledAs.get(real) ?? []), spelled]));
+      return real;
+    }
     return [...known()].find((f) => path.basename(f) === path.basename(p));
+  };
+  // (Project review 7, round 111, Opus, Sol: a write through a link, `../.cargo/config.toml ->
+  // ../dots/cargo.toml`, `.venv -> /tmp/x`, is recorded where it lands and where it was spelled, so
+  // the runner checks read the place the runner looks it up by.)
+  // (Round 112, Sol: every spelling a real place was reached by, not the last one only.)
+  const spelledAs = new Map<string, Set<string>>();
+  const spelledOf = (real: string): string[] => {
+    const out: string[] = [];
+    for (const [r, ls] of spelledAs) if (within(real, r)) for (const l of ls) out.push(path.join(l, path.relative(r, real)));
+    return out;
   };
   const roots = projectRoots(session);
   const inProject = (p: string) => roots.some((r) => within(realish(p), r));
@@ -5925,8 +6013,12 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   const mark = (dir: string | undefined, cmd: Simple) => {
     const at = cwdOf(cmd);
     if (dir === undefined || (!path.isAbsolute(tilde(dir)) && at === undefined)) return project(cmd);
-    const place = physical(path.isAbsolute(tilde(dir)) ? tilde(dir) : `${at}/${dir}`);
-    note(cmd, [place]);
+    const raw = path.isAbsolute(tilde(dir)) ? tilde(dir) : `${at}/${dir}`;
+    const place = physical(raw);
+    // (Round 112, Opus, Sol: a mark through a link, `tar -C .venv/bin`, is kept where it was spelled
+    // too.)
+    const spelled = path.normalize(raw);
+    note(cmd, place !== spelled && !/^\/(proc|dev)(\/|$)/.test(spelled) ? [place, spelled] : [place]);
     if (holdsLink(place)) project(cmd);
   };
   // A git command that writes the work tree (decision D1): what git changed is marked once it is
@@ -5961,7 +6053,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   const globBase = (word: string) => word.split("/").findIndex((part) => /[*?[]/.test(part));
   // (A glob that starts at `/` starts from `/`: round 4, finding 4, second pass.)
   const writes = writtenBy(cmds, resolve, expand, (word, cmd) => mark(word.split("/").slice(0, Math.max(globBase(word), 0)).join("/") || (word.startsWith("/") ? "/" : "."), cmd));
-  const written = () => new Set([...known(), ...writes]);
+  const written = () => new Set([...known(), ...writes, ...[...writes].flatMap(spelledOf)]);
   // A write the check cannot place (after `mkdir x && cd x`, through a variable) is a file it
   // cannot name either: what runs by its path afterwards may be that file.
   const unplacedAll = found.writes.filter((w) => /[$`]/.test(pwdPlaced(w.word, w.cmd)) || (!path.isAbsolute(tilde(w.word)) && cwdOf(w.cmd) === undefined));
@@ -6032,7 +6124,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
       };
       const rest = cmds.filter((c) => c !== cmd && !fed(c));
       const theirs = writtenBy(rest, resolve, expand, () => {});
-      known = { written: new Set([...session.files.keys(), ...session.touched, ...theirs]), unlisted: [...new Set([...session.unlisted, ...session.worktree.map((w) => w.top), ...rest.flatMap((c) => marksBy.get(c) ?? [])])] };
+      known = { written: new Set([...session.files.keys(), ...session.touched, ...theirs, ...[...theirs].flatMap(spelledOf)]), unlisted: [...new Set([...session.unlisted, ...session.worktree.map((w) => w.top), ...rest.flatMap((c) => marksBy.get(c) ?? [])])] };
       othersOf.set(cmd, known);
     }
     return known;
@@ -6079,7 +6171,11 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // Each command judged by the rules where it runs, as bash goes there (B3c: `( cd .aws; cat zzz )`),
   // its words as the parser has them: plain ones bare (so that the allows above, which compare
   // texts, read them as before), others quoted.
-  const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,.\/-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
+  // (Round 237, Opus: only a plain variable reference or a substitution the parser emptied, `$()`; a backtick or a
+  // `$(` with text, which only a quoted literal keeps, stays single-quoted.)
+  // (Round 236: a word with an expansion keeps it live, double-quoted, as the call had it: the rules read a run-time
+  // word by the parser's own mark since round 236, and a quoted literal `$` is read on the call itself.)
+  const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,.\/-]+$/.test(w) ? w : /\$\{?[A-Za-z_]|\$\(\)/.test(w) && !/["\\`]|\$\((?!\))/.test(w) ? `"${w}"` : `'${w.replace(/'/g, "'\\''")}'`);
   // (Project review 3, round 5, Mythos: with the files it redirects its output to, when given.)
   const judgeAt = (dir: string, words: string[], out: string[] = []) => bashVerdict([...words.map(shellWord), ...out.map((w) => `> ${shellWord(w)}`)].join(" "), scopeFor(guard, session, dir, rulesAt));
   // B8-4: a protected place a word names by the directory's other name (`/proc/self/cwd`, `~+`),
@@ -6103,7 +6199,10 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     committed = true;
     commitWrites(scope);
     session.record.writes++;
-    for (const p of writes) session.touched.add(p);
+    for (const p of writes) {
+      session.touched.add(p);
+      for (const l of spelledOf(p)) session.touched.add(l);
+    }
     for (const d of marks) if (!session.unlisted.includes(d)) session.unlisted.push(d);
     session.worktree.push(...worktree);
   };
@@ -6188,6 +6287,11 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
       if (prot) return `${toolName} expands ${rawWord} through a symlink to ${targetPath}: ${prot}`;
       const ev = fileVerdict("edit", targetPath, { ...scope, pending: new Map(scope.pending) });
       if (ev.action !== "allow") return ev.reason.replace(/^edit /, `${toolName} expands ${rawWord} through a symlink to `);
+      // (Round 305, Mythos: a project tool's glob through a link into a temp directory another program may have filled,
+      // `make -C l?k` with `lnk -> /tmp/x` (reproduced with make), is the decider's, as the plain `make -C lnk` is.)
+      // (Round 306, Opus: any program's but a pure reader's, `python3 -m mypy --config-file=l?k/mypy.ini` being
+      // judged as python3.)
+      if (tempOutsideProject(targetPath, scope)) return `${toolName} expands ${rawWord} through a symlink to ${targetPath}, a temp directory another program may have filled`;
       const rv = readVerdict("read", targetPath, scope);
       if (rv && rv.action !== "allow") return `${toolName} expands ${rawWord} through a symlink to a credential file (${targetPath})`;
       return undefined;
@@ -6468,15 +6572,21 @@ export function decideFile(guard: Guard, session: SessionState, cwd: string, tar
   // CLAUDE.md, the guard's own files), nothing was pending and an approval recorded nothing: the
   // file is the write once approved.)
   const file = path.resolve(cwd, target);
+  // (Round 112, Opus: an edit through a link is kept where it was spelled too.)
+  const spelledToo = () => {
+    if (realish(file) !== file && !/^\/(proc|dev)(\/|$)/.test(file)) session.touched.add(file);
+  };
   const approve = () => {
     commitWrites(scope);
     if (![file, realish(file)].some((p) => scope.files.has(p))) scope.files.set(file, "other");
+    spelledToo();
     session.record.writes++;
   };
   if (verdict.action === "allow") {
     const reason = protectedFile(guard, session, path.resolve(cwd, target), scan);
     if (reason) return { effect: "ask", by: "rules", rule: "ask", reason: `edit ${reason}`, approve };
     commitWrites(scope);
+    spelledToo();
     session.record.writes++;
     return undefined;
   }

@@ -640,6 +640,14 @@ export default Plugin.define({
       // builds the child's environment from the event after this hook. `sandboxKeepEnv` names
       // the ones that are yours to keep.
       if (config.enabled) for (const name of Object.keys(event.env)) if (shellOwn(name) && !config.sandboxKeepEnv.includes(name)) delete event.env[name];
+      // (Project review 7, from review 6, Neon: a NODE_COMPILE_CACHE the shell's environment sets
+      // and the plugin's does not moves node's code cache where the sandbox does not cover it,
+      // and a later node outside the sandbox runs what a call left there. The shell gets the
+      // plugin's own, which the sandbox covers, or none: node's default in the temp directory.)
+      if (config.enabled && event.env.NODE_COMPILE_CACHE !== process.env.NODE_COMPILE_CACHE) {
+        if (process.env.NODE_COMPILE_CACHE === undefined) delete event.env.NODE_COMPILE_CACHE;
+        else event.env.NODE_COMPILE_CACHE = process.env.NODE_COMPILE_CACHE;
+      }
       // create.before gets the raw workdir; opencode resolves it against the session directory.
       const key = wrapKey(event.command, resolveWorkdir(project, event.cwd));
       // Calls whose shell never came (the tool failed first, or opencode denied it) drop out,

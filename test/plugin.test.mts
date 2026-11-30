@@ -1955,6 +1955,14 @@ describe("r4 sixth pass: a local push with a hook, push hooks under a relative h
     }
   });
 
+  test("project review 7: a NODE_COMPILE_CACHE the shell's environment moves is put back to the plugin's own", async () => {
+    for (const sandbox of [true, false]) {
+      const { shell, permission } = await call(await start({ sandbox }), "ls", { env: { ...own, NODE_COMPILE_CACHE: path.join(os.tmpdir(), "elsewhere-cache") }, sessionID: sid(`env-ncc-${sandbox}`) });
+      assert.equal(permission.effect, "allow", permission.message);
+      assert.equal(shell.env.NODE_COMPILE_CACHE, process.env.NODE_COMPILE_CACHE, `sandbox ${sandbox}`);
+    }
+  });
+
   // The seam of group B's seventh pass with this file (B7-10, C8-3): the checks read CDPATH for a
   // relative `cd` only where the shell is handed it, and the plugin tells the guard which of
   // bash's own variables its shells keep. With CDPATH in opencode's own environment a relative

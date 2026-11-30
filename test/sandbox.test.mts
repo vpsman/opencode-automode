@@ -165,7 +165,9 @@ describe("normal work inside the project", () => {
       let checked = 0;
       for (const f of samples) {
         const file = path.join(base, f);
-        if (!sandbox.isSecretPath(file)) continue;
+        // (Project review 7, round 39, Opus: every sample is a credential; one the check missed,
+        // `cert.pfx`, was skipped here before.)
+        assert.ok(sandbox.isSecretPath(file), `${f} is a credential`);
         checked++;
         assert.ok(p.hide.some((hidden) => within(file, hidden)), f);
       }
