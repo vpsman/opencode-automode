@@ -6905,6 +6905,30 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // paths, keeps its other readings. And `-W` in a short cluster, `-vW x`, is the decider's.)
     const modules: string[] = [];
     const strict: string[] = [];
+    // (Round 271, Opus: a directory the runner collects from, which the call names, `unittest discover -s ld`, `-t ld`,
+    // `discover sub/ld`, `pytest ld`, reproduced with unittest: a link, or a real path out of the project, is the
+    // decider's, whatever the spelling.)
+    const dirs: string[] = [];
+    const discover = unittest && args.includes("discover");
+    for (const [k, a] of args.entries()) {
+      const before = args[k - 1] ?? "";
+      if (/^(-s|--start-directory|-t|--top-level-directory)$/.test(before)) dirs.push(a);
+      else if (/^--(start-directory|top-level-directory)=/.test(a)) dirs.push(a.slice(a.indexOf("=") + 1));
+      else if (/^-[st]./.test(a)) dirs.push(a.slice(2));
+      else if ((discover || !unittest) && !a.startsWith("-") && a !== "discover") dirs.push(a);
+      // (Round 271, Opus: pytest's `filterwarnings` ini value imports its category as `-W` does.)
+      if (!unittest && (/^(-o|--override-ini)$/.test(before) || /^(-o|--override-ini=)/.test(a)) && /filterwarnings/i.test(a)) return classify(`${name} ${a}: a filterwarnings override, whose category pytest imports`);
+    }
+    for (const d of dirs) {
+      if (!d) continue;
+      const p = path.resolve(scope.cwd, d);
+      let out = false;
+      try {
+        const real = fs.realpathSync(p);
+        out = fs.lstatSync(p.replace(/\/+$/, "")).isSymbolicLink() || (!isLocal(real, scope) && real !== "/dev/null" && !systemPlace(real));
+      } catch {}
+      if (out) return classify(`${name} collects from ${d}, a link or a place outside the project`);
+    }
     for (const [k, a] of args.entries()) {
       if (unittest && !a.startsWith("-") && !/^(-p|--pattern|-s|--start-directory|-t|--top-level-directory|-k)$/.test(args[k - 1] ?? "")) modules.push(a);
       if (/^(-p|--plugin)$/.test(args[k - 1] ?? "") && !unittest) strict.push(a.replace(/^no:/, ""));
@@ -6921,13 +6945,17 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       for (let i = 1; i <= parts.length; i++) {
         // (Round 270, Sol, Opus: and a package's `__init__.py`, which runs first, and a compiled module beside it.)
         const stem = parts.slice(0, i).join("/");
-        const siblings = (() => {
+        // (Round 271, Sol: and a compiled initializer, `__init__.pyc`, and the `__pycache__` entries of both.)
+        const entries = (dir: string, prefix: string) => {
           try {
-            return fs.readdirSync(path.resolve(scope.cwd!, path.dirname(stem))).filter((e) => e.startsWith(path.basename(stem) + ".")).map((e) => path.join(path.dirname(stem), e));
+            return fs.readdirSync(path.resolve(scope.cwd!, dir)).filter((e) => e.startsWith(prefix)).map((e) => path.join(dir, e));
           } catch {
             return [];
           }
-        })();
+        };
+        const base = path.basename(stem);
+        const parent = path.dirname(stem);
+        const siblings = [...entries(parent, base + "."), ...entries(path.join(parent, "__pycache__"), base + "."), ...entries(stem, "__init__."), ...entries(path.join(stem, "__pycache__"), "__init__.")];
         for (const rel of [stem, stem + ".py", stem + "/__init__.py", ...siblings]) {
           const p = path.resolve(scope.cwd, rel);
           let link = false;

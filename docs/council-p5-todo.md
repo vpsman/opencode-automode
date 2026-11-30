@@ -1173,6 +1173,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   category that is no plain dotted identifier is the decider's, and so is a cluster holding `W`. Open for the
   maintainer: modules a test runner's discovery collects through a link (`python3 -m pytest` collecting
   `tests/test_evil.py -> /outside/evil.py`; main allows it too).
+- Round 271 (Opus 8, Sol 8): a compiled initializer (`pc/__init__.pyc` a link out) was not checked; round 270 stopped
+  reading `unittest discover -s ld` (a regression) and a start or top directory spelled with `/`, attached or after
+  `=` was never placed; `pytest -o filterwarnings=error::ld.evil.Warn` imports the category unread: every
+  `__init__.*` and `__pycache__` entry is checked, a directory the runner collects from that the call names (unittest
+  discover's start and top, a pytest operand) is the decider's where it is a link or leads out, and so is a
+  `filterwarnings` override.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

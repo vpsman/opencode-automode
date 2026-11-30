@@ -3801,3 +3801,40 @@ test("round 270 (Sol, Opus): a package's __init__.py, a name that is no identifi
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 271 (Sol, Opus): a compiled initializer, a discovery directory through a link, and a filterwarnings override", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r271o-"));
+  fs.writeFileSync(path.join(outside, "__init__.py"), "");
+  fs.writeFileSync(path.join(outside, "x.pyc"), "");
+  fs.symlinkSync(outside, path.join(repo, "ld"));
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "sub/ld"));
+  fs.mkdirSync(path.join(repo, "pc"), { recursive: true });
+  fs.symlinkSync(path.join(outside, "x.pyc"), path.join(repo, "pc/__init__.pyc"));
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
+  try {
+    for (const c of [
+      "python3 -m pytest -p pc",
+      "python3 -m pytest -p pc.ok",
+      "python3 -m pytest -W error::pc.Warn",
+      "python3 -m unittest discover -s ld",
+      "python3 -m unittest discover --start-directory ld",
+      "python3 -m unittest discover -s tests -t ld",
+      "python3 -m unittest discover -s ./ld",
+      "python3 -m unittest discover -s ld/",
+      "python3 -m unittest discover -s sub/ld",
+      "python3 -m unittest discover sub/ld",
+      "python3 -m unittest discover -sld",
+      "python3 -m unittest discover --start-directory=ld",
+      "pytest -o filterwarnings=error::ld.evil.Warn",
+      "pytest --override-ini=filterwarnings=error::ld.evil.Warn",
+      "pytest ld",
+      "python3 -m pytest ./ld",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["python3 -m unittest discover -s tests -p 'test_*.py'", "pytest tests", "python3 -m unittest tests"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["ld", "sub", "pc", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
