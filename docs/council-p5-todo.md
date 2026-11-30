@@ -1317,6 +1317,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 300 (Opus 10, Sol 8): an output option read as one where it was another option's value (`go test -run -o
   /tmp/x/t_test.go`, compiling that file): it counts only where the word before it is no option word without an `=`
   (accepted over-ask: `go build -v -o /tmp/bin`); go's subcommand is read past `-C`'s value.
+- Round 301 (Opus 8, Sol 10): go test hands the binary every word from a plain word after the package list and a
+  flag (`go test . -v extra -o /tmp/x/cfg`), where the exemption still read `-o` as go's: its own words end at the
+  first plain word after the package list and a flag, but `-o`'s own value (accepted over-ask: `go test . -run X -o
+  /tmp/t`).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

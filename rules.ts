@@ -7293,10 +7293,29 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // `-o` or `--outfile` means what that program says, `go run . -o /tmp/x/cfg`, `npm run build -- --outfile /tmp/x`,
   // `cargo run -- --outfile /tmp/x`: no runner's word is exempt; go's `-o` only for build and test, before `-args`;
   // any other tool's only before `--`.)
-  const goSub = name === "go" ? args.find((a, k) => !a.startsWith("-") && !/^--?C$/.test(args[k - 1] ?? "")) : undefined;
+  const goAt = name === "go" ? args.findIndex((a, k) => !a.startsWith("-") && !/^--?C$/.test(args[k - 1] ?? "")) : -1;
+  const goSub = goAt < 0 ? undefined : args[goAt];
+  // (Round 301, Opus: go test hands the binary every word from a plain word after the package list and a flag,
+  // `go test . -v extra -o /tmp/x/cfg`: its own words end there, at the first such word, whatever flag it follows
+  // (accepted over-ask: `go test . -run X -o /tmp/t`).)
+  const goTestEnd = (() => {
+    if (goSub !== "test") return -1;
+    let pkg = false, flagAfter = false;
+    for (let j = goAt + 1; j < args.length; j++) {
+      const a = args[j];
+      if (a === "--" || /^--?args$/.test(a)) return j;
+      if (a.startsWith("-")) {
+        if (pkg) flagAfter = true;
+        continue;
+      }
+      if (pkg && flagAfter && args[j - 1] !== "-o") return j;
+      pkg = true;
+    }
+    return -1;
+  })();
   const ownEnd = /^(npm|pnpm|yarn|bun|npx|pnpx|bunx|deno|uv|uvx|poetry|pipenv|pdm|hatch|bundle|tox|nox|just|cargo|make|gmake|ninja|meson|cmake|ctest)$/.test(name) || (name === "go" && !/^(build|test)$/.test(goSub ?? ""))
     ? 0
-    : ((i) => (i < 0 ? args.length : i))(args.findIndex((a) => a === "--" || (name === "go" && /^--?args$/.test(a))));
+    : goTestEnd >= 0 ? goTestEnd : ((i) => (i < 0 ? args.length : i))(args.findIndex((a) => a === "--" || (name === "go" && /^--?args$/.test(a))));
   const outVals = new Set<string>();
   const outAt = new Set<number>();
   // (Round 300, Sol: and only where the output option is no other option's value, `go test -run -o /tmp/x/t_test.go`

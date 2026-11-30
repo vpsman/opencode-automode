@@ -4504,3 +4504,8 @@ test("round 300 (Sol): an output option that may be another option's value exemp
   for (const c of ["go test -run -o /tmp/x/example_test.go", "go test -run=-o /tmp/x/example_test.go", "gcc -I -o /tmp/a a.c", "pytest -k --junitxml=/tmp/r.xml", "go -C test run . -o /tmp/x/cfg"]) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["go build -o /tmp/bin .", "go test -run X . -o /tmp/x/t", "gcc a.c -o /tmp/a", "pytest --junitxml=/tmp/r.xml", "pytest --basetemp /tmp/bt"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("round 301 (Opus): go test's own words end where it hands words to the binary", async () => {
+  for (const c of ["go test . -run X extra -o /tmp/x/cfg", "go test . -v extra -o /tmp/x/cfg", "go test . -v extra -o=/tmp/x/cfg", "go test . -count 1 x -o /tmp/x/cfg", "go test . -count=1 extra --outfile /tmp/x/cfg", "go test . -o /tmp/t -v extra -o /tmp/x/cfg"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["go test -run X . -o /tmp/x/t", "go test -o /tmp/t.test ./...", "go test ./... -o /tmp/t.test", "go build -o /tmp/bin ."]) assert.equal(await decide(c), "allow", c);
+});
