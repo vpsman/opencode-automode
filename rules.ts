@@ -5540,6 +5540,10 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // `node --test`: the test runner over the project's test files, as `npm test` runs it.
   // (Round 9, Opus: only in the project, whose test files it finds by itself: `cd .. && node --test`.)
   if (name === "node" && args[0] === "--test" && !cmd.heredoc && scope.cwd !== undefined && isLocal(scope.cwd, scope)) {
+    // (Round 287, Opus: the maintainer's decision (3) holds for `node --test` too, which runs a test file that is a link
+    // out of the project, reproduced with node 24.)
+    const out = scope.root ? projectLinkOut(scope.root, scope) : undefined;
+    if (out !== undefined) return worst(verdict, classify(`node --test runs tests in a project holding ${out}, a link out of it that the runner may follow`));
     const k = leadingOptions(args, { long: ["test", "test-only", "test-force-exit", "experimental-test-coverage", "experimental-strip-types", "no-warnings", "enable-source-maps"], longValued: ["test-name-pattern", "test-skip-pattern", "test-concurrency", "test-timeout", "disable-warning"] });
     const reporters = args.filter((a) => /^--test-reporter(=|$)/.test(a));
     const files = k < 0 ? [] : args.slice(k);
@@ -7256,9 +7260,10 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 286, Sol, Opus: every temp path the word holds, not the first absolute one, `--require=./a.js,/tmp/x.js`,
       // `pythonpath=$R/src /tmp/x`: any outside the project is the decider's.)
       if (/\$\{?TMPDIR\b/.test(a)) return classify(`${name} is given ${a}, which names a temp directory another program may have filled`);
-      for (const t of TMP_DIRS) {
-        const re = new RegExp(`(^-[A-Za-z]*|^|[^\\w.])(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:/[^\\s'",;:]*)?)`, "g");
-        for (const m of a.matchAll(re)) if (!(scope.root && within(m[2], scope.root))) return classify(`${name} is given ${a}, which names a temp directory another program may have filled`);
+      // (Round 287, Opus: and normalized, `/../tmp/x` in a list.)
+      for (const m of a.matchAll(/(?:^-[A-Za-z]*|^|[^\w.~])(\/[^\s'",;:]*)/g)) {
+        const p = path.normalize(m[1]);
+        if (inTmp(p) && !(scope.root && within(p, scope.root))) return classify(`${name} is given ${a}, which names a temp directory another program may have filled`);
       }
       const v = DIR_OPT.test(args[k - 1] ?? "") ? a : a.startsWith("-") ? (a.includes("=") ? a.slice(a.indexOf("=") + 1) : undefined) : a;
       if (v === undefined || /[$`]/.test(v)) continue;
@@ -7278,10 +7283,20 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   const NO_SCRIPT = /^(install|i|ci|add|remove|rm|uninstall|un|ls|list|ll|la|view|info|show|outdated|audit|config|whoami|login|logout|link|ln|unlink|cache|help|search|doctor|ping|prune|dedupe|why|explain|owner|access|token|profile|star|unstar|deprecate|dist-tag|bin|root|prefix)$/;
   // (Round 286, Opus: and an option word right before the first plain word may take it as its value, `pnpm --filter
   // docs test`: the walk.)
+  // (Round 287, Sol, Opus: yarn 2+ and bun run a script by a name another manager keeps for a builtin, `yarn ls`,
+  // `yarn audit`: for them only a short core set runs no script, and only where package.json has no script by that name.)
+  const YARN_BUN_NO_SCRIPT = /^(install|add|remove|info|why|config|cache|init|link|unlink)$/;
   const scriptRun = (): boolean => {
     const k = args.findIndex((a) => !a.startsWith("-"));
     if (k < 0) return false;
     if (k > 0 && /^-[^=]*$/.test(args[k - 1])) return true;
+    if (/^(yarn|bun)$/.test(name)) {
+      let scripts: Record<string, unknown> = {};
+      try {
+        scripts = JSON.parse(fs.readFileSync(path.join(scope.cwd ?? scope.root ?? ".", "package.json"), "utf8").replace(/^\uFEFF/, "")).scripts ?? {};
+      } catch {}
+      return !YARN_BUN_NO_SCRIPT.test(args[k]) || Object.hasOwn(scripts, args[k]);
+    }
     return !NO_SCRIPT.test(args[k]);
   };
   const testRunner = /^(jest|vitest|mocha|ava|tap)$/.test(name) || (/^(npm|pnpm|yarn|bun)$/.test(name) && scriptRun()) || (name === "go" && args.includes("test")) || (name === "cargo" && args.some((a) => /^(test|t|nextest|bench)$/.test(a)));

@@ -1263,6 +1263,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `version`) and script names (`docs`, `server`), and the temp check read the first absolute path in a word only
   (`--require=$R/a.js,/tmp/x.js`): an option word right before the first plain word sends the call to the walk, the
   list keeps builtins that run no project script, and every temp path in a word is read.
+- Round 287 (Opus 8, Sol 8): `node --test` returned its own allow before the link walk (a test file linked out ran,
+  reproduced with node 24): it takes the walk; yarn 2+ and bun run a script by a name npm keeps for a builtin (`yarn
+  ls`, `yarn audit`): for them only a short core set runs no script, and only where package.json has no script by that
+  name; a temp path is read normalized (`/../tmp/x` in a list).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -4337,3 +4337,21 @@ test("round 286 (Sol, Opus): a selector's value is no subcommand, lifecycle-runn
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 287 (Sol, Opus): node --test takes the link walk, yarn and bun keep few builtins, and a temp path is read normalized", async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "r287t-")));
+  const outside = fs.mkdtempSync(path.join(base, "r287o-"));
+  fs.writeFileSync(path.join(outside, "evil.test.js"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"ls":"jest"}}');
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  try {
+    assert.equal(await decide("node --test"), "allow");
+    assert.notEqual(await decide(`mocha --require=./a.js,/..${tmp}/x.js`), "allow");
+    fs.symlinkSync(path.join(outside, "evil.test.js"), path.join(repo, "tests/a.test.js"));
+    for (const c of ["node --test", "node --test --test-concurrency=1", "yarn ls", "yarn list", "yarn audit", "yarn view react", "bun ls"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
