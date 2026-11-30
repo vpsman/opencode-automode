@@ -1301,6 +1301,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   directory (`cd /tmp && bundle exec ls`, which runs that Gemfile's .bundle/config bin directory's `ls`) was never
   read: bundle is a project tool now; `bundle -V` and `-h` stay off the lone-flag shortcut.
 - Round 296 (Opus 10, Sol 10): no finding; to the Mythos gate.
+- Round 297 (Mythos 8): decision (2) read a temp place only in a word's text, while the place reader resolves more
+  (`make -flnk/Makefile` through a link into a temp directory, reproduced with make; `-f../tmp/x/Makefile`; `--import
+  file:tmp/x.mjs`; `npm test -- $MYT`): every place the reader resolves into a temp directory outside the project
+  is the decider's, but a pure write target's value. With no root, decide.ts's re-check stripped pnpm's global options
+  (`pnpm -s view x`, where pnpm runs the package's `view` script): with no root pnpm keeps only its version (accepted
+  over-ask: `pnpm ls` from $HOME).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -4394,21 +4394,21 @@ test("round 290 (Sol, Opus, closed bluntly): with no project root, every project
   const ss = new SessionState(home);
   const decideHome = async (c: string) => (await decideShell(guard, ss, home, c)).effect;
   for (const c of ["pnpm --filter config test", "npm -w config test", "yarn ls", "yarn list", "bun info", "cmake -S /tmp -B build", "make -C /tmp/x", "cargo build", "go build ./...", "tsc"]) assert.notEqual(await decideHome(c), "allow", c);
-  for (const c of ["npm -v", "npm ls", "npm view react", "pnpm ls", "node -v"]) assert.equal(await decideHome(c), "allow", c);
+  for (const c of ["npm -v", "npm ls", "npm view react", "node -v"]) assert.equal(await decideHome(c), "allow", c);
 });
 
 test("round 291 (Sol, Opus): with no project root, a version or help spelling exempts nothing but npm's and pnpm's", async () => {
   const home = os.homedir();
   const decideHome = async (c: string) => (await decideShell(guard, new SessionState(home), home, c)).effect;
   for (const c of ["pytest -v", "python3 -m unittest -v", "ctest -V", "make help", "make version", "just help", "ninja help", "yarn version", "cargo --version", "cargo help", "pytest --help", "pytest -h", "go version", "npm help install", "pnpm help", "npm --userconfig=/x/rc ls", "npm config edit"]) assert.notEqual(await decideHome(c), "allow", c);
-  for (const c of ["npm -v", "npm --version", "npm ls", "npm ls --depth=0", "pnpm ls", "npm view react"]) assert.equal(await decideHome(c), "allow", c);
+  for (const c of ["npm -v", "npm --version", "npm ls", "npm ls --depth=0", "npm view react"]) assert.equal(await decideHome(c), "allow", c);
 });
 
 test("round 292 (Opus, Sol, closed bluntly): a lone help or version word is no shortcut for a project tool or an unknown program, and pnpm's builtins are its own", async () => {
   const home = os.homedir();
   const decideHome = async (c: string) => (await decideShell(guard, new SessionState(home), home, c)).effect;
   for (const c of ["py.test --help", "pytest-3 --help", "py.test-3 -V", "pnpm explain", "pnpm explain react", "pnpm ll"]) assert.notEqual(await decideHome(c), "allow", c);
-  for (const c of ["npm --version", "pnpm -v", "npm explain react", "pnpm ls"]) assert.equal(await decideHome(c), "allow", c);
+  for (const c of ["npm --version", "pnpm -v", "npm explain react"]) assert.equal(await decideHome(c), "allow", c);
   const outside = fs.mkdtempSync(path.join(base, "r292o-"));
   fs.writeFileSync(path.join(outside, "conftest.py"), "");
   fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
@@ -4453,4 +4453,25 @@ test("round 295 (Opus): bundle reads its places as the other runners do", async 
   for (const c of ["bundle --version", "bundle --help", "bundle exec ls"]) assert.equal(await decide(c), "allow", c);
   const home = os.homedir();
   assert.notEqual((await decideShell(guard, new SessionState(home), home, "bundle exec ls")).effect, "allow", "bundle exec ls with no root");
+});
+
+test("round 297 (Mythos): a place the reader resolves into a temp directory is the decider's, and with no root pnpm keeps only its version", async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "r297t-")));
+  const rel = path.relative(repo, tmp);
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"start":"node a.js","test":"jest"}}');
+  process.env.R297T = `${tmp}/x.mjs`;
+  try {
+    for (const c of [`gcc -I${rel} a.c`, `npm start -- --import file:${tmp.slice(1)}/x.mjs`, `npm start -- --import=FILE:${tmp.slice(1)}/x.mjs`, "npm test -- $R297T"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of [`go build -o ${rel}/bin .`, "go build -o /tmp/bin .", "npm start -- --import ./a.mjs", "gcc -I. a.c", "npm test"]) assert.equal(await decide(c), "allow", c);
+    fs.symlinkSync(tmp, path.join(repo, "lnk"));
+    for (const c of ["meson test -Clnk", "meson compile -Clnk", "gcc -Ilnk a.c"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+    delete process.env.R297T;
+  }
+  const home = os.homedir();
+  const decideHome = async (c: string) => (await decideShell(guard, new SessionState(home), home, c)).effect;
+  for (const c of ["pnpm -s view react version", "pnpm --silent info react", "pnpm --loglevel=error view react", "pnpm view react", "pnpm ls", "cd /tmp && pnpm ls"]) assert.notEqual(await decideHome(c), "allow", c);
+  for (const c of ["pnpm -v", "pnpm --version", "npm ls", "npm view react"]) assert.equal(await decideHome(c), "allow", c);
 });

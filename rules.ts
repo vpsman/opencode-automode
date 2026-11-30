@@ -7005,7 +7005,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // read-only listing builtins stay, and only with every option word plain, `--x` or `-x` with no value.)
     const plainOptions = args.slice(0, Math.max(0, k)).every((a) => /^(-v|--version|--json|--long|-l|--depth=\d+|--all|-a|--global|-g|--parseable|-p)$/.test(a));
     // (Round 292, Opus: `explain` is npm's alone; pnpm runs a script by that name.)
-    const readOnly = /^(npm|pnpm)$/.test(name) && (k < 0 ? args.length > 0 && args.every((a) => /^(-v|--version)$/.test(a)) : plainOptions && (name === "npm" ? /^(ls|list|view|info|show|outdated|whoami|search|why|explain|bin|root|prefix)$/ : /^(ls|list|view|info|show|outdated|whoami|search|why|bin|root|prefix)$/).test(args[k]));
+    // (Round 297, Mythos: and pnpm's builtins none: decide.ts's re-check strips its global options, `pnpm -s view x`,
+    // where pnpm, with an option first, runs the package's `view` script; its own commands read `.pnpmfile.cjs`.)
+    const readOnly = /^(npm|pnpm)$/.test(name) && (k < 0 ? args.length > 0 && args.every((a) => /^(-v|--version)$/.test(a)) : name === "npm" && plainOptions && /^(ls|list|view|info|show|outdated|whoami|search|why|explain|bin|root|prefix)$/.test(args[k]));
     return readOnly ? undefined : classify(`${name} runs in a session with no project root, where the check cannot read its project`);
   }
   // (Round 269, Opus: a Python module name a test runner imports, `python3 -m unittest ld.evil`, `pytest -p ld.evil`,
@@ -7281,6 +7283,16 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // place it reads code from.)
   const tmpOut = (p: string | undefined) => !!p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined;
   if (tmpOut(scope.cwd)) return classify(`${name} runs in ${scope.cwd}, a temp directory another program may have filled`);
+  const OUT_OPT = new RegExp(`^(${/^(go|gcc|g\+\+|cc|c\+\+|clang|clang\+\+)$/.test(name) ? "-o|" : ""}--junitxml|--junit-xml|--outputFile|--outfile|--json-report-file|--basetemp)$`);
+  // (Round 297, Mythos: and every place the reader below resolves into a temp directory outside the project, through
+  // a link, `..`, a file URL or an environment value, `make -flnk/Makefile`, `-f../tmp/x/Makefile`, `--import
+  // file:tmp/x.mjs`, `npm test -- $MYT` (reproduced with make), but a pure write target's value.)
+  const outVals = new Set<string>();
+  for (const [k, a] of args.entries()) {
+    if (OUT_OPT.test(args[k - 1] ?? "")) outVals.add(a);
+    else if (OUT_OPT.test(a.split("=")[0]) && a.includes("=")) outVals.add(a.slice(a.indexOf("=") + 1));
+  }
+  const tmpPlace = (value: string, ...ps: (string | undefined)[]) => !outVals.has(value) && ps.some(tmpOut);
   {
     const DIR_OPT = /^(-C|--directory|--dir|--cwd|--prefix|--manifest-path|--rootdir|--root|--project|--config|-c|--confcutdir|--workspace-root)$/;
     for (const [k, a] of args.entries()) {
@@ -7292,7 +7304,6 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // attached, `-r/tmp/x`, or in an expansion, `"${U:-/tmp/x}"`, was not read. Any word whose text names a temp
       // place, `$TMPDIR` too, is the decider's, but a pure write target's value: go's and a C compiler's `-o`,
       // `--junitxml`, `--outputFile`, `--outfile`, `--json-report-file`, pytest's `--basetemp`.)
-      const OUT_OPT = new RegExp(`^(${/^(go|gcc|g\+\+|cc|c\+\+|clang|clang\+\+)$/.test(name) ? "-o|" : ""}--junitxml|--junit-xml|--outputFile|--outfile|--json-report-file|--basetemp)$`);
       if (OUT_OPT.test(args[k - 1] ?? "") || (OUT_OPT.test(head) && a.includes("="))) continue;
       // (Round 286, Sol, Opus: every temp path the word holds, not the first absolute one, `--require=./a.js,/tmp/x.js`,
       // `pythonpath=$R/src /tmp/x`: any outside the project is the decider's.)
@@ -7585,6 +7596,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     const w = t.startsWith("/") ? undefined : walked(t, scope);
     if (w && protectedPlace(w, scope)) return ask(`${name} names ${t}, which leads to ${w}, a protected file or directory it may read as config or write`);
     if (w && !isLocal(w, scope)) verdict ??= classify(`${name} names ${t}, outside the project through a link: a place it may load code or config from, or write`);
+    if (tmpPlace(t, p, w)) verdict ??= classify(`${name} names ${t}, in a temp directory another program may have filled`);
   }
   for (const word of words) {
     // (Round 239, Opus: a variable the call does not set holds the environment's value, `npm test -- $USER`: read
@@ -7730,6 +7742,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     const w = walked(value, scope);
     if (w && protectedPlace(w, scope)) return ask(`${name} names ${value}, which leads to ${w}, a protected file or directory it may read as config or write`);
     if (((pathy(value) && !isLocal(p, scope)) || !isLocal(realish(p), scope) || (!!w && !isLocal(w, scope))) && p !== "/dev/null" && !(systemPlace(p) && !/(^|\/)\.\.(\/|$)/.test(value))) verdict ??= classify(`${name} names ${value}, outside the project: a place it may load code or config from, or write`);
+    if (tmpPlace(value, p, realish(p), w)) verdict ??= classify(`${name} names ${value}, in a temp directory another program may have filled`);
     }
   }
   return verdict;
