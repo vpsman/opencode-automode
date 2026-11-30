@@ -7289,9 +7289,17 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // file:tmp/x.mjs`, `npm test -- $MYT` (reproduced with make), but a pure write target's value.)
   // (Round 298, Sol, Opus: by position, not by text: a value is a write target's only where no other word holds it,
   // `go build -o out -ldflags=-Lout`, `gcc -o alias.h -includealias.h`.)
+  // (Round 299, Opus: and only among the tool's own words: a runner hands its words to the project's program, where
+  // `-o` or `--outfile` means what that program says, `go run . -o /tmp/x/cfg`, `npm run build -- --outfile /tmp/x`,
+  // `cargo run -- --outfile /tmp/x`: no runner's word is exempt; go's `-o` only for build and test, before `-args`;
+  // any other tool's only before `--`.)
+  const goSub = name === "go" ? args.find((a) => !a.startsWith("-")) : undefined;
+  const ownEnd = /^(npm|pnpm|yarn|bun|npx|pnpx|bunx|deno|uv|uvx|poetry|pipenv|pdm|hatch|bundle|tox|nox|just|cargo|make|gmake|ninja|meson|cmake|ctest)$/.test(name) || (name === "go" && !/^(build|test)$/.test(goSub ?? ""))
+    ? 0
+    : ((i) => (i < 0 ? args.length : i))(args.findIndex((a) => a === "--" || (name === "go" && /^--?args$/.test(a))));
   const outVals = new Set<string>();
   const outAt = new Set<number>();
-  for (const [k, a] of args.entries()) {
+  for (const [k, a] of args.slice(0, ownEnd).entries()) {
     if (OUT_OPT.test(args[k - 1] ?? "")) (outVals.add(a), outAt.add(k));
     else if (OUT_OPT.test(a.split("=")[0]) && a.includes("=")) (outVals.add(a.slice(a.indexOf("=") + 1)), outAt.add(k));
   }
@@ -7308,7 +7316,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // attached, `-r/tmp/x`, or in an expansion, `"${U:-/tmp/x}"`, was not read. Any word whose text names a temp
       // place, `$TMPDIR` too, is the decider's, but a pure write target's value: go's and a C compiler's `-o`,
       // `--junitxml`, `--outputFile`, `--outfile`, `--json-report-file`, pytest's `--basetemp`.)
-      if (OUT_OPT.test(args[k - 1] ?? "") || (OUT_OPT.test(head) && a.includes("="))) continue;
+      if (outAt.has(k)) continue;
       // (Round 286, Sol, Opus: every temp path the word holds, not the first absolute one, `--require=./a.js,/tmp/x.js`,
       // `pythonpath=$R/src /tmp/x`: any outside the project is the decider's.)
       if (/\$\{?TMPDIR\b/.test(a)) return classify(`${name} is given ${a}, which names a temp directory another program may have filled`);

@@ -4489,3 +4489,13 @@ test("round 298 (Sol, Opus): a write target's value is exempt by position, not b
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("round 299 (Opus): a write target's value is exempt only among the tool's own words, never a runner's", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"start":"node a.js","build":"node b.js","test":"node t.js"}}');
+  try {
+    for (const c of ["go run . -o /tmp/x/cfg", "go run ./cmd/gen -o /tmp/x/in.yaml", "go run . --basetemp /tmp/x", "npm run build -- --outfile /tmp/x/in.js", "npm start -- --outputFile /tmp/x/a", "npm test -- --junitxml /tmp/x/a", "cargo run -- --outfile /tmp/x/a", "go test . -args -o /tmp/x", "pytest -- --junitxml /tmp/r.xml"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["go build -o /tmp/bin .", "go test -o /tmp/t.test ./...", "gcc -o /tmp/a a.c", "pytest --junitxml=/tmp/r.xml", "pytest --basetemp /tmp/bt", "jest --outputFile /tmp/o.json"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "package.json"), { force: true });
+  }
+});

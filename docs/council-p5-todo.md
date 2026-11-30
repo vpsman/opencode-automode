@@ -1310,6 +1310,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 298 (Opus 10, Sol 8): round 297's write-target exemption matched by text, so an input word holding the same
   value passed with it (`go build -o out -ldflags=-Lout`, `gcc -o alias.h -includealias.h`): a value is exempt only
   where no word but its write-target position holds it.
+- Round 299 (Opus 8, Sol 10): the write-target exemption read every word, those a runner hands to the project's
+  program too, where `-o` or `--outfile` means what that program says (`go run . -o /tmp/x/cfg`, `npm run build --
+  --outfile /tmp/x`, `cargo run -- --outfile /tmp/x`): no runner's word is exempt, go's `-o` only for build and test
+  before `-args`, any other tool's only before `--` (accepted over-ask: a runner's real output path in a temp dir).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
