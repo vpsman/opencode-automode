@@ -1133,6 +1133,8 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 259 (Opus 8, Sol 10): a `file:` URL naming a credential file was skipped as a URL (`npm start -- --import
   file:///repo/.env app.js`, reproduced with npm and node 24, which printed the file): a `file:` URL, in any case, whole
   or after `=`, is read as its path (query and fragment dropped, `%` decoded, only an empty or `localhost` host).
+- Round 260 (Opus 8, Sol 8): the list readers skipped every entry with `://` before secretIn saw it (`mocha -n
+  import=file:///repo/.env,no-warnings`): only a scheme other than `file:` is skipped as text.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

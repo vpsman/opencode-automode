@@ -3531,3 +3531,20 @@ test("round 259 (Opus): a file: URL naming a credential file is read as its path
     for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("round 260 (Sol, Opus): a file: URL inside a list is read as its path", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node","start":"node"}}');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  try {
+    for (const c of [
+      `mocha -n import=file://${repo}/.env,no-warnings`,
+      `mocha --node-option=import=file://${repo}/.env,no-warnings`,
+      `npm start -- --node-args '--import file://${repo}/.env --inspect' app.js`,
+      `npm start -- --node-args='--import file://${repo}/.env --inspect' app.js`,
+      `npm test -- --node-option='import=file://${repo}/.env,no-warnings'`,
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of [`mocha -n import=file://${repo}/setup.js,no-warnings`, "curl -sO 'https://h.invalid/x.tgz?v=.env,x'"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", ".env"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});

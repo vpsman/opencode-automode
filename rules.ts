@@ -988,7 +988,7 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
     const codeWord = interpreter && beforeScript && (/^(-c|-e|--eval|--command|-exec|--exec)$/.test(args[k - 1] ?? "") || (shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(args[k - 1] ?? "")));
     if (/[\s,;]/.test(a) && !CODE_TAKERS.test(runnerBase) && !codeWord) {
       for (const part of a.split(/[\s,;]+/)) {
-        const hit = part && !/:\/\//.test(part) ? secretIn(part, scope) ?? globSecret(part, scope) ?? shortTailSecret(part, scope) : undefined;
+        const hit = part && !webUrl(part) ? secretIn(part, scope) ?? globSecret(part, scope) ?? shortTailSecret(part, scope) : undefined;
         if (hit) return hit;
       }
     }
@@ -1008,12 +1008,17 @@ const SHORT_TEXT_TOOLS = new Set(["git", "gh", "date", "hexdump", "grep", "egrep
 // (Round 254.) The programs whose words are code another reader judges: round 254's list split is not theirs.
 const CODE_TAKERS = /^(ssh|su|sudo|doas|eval)$/;
 
+// (Round 260, Sol, Opus.) A URL the list readers skip as text: any scheme but `file:`, which secretIn reads as its
+// path, `mocha -n import=file:///repo/.env,no-warnings`.
+const webUrl = (w: string) => /:\/\//.test(w) && !/file:/i.test(w);
+
 // (Round 248, 249, Opus, Sol.) The credential an attached short-option value names, the rest after each of the
 // option's leading letters, `-e.env`, `-ve.env`, `-e@.env`.
 function shortTailSecret(a: string, scope: Scope, depth = 0): string | undefined {
   // (Round 252, Mythos: and an option's value nested in another's, `--node-args=--env-file=.env`,
   // `ARGS=--env-file=.env`: the segments after the first and after the last `=`, as the place check reads them.)
-  if (depth > 3) return undefined;
+  // (A URL's query, `https://h/x?v=.env,dot`, is text, ahead of the list reading: its `v=` is no assignment.)
+  if (depth > 3 || webUrl(a)) return undefined;
   // (Round 253, Sol, Opus: and each entry of a list a tool splits a value into, on a blank, a comma or a
   // semicolon, `--node-option=env-file=.env,no-warnings`, `--node-args='--env-file=.env --inspect'`, `--node-args='--x
   // --env-file .env'`: each entry read in full, a bare one as a name. Only an option's or an assignment's value, the
@@ -1021,13 +1026,11 @@ function shortTailSecret(a: string, scope: Scope, depth = 0): string | undefined
   const listed = /^(-|[^-=\s][^=\s]*=)/.test(a) && a.includes("=") ? a.slice(a.indexOf("=") + 1) : "";
   if (/[\s,;]/.test(listed)) {
     for (const part of listed.split(/[\s,;]+/)) {
-      const secret = part ? (/:\/\//.test(part) ? undefined : secretIn(part, scope) ?? globSecret(part, scope)) ?? shortTailSecret(part, scope, depth + 1) : undefined;
+      const secret = part ? (webUrl(part) ? undefined : secretIn(part, scope) ?? globSecret(part, scope)) ?? shortTailSecret(part, scope, depth + 1) : undefined;
       if (secret) return secret;
     }
     return undefined;
   }
-  // (A URL's query, `https://h/x?v=.env`, is text.)
-  if (/:\/\//.test(a)) return undefined;
   if (a.includes("=")) for (const seg of new Set([a.slice(a.indexOf("=") + 1), a.slice(a.lastIndexOf("=") + 1)])) {
     const secret = seg ? secretIn(seg, scope) ?? globSecret(seg, scope) ?? shortTailSecret(seg, scope, depth + 1) : undefined;
     if (secret) return secret;
