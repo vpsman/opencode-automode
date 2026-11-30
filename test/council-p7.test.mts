@@ -52,7 +52,7 @@ const all = async (effect: string, commands: string[]) => {
 // (The maintainer's decision after round 283: JS, Go and Rust test runners, as Python's, are the decider's in a project
 // holding a link out of it. An allow control for one here holds only while the fixture holds no such link; with one,
 // the call is not allowed.)
-const RUNNER_TEST = /\b((npm|pnpm|yarn|bun)\b[^&;|]*\b(test|t)\b|go\b[^&;|]* test\b|cargo\b[^&;|]* (test|t|nextest|bench)\b|(jest|vitest|mocha|ava|tap|pytest)\b|-m (pytest|unittest)\b)/;
+const RUNNER_TEST = /\b((npm|pnpm|yarn|bun)( +-\S+)* +(?!(install|i|ci|add|remove|rm|uninstall|ls|list|view|info|outdated|audit|version|config|whoami|pack|init|create|link|cache|help|search|why)\b)[^\s-]|go\b[^&;|]* test\b|cargo\b[^&;|]* (test|t|nextest|bench)\b|(jest|vitest|mocha|ava|tap|pytest)\b|-m (pytest|unittest)\b)/;
 const linkedOut = (dir: string): boolean => {
   const stack = [dir];
   while (stack.length) {
@@ -4279,10 +4279,41 @@ test("round 284 (Sol, Opus): a temp operand after a flag or --, a link into a te
     for (const c of ["python3 -m unittest discover", "pytest", "npm test"]) assert.notEqual(await decide(c), "allow", c);
     fs.rmSync(path.join(repo, "tests/ext"));
     fs.symlinkSync(outside, path.join(repo, "lnk"));
-    for (const c of ["npm run unit", "yarn run vitest", "pnpm run unit"]) assert.notEqual(await decide(c), "allow", c);
-    assert.equal(await decide("npm run build"), "allow");
+    // (Round 285: every npm-family script run takes the walk, `npm run build` too.)
+    for (const c of ["npm run unit", "yarn run vitest", "pnpm run unit", "npm run build"]) assert.notEqual(await decide(c), "allow", c);
   } finally {
     for (const f of ["package.json", "tests", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("round 285 (Sol, Opus, closed bluntly): a temp place in any spelling, and every npm-family script run takes the link walk", async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "r285t-")));
+  const outside = fs.mkdtempSync(path.join(base, "r285o-"));
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"spec":"vitest run","ci":"npm run spec","build":"tsc"}}');
+  fs.writeFileSync(path.join(repo, "Cargo.toml"), '[package]\nname = "r"\nversion = "0.1.0"\n');
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  try {
+    for (const c of [
+      `mocha -r${tmp}/setup.js`,
+      `tsc -p${tmp}/tsconfig.json`,
+      `npm test -- "\${R285_UNSET:-${tmp}/tests}"`,
+      `gcc -O ${tmp}/x.c`,
+      `cargo test --target-dir ${tmp}/t`,
+      `cargo test --target-dir=${tmp}/t`,
+      `pytest -o pythonpath=${tmp} tests`,
+      `pytest --override-ini pythonpath=${tmp} tests`,
+      'npm test -- "$TMPDIR/x"',
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of [`go build -o ${tmp}/bin ./...`, `pytest --basetemp=${tmp}/bt`, "npm run build", "npm run spec", "npm -v", "npm ls"]) assert.equal(await decide(c), "allow", c);
+    fs.symlinkSync(outside, path.join(repo, "lnk"));
+    for (const c of ["cd src && npm run spec", "npm run ci", "npm run build", "pnpm run spec"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm -v", "npm ls"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "Cargo.toml", "src", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src/a.ts"), "x\n");
     fs.rmSync(tmp, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   }

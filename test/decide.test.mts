@@ -8804,9 +8804,9 @@ describe("r4 B10", () => {
       const f = b10Fixture();
       // A protected-looking name in the project (a hook manager's file, opencode's config, a file
       // in .git): the edit asks, and what it wrote is the project's.
-      // (Project review 7, after round 283: the fixture holds a link out, `pr`, so a test runner there is the
-      // decider's before any write; `npm run build` keeps the npm family in the check.)
-      for (const [target, then] of [[path.join(f.dir, ".husky", "helper.sh"), "./run.sh"], [path.join(f.dir, ".husky", "helper.sh"), "npm run build"], [path.join(f.dir, "opencode.json"), "./run.sh"], [path.join(f.dir, ".git", "b10.sh"), "make"]]) {
+      // (Project review 7, rounds 283-285: the fixture holds a link out, `pr`, so every npm-family script run there is
+      // the decider's before any write; `make` keeps a project runner in the check.)
+      for (const [target, then] of [[path.join(f.dir, ".husky", "helper.sh"), "./run.sh"], [path.join(f.dir, ".husky", "helper.sh"), "make"], [path.join(f.dir, "opencode.json"), "./run.sh"], [path.join(f.dir, ".git", "b10.sh"), "make"]]) {
         const s = new SessionState(f.dir);
         const d = decideFile(guard, s, f.dir, target);
         assert.equal(d?.effect, "ask", target);

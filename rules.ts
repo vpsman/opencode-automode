@@ -7246,8 +7246,17 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       const head = a.split("=")[0];
       // (Round 284, Sol, Opus: any word there but an output option's value, after a flag or `--` too, `pytest -q
       // /tmp/x`, `npm test -- /tmp/x`.)
-      const OUT_OPT = /^(-o|-O|--output|--out|--outfile|--outFile|--outdir|--outDir|--out-dir|--out-file|--target-dir|--basetemp|--cache-dir|--junitxml|--junit-xml|--coverage-directory|--coverageDirectory|--report-dir|--reporter-options|--log-file|--json-report-file|--outputFile)$/;
+      // (Round 285, Sol, Opus, closed bluntly: an output list read the same for every tool took cargo's
+      // `--target-dir`, whose binaries cargo runs (reproduced), pytest's `-o pythonpath=`, gcc's `-O`; a temp path
+      // attached, `-r/tmp/x`, or in an expansion, `"${U:-/tmp/x}"`, was not read. Any word whose text names a temp
+      // place, `$TMPDIR` too, is the decider's, but a pure write target's value: go's and a C compiler's `-o`,
+      // `--junitxml`, `--outputFile`, `--outfile`, `--json-report-file`, pytest's `--basetemp`.)
+      const OUT_OPT = new RegExp(`^(${/^(go|gcc|g\+\+|cc|c\+\+|clang|clang\+\+)$/.test(name) ? "-o|" : ""}--junitxml|--junit-xml|--outputFile|--outfile|--json-report-file|--basetemp)$`);
       if (OUT_OPT.test(args[k - 1] ?? "") || (OUT_OPT.test(head) && a.includes("="))) continue;
+      if (/\$\{?TMPDIR\b/.test(a) || TMP_DIRS.some((t) => new RegExp(`(^-[A-Za-z]*|^|[^\\w.])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/|$|[^\\w.-])`).test(a))) {
+        const lit = a.match(/(^|[=:,;\s'"]|-[A-Za-z])(\/[^\s'",;:]*)/)?.[2];
+        if (!lit || !(scope.root && within(lit, scope.root))) return classify(`${name} is given ${a}, which names a temp directory another program may have filled`);
+      }
       const v = DIR_OPT.test(args[k - 1] ?? "") ? a : a.startsWith("-") ? (a.includes("=") ? a.slice(a.indexOf("=") + 1) : undefined) : a;
       if (v === undefined || /[$`]/.test(v)) continue;
       const p = resolveWord(v, scope);
@@ -7267,7 +7276,17 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     } catch {}
     return args.some((a) => !a.startsWith("-") && (TEST_TEXT.test(a) || (typeof scripts[a] === "string" && TEST_TEXT.test(scripts[a] as string))));
   };
-  const testRunner = /^(jest|vitest|mocha|ava|tap)$/.test(name) || (/^(npm|pnpm|yarn|bun)$/.test(name) && (args.some((a) => /^(test|t|tst)$/.test(a) || /^test[:-]/.test(a)) || scriptRunsTests())) || (name === "go" && args.includes("test")) || (name === "cargo" && args.some((a) => /^(test|t|nextest|bench)$/.test(a)));
+  // (Round 285, Opus, closed bluntly: the script text was read from one package.json, one level deep, failing open
+  // (a root script from a subdirectory, a workspace's, `npm run spec` calling another, `pre` scripts,
+  // `react-scripts test`, a BOM, reproduced with npm): every npm-family script run takes the walk, but a call whose
+  // first word is a known command that runs no script.)
+  const NO_SCRIPT = /^(install|i|ci|add|remove|rm|uninstall|un|ls|list|ll|la|view|v|info|show|outdated|audit|version|config|c|whoami|login|logout|publish|pack|init|create|link|ln|unlink|cache|help|search|s|doctor|ping|prune|dedupe|why|explain|fund|owner|access|token|team|org|profile|star|stars|unstar|deprecate|dist-tag|hook|bin|root|prefix|get|set|edit|docs|repo|bugs|home|query|sbom|completion|import|patch|patch-commit|store|env|licenses|upgrade|up|update|outdated|setup|server|why)$/;
+  const scriptRun = (): boolean => {
+    const first = args.find((a) => !a.startsWith("-"));
+    return first !== undefined && !NO_SCRIPT.test(first);
+  };
+  void scriptRunsTests;
+  const testRunner = /^(jest|vitest|mocha|ava|tap)$/.test(name) || (/^(npm|pnpm|yarn|bun)$/.test(name) && scriptRun()) || (name === "go" && args.includes("test")) || (name === "cargo" && args.some((a) => /^(test|t|nextest|bench)$/.test(a)));
   if (testRunner && scope.root) {
     const out = projectLinkOut(scope.root, scope);
     if (out !== undefined) return classify(`${name} runs tests in a project holding ${out}, a link out of it that the runner may follow`);

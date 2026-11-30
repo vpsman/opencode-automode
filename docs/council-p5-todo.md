@@ -1251,6 +1251,13 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   the project counts as out, unless this session made it, there and in the package audit. And decision (3) found a
   test runner by name only (`npm run unit` running `jest`, `yarn run vitest`): an npm-family call whose word or
   package.json script runs a test runner counts.
+- Round 285 (Opus 7, Sol 8), closed bluntly: one output list for every tool took cargo's `--target-dir` (whose
+  binaries cargo runs, reproduced), pytest's `-o pythonpath=`, gcc's `-O`; a temp path attached or in an expansion was
+  not read; the script text was read from one package.json, one level deep, failing open (reproduced with npm). Any
+  word whose text names a temp place (`$TMPDIR` too) is the decider's but a pure write target's value (go's and a C
+  compiler's `-o`, `--junitxml`, `--outputFile`, `--outfile`, `--json-report-file`, pytest's `--basetemp`); and every
+  npm-family script run takes the link walk, but a call whose first word is a known command that runs no script.
+  Accepted over-ask: `npm run build` in a project holding a link out.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
