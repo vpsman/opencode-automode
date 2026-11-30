@@ -3907,3 +3907,39 @@ test("round 273 (Sol, Opus): a discover start in any spelling, and a test file o
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 274 (Sol, Opus): a positional discover start, and the __pycache__ entries on a test operand's path", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r274o-"));
+  fs.writeFileSync(path.join(outside, "__init__.py"), "");
+  fs.writeFileSync(path.join(outside, "x.pyc"), "");
+  fs.symlinkSync(outside, path.join(repo, "my-ld"));
+  for (const d of ["pc", "pd"]) {
+    fs.mkdirSync(path.join(repo, d, "__pycache__"), { recursive: true });
+    fs.writeFileSync(path.join(repo, d, "__init__.py"), "");
+    fs.writeFileSync(path.join(repo, d, "test_a.py"), "");
+  }
+  fs.symlinkSync(path.join(outside, "x.pyc"), path.join(repo, "pc/__pycache__/__init__.cpython-313.pyc"));
+  fs.symlinkSync(path.join(outside, "x.pyc"), path.join(repo, "pd/__pycache__/test_a.cpython-313.pyc"));
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
+  fs.writeFileSync(path.join(repo, "tests/test_x.py"), "");
+  try {
+    for (const c of [
+      "python3 -m unittest discover my-ld.evil",
+      "python3 -m unittest discover -v my-ld.evil",
+      "python3 -m unittest discover -p '*.py' my-ld.evil",
+      "python3 -m unittest discover -- my-ld.evil",
+      "python3 -m unittest discover 'my-ld.evil' 'test*.py'",
+      "python3 -m unittest pc//test_a.py",
+      `python3 -m unittest ${repo}/pc/test_a.py`,
+      "pytest pc/test_a.py::test_x",
+      "python3 -m pytest pc/test_a.py::test_x",
+      "python3 -m unittest pd//test_a.py",
+      "pytest pd/test_a.py::test_x",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["pytest -s tests/test_x.py", "pytest -v -s tests/test_x.py::test_y", "python3 -m unittest discover tests 'test*.py' .", "python3 -m unittest discover -s tests -t ."]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["my-ld", "pc", "pd", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

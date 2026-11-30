@@ -1189,6 +1189,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   absolute path, `my-pk/test_a.py`, reproduced): every argparse prefix of the start and top options is read, a
   cluster holding `s` or `t` is the decider's, and a test operand is normalized as unittest does and each directory
   on it, with every `__init__.*` in it, held to the link and outside checks.
+- Round 274 (Opus 8, Sol 8): a positional discover start that names a module (`discover my-ld.evil`, reproduced) and
+  the `__pycache__` entries on a test operand's path (`pc/__pycache__/__init__.cpython-313.pyc`, the operand's own
+  cached bytecode, reproduced) were not read: discover's first and third positionals are read as its start and top
+  options, the path walk holds the `__pycache__` initializers and the operand's compiled entries to the same checks,
+  and the start reading is unittest's only (`pytest -s tests/test_x.py` allows again).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

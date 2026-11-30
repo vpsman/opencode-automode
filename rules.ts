@@ -6917,9 +6917,10 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // cluster, `-vsld.evil`, is the decider's.)
       const long = (w: string) => w.startsWith("--") && w.split("=")[0].length >= 3 && ["--start-directory", "--top-level-directory"].some((o) => o.startsWith(w.split("=")[0]));
       if (unittest && /^-[A-Za-z]+[st]/.test(a)) return classify(`${name} ${a}: a start or top directory in an option cluster the check does not read`);
-      if (/^(-s|-t)$/.test(before) || (long(before) && !before.includes("="))) starts.push(a);
-      else if (long(a) && a.includes("=")) starts.push(a.slice(a.indexOf("=") + 1));
-      else if (/^-[st]./.test(a)) starts.push(a.slice(2));
+      // (Round 274, Opus: unittest's only; pytest's `-s` takes no value, `pytest -s tests/test_x.py`.)
+      if (unittest && (/^(-s|-t)$/.test(before) || (long(before) && !before.includes("=")))) starts.push(a);
+      else if (unittest && long(a) && a.includes("=")) starts.push(a.slice(a.indexOf("=") + 1));
+      else if (unittest && /^-[st]./.test(a)) starts.push(a.slice(2));
       else if ((discover || !unittest) && !a.startsWith("-") && a !== "discover") dirs.push(a);
       // (Round 271, Opus: pytest's `filterwarnings` ini value imports its category as `-W` does.)
       // (Round 272, Sol, Opus: any word naming it, whatever spells the override, `-vo filterwarnings=...`.)
@@ -6936,10 +6937,17 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
           const segs = rel.split(path.sep).slice(0, -1);
           for (let i = 1; i <= segs.length; i++) {
             const dir = segs.slice(0, i).join("/");
-            let inits: string[] = [];
-            try {
-              inits = fs.readdirSync(path.resolve(scope.cwd, dir)).filter((e) => e.startsWith("__init__.")).map((e) => path.join(dir, e));
-            } catch {}
+            // (Round 274, Sol, Opus: and the `__pycache__` initializers, and in the last directory the operand's own
+            // compiled siblings and cached entries, as the module reading checks them.)
+            const listed = (d: string, prefix: string) => {
+              try {
+                return fs.readdirSync(path.resolve(scope.cwd!, d)).filter((e) => e.startsWith(prefix)).map((e) => path.join(d, e));
+              } catch {
+                return [];
+              }
+            };
+            const stem = path.basename(rel).replace(/\.py$/i, "");
+            const inits = [...listed(dir, "__init__."), ...listed(path.join(dir, "__pycache__"), "__init__."), ...(i === segs.length ? [...listed(dir, stem + "."), ...listed(path.join(dir, "__pycache__"), stem + ".")] : [])];
             for (const c of [dir, ...inits]) {
               let out = false;
               try {
@@ -6950,6 +6958,22 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
           }
         }
       }
+    }
+    // (Round 274, Opus: and discover's positionals, start, pattern and top, `discover my-ld.evil`, reproduced: the
+    // first and the third are read as the start and top options are.)
+    if (discover) {
+      const pos: string[] = [];
+      const after = args.slice(args.indexOf("discover") + 1);
+      for (let i = 0; i < after.length; i++) {
+        const w = after[i];
+        if (w === "--") {
+          pos.push(...after.slice(i + 1));
+          break;
+        }
+        if (/^(-s|-t|-p|-k|--start-directory|--top-level-directory|--pattern)$/.test(w)) i++;
+        else if (!w.startsWith("-")) pos.push(w);
+      }
+      for (const j of [0, 2]) if (pos[j] !== undefined) starts.push(pos[j]);
     }
     // (Round 272, Opus: unittest imports a start or top directory that is no directory as a module, `discover -s
     // ld.evil`, reproduced: such a value is the decider's.)
