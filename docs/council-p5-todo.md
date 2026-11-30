@@ -1274,6 +1274,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 289 (Opus 8, Sol 10): a session started from $HOME or above has no project root, and projectToolPlaces and
   `node --test` returned before the link walk and the temp checks: there a test runner, an npm-family script run and
   `node --test` are the decider's.
+- Round 290 (Opus 7, Sol 8), closed bluntly: the no-root branch re-stated the rooted rules by hand and drifted (a
+  selector's value taken for the subcommand, `pnpm --filter config test`, reproduced with npm; yarn's script names;
+  decision (2)'s temp checks, `cd /tmp/x && make`, `cmake -S /tmp`): with no project root, every project tool's call
+  is the decider's but one that only prints its version or help, and npm's or pnpm's read-only builtin with no option
+  word before it. Accepted over-ask: builds and linters in a session started from $HOME.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

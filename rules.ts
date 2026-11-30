@@ -6974,12 +6974,16 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
 
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
   // (Round 289, Opus: a session started from $HOME or above has no project root, so the link walk and the temp checks
-  // below never run: a test runner or an npm-family script run there is the decider's, the check cannot walk its
-  // project.)
+  // below never run.)
+  // (Round 290, Sol, Opus, closed bluntly: re-stating the rooted rules here drifted from them (a selector's value taken
+  // for the subcommand, `pnpm --filter config test`, reproduced with npm; yarn's script names; decision (2)'s temp
+  // checks, `cd /tmp/x && make`). With no root, every project tool's call is the decider's but one that only prints
+  // its version or help, and npm's or pnpm's read-only builtin with no option word before it.)
   if (!scope.root) {
-    const first = args.find((a) => !a.startsWith("-"));
-    const runner = /^(pytest|py\.test|python3?(\.\d+)? -m (pytest|unittest))$/.test(name) || /^(jest|vitest|mocha|ava|tap)$/.test(name) || (/^(npm|pnpm|yarn|bun)$/.test(name) && first !== undefined && !/^(ls|list|view|info|show|outdated|config|whoami|help|search|why|explain|bin|root|prefix)$/.test(first)) || (name === "go" && args.includes("test")) || (name === "cargo" && args.some((a) => /^(test|t|nextest|bench)$/.test(a)));
-    return runner ? classify(`${name} runs tests or a script in a session with no project root, where the check cannot walk the project`) : undefined;
+    const k = args.findIndex((a) => !a.startsWith("-"));
+    const readOnly = /^(npm|pnpm)$/.test(name) && (k < 0 ? args.every((a) => /^(-v|--version|-h|--help)$/.test(a)) : !(k > 0 && /^-[^=]*$/.test(args[k - 1])) && /^(ls|list|view|info|show|outdated|config|whoami|help|search|why|explain|bin|root|prefix)$/.test(args[k]));
+    const printsOnly = args.length > 0 && args.every((a) => /^(-v|-V|--version|-h|--help|version|help)$/.test(a));
+    return readOnly || printsOnly ? undefined : classify(`${name} runs in a session with no project root, where the check cannot read its project`);
   }
   // (Round 269, Opus: a Python module name a test runner imports, `python3 -m unittest ld.evil`, `pytest -p ld.evil`,
   // `-W error::ld.evil.Warn`, reproduced with unittest: where a prefix of it, as a package directory or a `.py` file,

@@ -4388,3 +4388,11 @@ test("round 289 (Opus): with no project root, a test runner or a script run is t
   for (const c of ["pytest", "python3 -m unittest", "node --test", "npm test", "jest", "go test ./...", "cargo test", "pytest /tmp/x/tests", "npm run build"]) assert.notEqual(await decideHome(c), "allow", c);
   for (const c of ["npm -v", "npm ls", "ls"]) assert.equal(await decideHome(c), "allow", c);
 });
+
+test("round 290 (Sol, Opus, closed bluntly): with no project root, every project tool's call is the decider's but a version, help or read-only npm builtin", async () => {
+  const home = os.homedir();
+  const ss = new SessionState(home);
+  const decideHome = async (c: string) => (await decideShell(guard, ss, home, c)).effect;
+  for (const c of ["pnpm --filter config test", "npm -w config test", "yarn ls", "yarn list", "bun info", "cmake -S /tmp -B build", "make -C /tmp/x", "cargo build", "go build ./...", "tsc"]) assert.notEqual(await decideHome(c), "allow", c);
+  for (const c of ["npm -v", "npm ls", "npm view react", "pnpm ls", "go version", "cargo --version", "node -v"]) assert.equal(await decideHome(c), "allow", c);
+});
