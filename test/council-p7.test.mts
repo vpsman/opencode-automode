@@ -4414,13 +4414,26 @@ test("round 292 (Opus, Sol, closed bluntly): a lone help or version word is no s
   fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
   fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"explain":"jest","cache":"jest"}}');
   try {
-    for (const c of ["pytest --help", "pytest -V", "py.test"]) assert.equal(await decide(c), "allow", `${c} (no link)`);
+    for (const c of ["pytest --help", "pytest -V"]) assert.equal(await decide(c), "allow", `${c} (no link)`);
     assert.notEqual(await decide("foo --help"), "allow", "foo --help");
     fs.symlinkSync(outside, path.join(repo, "tests/ext"));
     for (const c of ["pytest --help", "pytest -h", "pytest --version", "pytest -V", "py.test --help", "py.test", "pnpm explain", "pnpm cache", "pnpm ll"]) assert.notEqual(await decide(c), "allow", c);
     for (const c of ["git --version", "ls --help", "python3 --version", "npm --version", "pnpm ls"]) assert.equal(await decide(c), "allow", c);
   } finally {
     for (const f of ["package.json", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("round 293 (Opus, Sol): pytest's other names stay unknown programs, and a project tool's lone flag is read after its places", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r293o-"));
+  fs.writeFileSync(path.join(repo, "args.txt"), "--rootdir=/tmp/r293x");
+  try {
+    for (const c of ["py.test -o addopts=-pevil", "pytest-3 --override-ini=addopts=-c/dev/null", "py.test @args.txt", "py.test --pyargs evil", "py.test --rootd=.", "py.test tests/test_a.py", "py.test", "pytest-3"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of [`cd ${outside} && ctest -V`, "cd /tmp && ctest -V", `cd ${outside} && make --help`, `cd ${outside} && cargo --version`]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["ctest -V", "make --help", "cargo --version", "pdm -V", "git --version"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "args.txt"), { force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });

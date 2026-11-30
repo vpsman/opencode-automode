@@ -1401,3 +1401,7 @@ status --json hosts`. Relieved by review 7: `n=5; head -n$n a`, `cmake -DCMAKE_B
   (a project tool only in a project and no test runner the walk covers; with no root only npm's and pnpm's
   `--version`); `py.test`, `pytest-3` are read as pytest; pnpm takes yarn's and bun's reading with its own core set.
   Accepted over-asks: a test runner's `--help`/`--version`, an unknown program's `--help`.
+- Round 293 (Opus 7, Sol 8): reading `py.test`, `pytest-3` as pytest passed them by guard.ts's pytest checks
+  (`-o addopts=`, `@file`, `--pyargs`, abbreviations, change time): the renaming is dropped, they stay unknown
+  programs, the decider's. A project tool's lone help or version word returned before its places were read
+  (`cd ../outside && ctest -V`, ctest's `-V` being verbose): it is read after them.

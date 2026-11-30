@@ -4906,8 +4906,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   }
   if (!argv.length) return verdict;
 
-  // (Round 292, Sol: pytest's other names, `py.test`, Debian's `pytest-3`, are read as pytest.)
-  const name = /^(py\.test|pytest-3|py\.test-3)$/.test(path.basename(argv[0])) ? "pytest" : path.basename(argv[0]);
+  // (Round 293, Opus: pytest's other names, `py.test`, `pytest-3`, are not read as pytest, which would pass them by
+  // guard.ts's pytest checks: they stay unknown programs, the decider's.)
+  const name = path.basename(argv[0]);
   const args = argv.slice(1);
   // The words of `argv` that the shell expands before the program sees them.
   const offset = cmd.argv.length - argv.length;
@@ -4977,7 +4978,12 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // the conftest.py a link out holds past the walk, nor for a program the rules do not know (`py.test --help`): the
   // shortcut is for the programs the rules know, a project tool only in a project and no such test runner, and with
   // no project root only npm's and pnpm's `--version`.)
-  if (args.length === 1 && /^(--version|--help|-V|-h)$/.test(args[0]) && (PROJECT_TOOLS.has(name) ? (scope.root ? !/^(pytest|jest|vitest|mocha|ava|tap)$/.test(name) : /^(npm|pnpm)$/.test(name) && args[0] === "--version") : READ_ONLY.has(name) || !!SUBCOMMANDS[name] || !!RUNNERS[name] || INTERPRETERS.has(name))) return verdict;
+  // (Round 293, Sol: and a project tool's only after its places are read, `cd ../outside && ctest -V` runs tests
+  // there, ctest's `-V` being verbose.)
+  if (args.length === 1 && /^(--version|--help|-V|-h)$/.test(args[0]) && (PROJECT_TOOLS.has(name) ? (scope.root ? !/^(pytest|jest|vitest|mocha|ava|tap)$/.test(name) : /^(npm|pnpm)$/.test(name) && args[0] === "--version") : READ_ONLY.has(name) || !!SUBCOMMANDS[name] || !!RUNNERS[name] || INTERPRETERS.has(name))) {
+    const places = PROJECT_TOOLS.has(name) ? projectToolPlaces(name, args, scope, dyn) : undefined;
+    return places ? worst(verdict, places) : verdict;
+  }
 
   // (Round 37, Mythos: declare and its kin read an assignment word again, `a=(...)` as a compound
   // assignment that expands what it holds, `declare -a 'a=($(cmd))'`. The parenthesised text is
