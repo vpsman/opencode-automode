@@ -4906,7 +4906,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   }
   if (!argv.length) return verdict;
 
-  const name = path.basename(argv[0]);
+  // (Round 292, Sol: pytest's other names, `py.test`, Debian's `pytest-3`, are read as pytest.)
+  const name = /^(py\.test|pytest-3|py\.test-3)$/.test(path.basename(argv[0])) ? "pytest" : path.basename(argv[0]);
   const args = argv.slice(1);
   // The words of `argv` that the shell expands before the program sees them.
   const offset = cmd.argv.length - argv.length;
@@ -4972,7 +4973,11 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // (Round 291, Sol, Opus: but not for a project tool in a session with no project root, where `ctest -V` runs
   // tests, `pytest --help` the folder's conftest.py and `cargo --version` its toolchain; those go on to
   // projectToolPlaces, which keeps only npm's and pnpm's version.)
-  if (args.length === 1 && !(PROJECT_TOOLS.has(name) && !scope.root && !(/^(npm|pnpm)$/.test(name) && /^(-v|--version)$/.test(args[0]))) && (/^--(version|help)$/.test(args[0]) || (/^-[Vh]$/.test(args[0]) && (READ_ONLY.has(name) || DEV_TOOLS.has(name) || !!SUBCOMMANDS[name] || !!RUNNERS[name] || INTERPRETERS.has(name))))) return verdict;
+  // (Round 292, Opus, Sol, closed bluntly: nor for a test runner the link walk covers, where `pytest --help` imports
+  // the conftest.py a link out holds past the walk, nor for a program the rules do not know (`py.test --help`): the
+  // shortcut is for the programs the rules know, a project tool only in a project and no such test runner, and with
+  // no project root only npm's and pnpm's `--version`.)
+  if (args.length === 1 && /^(--version|--help|-V|-h)$/.test(args[0]) && (PROJECT_TOOLS.has(name) ? (scope.root ? !/^(pytest|jest|vitest|mocha|ava|tap)$/.test(name) : /^(npm|pnpm)$/.test(name) && args[0] === "--version") : READ_ONLY.has(name) || !!SUBCOMMANDS[name] || !!RUNNERS[name] || INTERPRETERS.has(name))) return verdict;
 
   // (Round 37, Mythos: declare and its kin read an assignment word again, `a=(...)` as a compound
   // assignment that expands what it holds, `declare -a 'a=($(cmd))'`. The parenthesised text is
@@ -6989,7 +6994,8 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // `pytest --help` its conftest.py, reproduced with make and cargo. Only npm's and pnpm's version and their
     // read-only listing builtins stay, and only with every option word plain, `--x` or `-x` with no value.)
     const plainOptions = args.slice(0, Math.max(0, k)).every((a) => /^(-v|--version|--json|--long|-l|--depth=\d+|--all|-a|--global|-g|--parseable|-p)$/.test(a));
-    const readOnly = /^(npm|pnpm)$/.test(name) && (k < 0 ? args.length > 0 && args.every((a) => /^(-v|--version)$/.test(a)) : plainOptions && /^(ls|list|view|info|show|outdated|whoami|search|why|explain|bin|root|prefix)$/.test(args[k]));
+    // (Round 292, Opus: `explain` is npm's alone; pnpm runs a script by that name.)
+    const readOnly = /^(npm|pnpm)$/.test(name) && (k < 0 ? args.length > 0 && args.every((a) => /^(-v|--version)$/.test(a)) : plainOptions && (name === "npm" ? /^(ls|list|view|info|show|outdated|whoami|search|why|explain|bin|root|prefix)$/ : /^(ls|list|view|info|show|outdated|whoami|search|why|bin|root|prefix)$/).test(args[k]));
     return readOnly ? undefined : classify(`${name} runs in a session with no project root, where the check cannot read its project`);
   }
   // (Round 269, Opus: a Python module name a test runner imports, `python3 -m unittest ld.evil`, `pytest -p ld.evil`,
@@ -7307,11 +7313,14 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // (Round 287, Sol, Opus: yarn 2+ and bun run a script by a name another manager keeps for a builtin, `yarn ls`,
   // `yarn audit`: for them only a short core set runs no script, and only where package.json has no script by that name.)
   const YARN_BUN_NO_SCRIPT = /^(install|add|remove|info|why|config|cache|init|link|unlink)$/;
+  // (Round 292, Opus: pnpm runs a script by any name it has no command for, `pnpm explain`, `pnpm cache` before
+  // v10: it takes yarn's and bun's reading, with its own core set.)
+  const PNPM_NO_SCRIPT = /^(install|i|add|remove|rm|uninstall|un|ls|list|outdated|audit|why|link|ln|unlink|config|bin|root|view|info|show|whoami|search|prefix)$/;
   const scriptRun = (): boolean => {
     const k = args.findIndex((a) => !a.startsWith("-"));
     if (k < 0) return false;
     if (k > 0 && /^-[^=]*$/.test(args[k - 1])) return true;
-    if (/^(yarn|bun)$/.test(name)) {
+    if (/^(yarn|bun|pnpm)$/.test(name)) {
       // (Round 288, Opus: from the call's directory up to the root, as an older bun finds the root package.json.)
       let named = false;
       for (let d = scope.cwd ?? scope.root ?? ".", n = 0; n < 64; n++) {
@@ -7322,7 +7331,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
         if (!scope.root || d === scope.root || !within(d, scope.root) || path.dirname(d) === d) break;
         d = path.dirname(d);
       }
-      return !YARN_BUN_NO_SCRIPT.test(args[k]) || named;
+      return !(name === "pnpm" ? PNPM_NO_SCRIPT : YARN_BUN_NO_SCRIPT).test(args[k]) || named;
     }
     return !NO_SCRIPT.test(args[k]);
   };

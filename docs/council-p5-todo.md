@@ -1395,3 +1395,9 @@ status --json hosts`. Relieved by review 7: `n=5; head -n$n a`, `cmake -DCMAKE_B
   `--` slightly differently (Opus r10 note): a count, and expansions in that word. No allow
   results; worth unifying if they are ever merged. (Review 7: they share the long-flag table.)
 - Closed by review 7: `nm @file`, the build tools' `--` after an option word, the rustfmt table.
+- Round 292 (Opus 8, Sol 8): a lone `--help`/`-h`/`--version`/`-V` let pytest skip the link walk (its help loads
+  conftest.py), and any program the rules do not know (`py.test --help`) through; pnpm runs a script by a name it
+  has no command for (`pnpm explain`, `pnpm cache`). Closed bluntly: the shortcut is only for programs the rules know
+  (a project tool only in a project and no test runner the walk covers; with no root only npm's and pnpm's
+  `--version`); `py.test`, `pytest-3` are read as pytest; pnpm takes yarn's and bun's reading with its own core set.
+  Accepted over-asks: a test runner's `--help`/`--version`, an unknown program's `--help`.

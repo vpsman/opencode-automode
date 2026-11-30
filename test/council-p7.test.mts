@@ -4403,3 +4403,24 @@ test("round 291 (Sol, Opus): with no project root, a version or help spelling ex
   for (const c of ["pytest -v", "python3 -m unittest -v", "ctest -V", "make help", "make version", "just help", "ninja help", "yarn version", "cargo --version", "cargo help", "pytest --help", "pytest -h", "go version", "npm help install", "pnpm help", "npm --userconfig=/x/rc ls", "npm config edit"]) assert.notEqual(await decideHome(c), "allow", c);
   for (const c of ["npm -v", "npm --version", "npm ls", "npm ls --depth=0", "pnpm ls", "npm view react"]) assert.equal(await decideHome(c), "allow", c);
 });
+
+test("round 292 (Opus, Sol, closed bluntly): a lone help or version word is no shortcut for a project tool or an unknown program, and pnpm's builtins are its own", async () => {
+  const home = os.homedir();
+  const decideHome = async (c: string) => (await decideShell(guard, new SessionState(home), home, c)).effect;
+  for (const c of ["py.test --help", "pytest-3 --help", "py.test-3 -V", "pnpm explain", "pnpm explain react", "pnpm ll"]) assert.notEqual(await decideHome(c), "allow", c);
+  for (const c of ["npm --version", "pnpm -v", "npm explain react", "pnpm ls"]) assert.equal(await decideHome(c), "allow", c);
+  const outside = fs.mkdtempSync(path.join(base, "r292o-"));
+  fs.writeFileSync(path.join(outside, "conftest.py"), "");
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"explain":"jest","cache":"jest"}}');
+  try {
+    for (const c of ["pytest --help", "pytest -V", "py.test"]) assert.equal(await decide(c), "allow", `${c} (no link)`);
+    assert.notEqual(await decide("foo --help"), "allow", "foo --help");
+    fs.symlinkSync(outside, path.join(repo, "tests/ext"));
+    for (const c of ["pytest --help", "pytest -h", "pytest --version", "pytest -V", "py.test --help", "py.test", "pnpm explain", "pnpm cache", "pnpm ll"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["git --version", "ls --help", "python3 --version", "npm --version", "pnpm ls"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
