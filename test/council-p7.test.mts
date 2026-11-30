@@ -3869,3 +3869,41 @@ test("round 272 (Sol, Opus): filterwarnings in any spelling, a test file's packa
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 273 (Sol, Opus): a discover start in any spelling, and a test file operand in any spelling", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r273o-"));
+  fs.writeFileSync(path.join(outside, "__init__.py"), "");
+  fs.writeFileSync(path.join(outside, "evil.py"), "");
+  fs.symlinkSync(outside, path.join(repo, "ld"));
+  fs.mkdirSync(path.join(repo, "pk"), { recursive: true });
+  fs.symlinkSync(path.join(outside, "evil.py"), path.join(repo, "pk/__init__.py"));
+  fs.writeFileSync(path.join(repo, "pk/test_a.py"), "");
+  fs.mkdirSync(path.join(repo, "my-pk"), { recursive: true });
+  fs.symlinkSync(path.join(outside, "evil.py"), path.join(repo, "my-pk/__init__.py"));
+  fs.writeFileSync(path.join(repo, "my-pk/test_a.py"), "");
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
+  fs.writeFileSync(path.join(repo, "tests/test_x.py"), "");
+  try {
+    for (const c of [
+      "python3 -m unittest discover --start-dir=ld.evil",
+      "python3 -m unittest discover --start=ld.evil",
+      "python3 -m unittest discover -vsld.evil",
+      "python3 -m unittest discover -bsld.evil",
+      "pytest pk/test_a.py::test_x",
+      "python3 -m pytest pk/test_a.py::test_x",
+      "pytest pk/./test_a.py",
+      "pytest pk//test_a.py",
+      "python3 -m unittest pk/./test_a.py",
+      "python3 -m unittest pk//test_a.py",
+      `python3 -m unittest ${repo}/pk/test_a.py`,
+      "python3 -m unittest tests/../pk/test_a.py",
+      "python3 -m unittest -v ./pk//test_a.py",
+      "pytest my-pk/test_a.py",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["pytest tests/test_x.py::test_y", "python3 -m unittest tests/test_x.py", "python3 -m unittest discover -s tests -t .", "python3 -m unittest -v tests.test_x"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["ld", "pk", "my-pk", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

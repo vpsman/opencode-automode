@@ -6913,8 +6913,12 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     const discover = unittest && args.includes("discover");
     for (const [k, a] of args.entries()) {
       const before = args[k - 1] ?? "";
-      if (/^(-s|--start-directory|-t|--top-level-directory)$/.test(before)) starts.push(a);
-      else if (/^--(start-directory|top-level-directory)=/.test(a)) starts.push(a.slice(a.indexOf("=") + 1));
+      // (Round 273, Opus: and every prefix argparse takes, `--start=x`, `--start-dir x`; an `s` or `t` inside a short
+      // cluster, `-vsld.evil`, is the decider's.)
+      const long = (w: string) => w.startsWith("--") && w.split("=")[0].length >= 3 && ["--start-directory", "--top-level-directory"].some((o) => o.startsWith(w.split("=")[0]));
+      if (unittest && /^-[A-Za-z]+[st]/.test(a)) return classify(`${name} ${a}: a start or top directory in an option cluster the check does not read`);
+      if (/^(-s|-t)$/.test(before) || (long(before) && !before.includes("="))) starts.push(a);
+      else if (long(a) && a.includes("=")) starts.push(a.slice(a.indexOf("=") + 1));
       else if (/^-[st]./.test(a)) starts.push(a.slice(2));
       else if ((discover || !unittest) && !a.startsWith("-") && a !== "discover") dirs.push(a);
       // (Round 271, Opus: pytest's `filterwarnings` ini value imports its category as `-W` does.)
@@ -6923,6 +6927,29 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 272, Sol: a test file operand is imported as its dotted module, `pk/test_a.py` is `pk.test_a`, its
       // packages' `__init__.py` run first.)
       if (!a.startsWith("-") && /^(\.\/)?[A-Za-z_][\w]*(\/[A-Za-z_][\w]*)*\.py$/.test(a)) modules.push(a.replace(/^\.\//, "").replace(/\.py$/, "").replace(/\//g, "."));
+      // (Round 273, Sol, Opus: in any spelling, `pk/test_a.py::test_x`, `pk/./test_a.py`, `pk//test_a.py`, an absolute
+      // path, `tests/../pk/test_a.py`, `my-pk/test_a.py`: the path is normalized as unittest does, and each directory
+      // on it, and every `__init__.*` in it, is held to the link and outside checks.)
+      if (!a.startsWith("-") && (a.includes("/") || /\.py(::|$)/i.test(a))) {
+        const rel = path.relative(scope.cwd, path.resolve(scope.cwd, a.replace(/::.*$/s, "")));
+        if (!rel.startsWith("..")) {
+          const segs = rel.split(path.sep).slice(0, -1);
+          for (let i = 1; i <= segs.length; i++) {
+            const dir = segs.slice(0, i).join("/");
+            let inits: string[] = [];
+            try {
+              inits = fs.readdirSync(path.resolve(scope.cwd, dir)).filter((e) => e.startsWith("__init__.")).map((e) => path.join(dir, e));
+            } catch {}
+            for (const c of [dir, ...inits]) {
+              let out = false;
+              try {
+                out = fs.lstatSync(path.resolve(scope.cwd, c)).isSymbolicLink() || !isLocal(fs.realpathSync(path.resolve(scope.cwd, c)), scope);
+              } catch {}
+              if (out) return classify(`${name} imports the package ${dir} for ${a}, through ${c}, a link or a place outside the project`);
+            }
+          }
+        }
+      }
     }
     // (Round 272, Opus: unittest imports a start or top directory that is no directory as a module, `discover -s
     // ld.evil`, reproduced: such a value is the decider's.)

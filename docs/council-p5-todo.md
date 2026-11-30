@@ -1184,6 +1184,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   directory, which unittest imports as a module (`discover -s ld.evil`, reproduced): any pytest word naming
   `filterwarnings` is the decider's, a `.py` operand is read as its dotted module, and a start or top value that is no
   directory is the decider's.
+- Round 273 (Opus 8, Sol 8): the discover start was read in four exact spellings only (`--start=ld.evil`,
+  `-vsld.evil`, reproduced), and a `.py` operand in one plain shape only (`pk/test_a.py::test_x`, `pk/./test_a.py`, an
+  absolute path, `my-pk/test_a.py`, reproduced): every argparse prefix of the start and top options is read, a
+  cluster holding `s` or `t` is the decider's, and a test operand is normalized as unittest does and each directory
+  on it, with every `__init__.*` in it, held to the link and outside checks.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
