@@ -1225,6 +1225,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   node): each extension and index candidate that is there is placed and held to the credential names; a `<rootDir>`
   word is the decider's for every JS runner. Open for the maintainer: discovery through a link for JS, Go and Rust
   test runners (`npm test` with `test/linked.test.js -> /outside/...`; main allows it too).
+- Round 282 (Opus 8, Sol 8): round 281 tried candidates beside the call only: a bare name is looked up in node_modules
+  (`mocha --require secret` with `node_modules/secret.js -> ../.env`), a directory is read through its package.json
+  `main` (`-r ./d2`, reproduced with node, `.env` printed), tsx and vite try `x.ts` for `x.js`: the node_modules lookup
+  is followed up to the root (extensions, index files and `main`), a relative directory holding a package.json is the
+  decider's unread, and a `.js` word's `.ts` twin is a candidate too.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -4123,3 +4123,36 @@ test("Mythos round 281: a JS runner's module name without its extension is place
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 282 (Sol, Opus): node_modules lookup for a bare name, a package directory's main, and a .ts twin", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r282o-"));
+  fs.writeFileSync(path.join(outside, "evil.js"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"start":"node","test":"mocha"}}');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.mkdirSync(path.join(repo, "node_modules/pkg"), { recursive: true });
+  fs.symlinkSync("../.env", path.join(repo, "node_modules/secret.js"));
+  fs.symlinkSync(path.join(outside, "evil.js"), path.join(repo, "node_modules/pkg/index.js"));
+  fs.mkdirSync(path.join(repo, "node_modules/ok"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "node_modules/ok/package.json"), '{"main":"lib.js"}');
+  fs.writeFileSync(path.join(repo, "node_modules/ok/lib.js"), "");
+  fs.mkdirSync(path.join(repo, "d2"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "d2/package.json"), '{"main":"entry.js"}');
+  fs.symlinkSync(path.join(outside, "evil.js"), path.join(repo, "d2/entry.js"));
+  fs.symlinkSync(path.join(outside, "evil.js"), path.join(repo, "alias.ts"));
+  try {
+    for (const c of [
+      "mocha --require secret.js",
+      "mocha --require secret",
+      "mocha --require pkg",
+      "mocha --require pkg/index.js",
+      "npm start -- -r ./d2 app.js",
+      "mocha -r ./d2",
+      "npm start -- ./d2",
+      "npm start -- ./alias.js",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["mocha --require ok", "npm start -- -r ok app.js"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", ".env", "node_modules", "d2", "alias.ts"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

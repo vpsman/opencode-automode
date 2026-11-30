@@ -7467,14 +7467,49 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       if (/<rootDir>/.test(spelled)) verdict ??= classify(`${name} names ${spelled}, a <rootDir> path the runner fills in`);
       else if (!/^[a-z][a-z0-9+.-]*:/i.test(spelled) && scope.cwd) {
         const base = spelled.replace(/^@(?=[./])/, "");
-        for (const cand of [...NODE_EXTENSIONS.map((e) => base + e), ...NODE_EXTENSIONS.map((e) => path.join(base, "index" + e))]) {
-          let there = false;
+        const exists = (p: string) => {
           try {
-            fs.lstatSync(path.resolve(scope.cwd, cand));
-            there = true;
-          } catch {}
-          if (!there) continue;
-          const secret = secretIn(cand, scope);
+            fs.lstatSync(p);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        const isDir = (p: string) => {
+          try {
+            return fs.statSync(p).isDirectory();
+          } catch {
+            return false;
+          }
+        };
+        // (Round 282, Opus: tsx and vite try `x.ts` for a missing `x.js`.)
+        const tsTwin = /\.(c|m)?jsx?$/.test(base) ? [base.replace(/\.(c|m)?js(x?)$/, ".$1ts$2")] : [];
+        // (Round 282, Opus: a relative directory holding a package.json is read through its `main`, which may lead
+        // anywhere, reproduced with node: the decider's, unread.)
+        const relative = /^(\.{1,2}(\/|$)|\/)/.test(base) || base.includes("/");
+        if (relative && isDir(path.resolve(scope.cwd, base)) && exists(path.resolve(scope.cwd, base, "package.json"))) verdict ??= classify(`${name} names ${base}, a directory whose package.json says what loads`);
+        const candidates = [...NODE_EXTENSIONS.map((e) => base + e), ...NODE_EXTENSIONS.map((e) => path.join(base, "index" + e)), ...tsTwin].map((c) => path.resolve(scope.cwd!, c));
+        // (Round 282, Sol: a bare name is looked up in node_modules, from the call's directory up to the root: the
+        // package itself, its extensions and index files, and its package.json `main`.)
+        if (!/^(\.{1,2}(\/|$)|\/|~|-)/.test(base)) {
+          for (let d = scope.cwd, k = 0; d && k < 64; k++) {
+            const nm = path.join(d, "node_modules", base);
+            if (exists(nm)) candidates.push(nm);
+            candidates.push(...NODE_EXTENSIONS.map((e) => nm + e), ...NODE_EXTENSIONS.map((e) => path.join(nm, "index" + e)));
+            try {
+              const main = JSON.parse(fs.readFileSync(path.join(nm, "package.json"), "utf8")).main;
+              if (typeof main === "string") {
+                const m = path.resolve(nm, main);
+                candidates.push(m, ...NODE_EXTENSIONS.map((e) => m + e), ...NODE_EXTENSIONS.map((e) => path.join(m, "index" + e)));
+              }
+            } catch {}
+            if (d === scope.root || path.dirname(d) === d) break;
+            d = path.dirname(d);
+          }
+        }
+        for (const cand of candidates) {
+          if (!exists(cand)) continue;
+          const secret = secretIn(cand, scope, true);
           if (secret) return criticalAsk(`${name} reads a credential file: ${secret}`);
           readings.push(cand);
         }
