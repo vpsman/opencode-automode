@@ -4499,3 +4499,8 @@ test("round 299 (Opus): a write target's value is exempt only among the tool's o
     fs.rmSync(path.join(repo, "package.json"), { force: true });
   }
 });
+
+test("round 300 (Sol): an output option that may be another option's value exempts nothing", async () => {
+  for (const c of ["go test -run -o /tmp/x/example_test.go", "go test -run=-o /tmp/x/example_test.go", "gcc -I -o /tmp/a a.c", "pytest -k --junitxml=/tmp/r.xml", "go -C test run . -o /tmp/x/cfg"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["go build -o /tmp/bin .", "go test -run X . -o /tmp/x/t", "gcc a.c -o /tmp/a", "pytest --junitxml=/tmp/r.xml", "pytest --basetemp /tmp/bt"]) assert.equal(await decide(c), "allow", c);
+});

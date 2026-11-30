@@ -1314,6 +1314,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   program too, where `-o` or `--outfile` means what that program says (`go run . -o /tmp/x/cfg`, `npm run build --
   --outfile /tmp/x`, `cargo run -- --outfile /tmp/x`): no runner's word is exempt, go's `-o` only for build and test
   before `-args`, any other tool's only before `--` (accepted over-ask: a runner's real output path in a temp dir).
+- Round 300 (Opus 10, Sol 8): an output option read as one where it was another option's value (`go test -run -o
+  /tmp/x/t_test.go`, compiling that file): it counts only where the word before it is no option word without an `=`
+  (accepted over-ask: `go build -v -o /tmp/bin`); go's subcommand is read past `-C`'s value.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

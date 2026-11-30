@@ -7293,15 +7293,19 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // `-o` or `--outfile` means what that program says, `go run . -o /tmp/x/cfg`, `npm run build -- --outfile /tmp/x`,
   // `cargo run -- --outfile /tmp/x`: no runner's word is exempt; go's `-o` only for build and test, before `-args`;
   // any other tool's only before `--`.)
-  const goSub = name === "go" ? args.find((a) => !a.startsWith("-")) : undefined;
+  const goSub = name === "go" ? args.find((a, k) => !a.startsWith("-") && !/^--?C$/.test(args[k - 1] ?? "")) : undefined;
   const ownEnd = /^(npm|pnpm|yarn|bun|npx|pnpx|bunx|deno|uv|uvx|poetry|pipenv|pdm|hatch|bundle|tox|nox|just|cargo|make|gmake|ninja|meson|cmake|ctest)$/.test(name) || (name === "go" && !/^(build|test)$/.test(goSub ?? ""))
     ? 0
     : ((i) => (i < 0 ? args.length : i))(args.findIndex((a) => a === "--" || (name === "go" && /^--?args$/.test(a))));
   const outVals = new Set<string>();
   const outAt = new Set<number>();
+  // (Round 300, Sol: and only where the output option is no other option's value, `go test -run -o /tmp/x/t_test.go`
+  // compiling that file: the word before it is no option word without an `=` (accepted over-ask: `go build -v -o
+  // /tmp/bin`).)
+  const mayTake = (j: number) => /^-[^=]*$/.test(args[j] ?? "");
   for (const [k, a] of args.slice(0, ownEnd).entries()) {
-    if (OUT_OPT.test(args[k - 1] ?? "")) (outVals.add(a), outAt.add(k));
-    else if (OUT_OPT.test(a.split("=")[0]) && a.includes("=")) (outVals.add(a.slice(a.indexOf("=") + 1)), outAt.add(k));
+    if (OUT_OPT.test(args[k - 1] ?? "") && !mayTake(k - 2)) (outVals.add(a), outAt.add(k));
+    else if (OUT_OPT.test(a.split("=")[0]) && a.includes("=") && !mayTake(k - 1)) (outVals.add(a.slice(a.indexOf("=") + 1)), outAt.add(k));
   }
   const outOnly = (value: string) => outVals.has(value) && args.every((a, k) => outAt.has(k) || OUT_OPT.test(a) || !a.includes(value));
   const tmpPlace = (value: string, ...ps: (string | undefined)[]) => !outOnly(value) && ps.some(tmpOut);
