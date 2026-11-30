@@ -1151,6 +1151,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   never placed (`mocha --require a.js,file:/x/evil.mjs`, `'--import file:/x'`): a `file:` anywhere but the whole
   word or right after its first or last `=` is the decider's (rules.ts `fileInList`), and one a tab or newline hides
   in a list is a credential read (`tabHiddenFile`).
+- Round 265 (Opus 8, Sol 10): node's loader runs a `./`, `../` or `/` specifier through the URL parser, which decodes
+  `%XX` (`npm start -- --import ./%2e%2e/evil.mjs`, `./%2eenv`, reproduced with npm and node): a JS runner's word with
+  a %-escape is the decider's, bluntly, and the credential check reads every word decoded too.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

@@ -604,6 +604,18 @@ function hiddenUrl(w: string): boolean {
 
 // (Round 264, Opus.) A `file:` the tab or newline the URL parser drops hides, `'--import fi<TAB>le:x'`, in a list too.
 const FILE_SCHEME = /(^|[^a-z0-9+.-])file:/i;
+// (Round 265.) The runners that may hand a word to node as a module specifier.
+const JS_RUNNERS = /^(npm|pnpm|yarn|bun|npx|pnpx|bunx|deno|node|nodejs|tsx|ts-node|mocha|jest|vitest|ava|tap)$/;
+// (Round 265, Opus.) A word as the URL parser decodes it, `./%2eenv` is `./.env`; the word itself where it holds no
+// escape or a malformed one.
+const percentDecoded = (w: string) => {
+  if (!/%[0-9A-Fa-f]{2}/.test(w)) return w;
+  try {
+    return decodeURIComponent(w);
+  } catch {
+    return w;
+  }
+};
 const tabHiddenFile = (w: string) => /[\t\n\r]/.test(w) && FILE_SCHEME.test(w.replace(/[\t\n\r]/g, "")) && !FILE_SCHEME.test(w);
 // (Round 264, Opus.) A `file:` URL the place check cannot place as a word of its own: one entry of a list, `--require
 // a.js,file:/x/evil.mjs`, `'--import file:/x'`, or a second one; only a whole word, or the text right after its first
@@ -998,6 +1010,10 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
     if (tabHiddenFile(a)) return a;
     const filled = a !== raw ? secretIn(a, scope) ?? globSecret(a, scope) : undefined;
     if (filled) return filled;
+    // (Round 265, Opus: and as the URL parser decodes it, `--import ./%2eenv`, `./%61lias.js` with a link to `.env`.)
+    const decoded = percentDecoded(a);
+    const unescaped = decoded !== a ? secretIn(decoded, scope) ?? globSecret(decoded, scope) ?? shortTailSecret(decoded, scope) : undefined;
+    if (unescaped) return unescaped;
     const secret = shortTailSecret(a, scope);
     if (secret) return secret;
     // (Round 254, Sol, Opus: and a list given as its own word, `--node-args '--inspect --env-file .env'`: each entry,
@@ -7003,6 +7019,10 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   const read = (v: string, depth: number, full: boolean, self: boolean): void => {
     v = v.replace(/^[\[\]{}'"]+|[\[\]{}'"]+$/g, "");
     if (!v || depth > 6) return;
+    // (Round 265, Opus: node runs a `./`, `../` or `/` module specifier through the URL parser too, which decodes `%XX`,
+    // `--import ./%2e%2e/evil.mjs` is `../evil.mjs`, reproduced with npm and node: a JS runner's word with an escape is
+    // the decider's, bluntly.)
+    if (depth === 0 && JS_RUNNERS.test(name) && /%[0-9A-Fa-f]{2}/.test(v)) verdict ??= classify(`${name} names ${JSON.stringify(v.slice(0, 80))}, a word with a %-escape a module loader decodes`);
     if (depth === 0 && fileInList(v)) verdict ??= classify(`${name} names ${JSON.stringify(v.slice(0, 80))}, a file URL inside a list or spelling the check does not place`);
     // (Project review 7, round 1 cross-checks, Sol, Opus: a compiler's `-i...` option with an
     // absolute path attached, `-isystem-after/x`, `-cxx-isystem/x`, `-ivfsoverlay/x.yaml`: the

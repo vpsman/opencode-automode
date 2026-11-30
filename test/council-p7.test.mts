@@ -3652,3 +3652,23 @@ test("round 264 (Sol, Opus): the literal reading of file:///x is placed, and a f
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 265 (Opus): a %-escape a module loader decodes is the decider's, and a credential it spells is read", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node --test","start":"node"}}');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.symlinkSync(".env", path.join(repo, "alias.js"));
+  try {
+    for (const c of [
+      "npm start -- --import ./%2e%2e/evil.mjs app.js",
+      "npm test -- --import ./%2e%2e/evil.mjs",
+      `npm start -- --import ${repo}/%2e%2e/evil.mjs app.js`,
+      "npm test -- --experimental-loader ./%2e%2e/evil.mjs",
+      "npm start -- --import ./%2eenv app.js",
+      "npm start -- --import=./%2eenv app.js",
+      "npm start -- --import ./%61lias.js app.js",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm start -- --import ./setup.mjs app.js", "npm test -- -t '100% done'"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", ".env", "alias.js"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});
