@@ -1164,6 +1164,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   pattern with `?` (`jest 'foo?'`).
 - Round 268 (Opus 8, Sol 8): round 267's reading missed a value built at run time (`npm test -- --setupFiles
   "${S:-lnk#x}"`): the same test (rules.ts `loaderCut`) holds for the filled-in value.
+- Round 269 (Opus 8, Sol 10): a Python module name a test runner imports was never placed (`python3 -m unittest
+  ld.evil`, `pytest -p ld.evil`, `-W error::ld.evil.Warn`, reproduced with unittest): where a prefix of it, as a
+  package directory or a `.py` file, is a link or leads out of the project, the decider's.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

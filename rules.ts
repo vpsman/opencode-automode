@@ -6895,6 +6895,34 @@ const PROJECT_VALUE_OPTIONS: Record<string, string[]> = {
 };
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
   if (!scope.root) return undefined;
+  // (Round 269, Opus: a Python module name a test runner imports, `python3 -m unittest ld.evil`, `pytest -p ld.evil`,
+  // `-W error::ld.evil.Warn`, reproduced with unittest: where a prefix of it, as a package directory or a `.py` file,
+  // is a link or leads out of the project, the decider's.)
+  if (/^(pytest|py\.test|python3?(\.\d+)? -m (pytest|unittest))$/.test(name) && scope.cwd) {
+    const unittest = / -m unittest$/.test(name);
+    const modules: string[] = [];
+    for (const [k, a] of args.entries()) {
+      if (unittest && !a.startsWith("-")) modules.push(a);
+      if (/^(-p|--plugin)$/.test(args[k - 1] ?? "") && !a.startsWith("-")) modules.push(a.replace(/^no:/, ""));
+      if (/^-p[^-]/.test(a)) modules.push(a.slice(2).replace(/^no:/, ""));
+      const w = /^(-W|--pythonwarnings)$/.test(args[k - 1] ?? "") ? a : /^-W./.test(a) ? a.slice(2) : /^--pythonwarnings=/.test(a) ? a.slice(a.indexOf("=") + 1) : undefined;
+      if (w !== undefined) modules.push(...w.split(":").slice(2, 4));
+    }
+    for (const mod of modules) {
+      if (!/^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/.test(mod)) continue;
+      const parts = mod.split(".");
+      for (let i = 1; i <= parts.length; i++) {
+        for (const rel of [parts.slice(0, i).join("/"), parts.slice(0, i).join("/") + ".py"]) {
+          const p = path.resolve(scope.cwd, rel);
+          let link = false;
+          try {
+            link = fs.lstatSync(p).isSymbolicLink() || !isLocal(fs.realpathSync(p), scope);
+          } catch {}
+          if (link) return classify(`${name} imports ${mod}, through ${rel}, a link or a place outside the project`);
+        }
+      }
+    }
+  }
   // (Round 246, Mythos: pytest joins a relative `pythonpath` or `cache_dir` override to its rootdir, the ini
   // file's directory, not to where the call stands, `cd src && pytest -o pythonpath=..`. Placed only where the
   // call's directory holds a pytest.ini and no word may move the rootdir (an operand, `-c`, `--rootdir`); else

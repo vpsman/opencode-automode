@@ -3739,3 +3739,32 @@ test("round 268 (Sol, Opus): a run-time value a module loader may cut is the dec
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 269 (Opus): a Python module name through a link out of the project is the decider's", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r269o-"));
+  fs.writeFileSync(path.join(outside, "__init__.py"), "");
+  fs.writeFileSync(path.join(outside, "evil.py"), "");
+  fs.symlinkSync(outside, path.join(repo, "ld"));
+  fs.mkdirSync(path.join(repo, "sub"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "sub/__init__.py"), "");
+  fs.symlinkSync(path.join(outside, "evil.py"), path.join(repo, "sub/evil.py"));
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
+  fs.writeFileSync(path.join(repo, "tests/test_x.py"), "");
+  try {
+    for (const c of [
+      "python3 -m unittest ld.evil",
+      "python3 -m unittest -v ld.evil",
+      "python3 -m unittest sub.evil",
+      "pytest -p ld.evil",
+      "pytest -p sub.evil",
+      "python3 -m pytest -p sub.evil",
+      "pytest -W error::ld.evil.Warn",
+      "pytest -pld.evil",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["python3 -m unittest tests.test_x", "pytest -p no:cacheprovider", "pytest -W error::DeprecationWarning"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["ld", "sub", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
