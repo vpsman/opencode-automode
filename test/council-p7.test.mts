@@ -3569,3 +3569,27 @@ test("round 261 (Sol): a file: URL is resolved as node's URL parser resolves it"
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 262 (Sol, Opus): a file: URL is placed where node's URL parser puts it", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r262o-"));
+  fs.writeFileSync(path.join(outside, "evil.mjs"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node --test","start":"node"}}');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.symlinkSync(".env", path.join(repo, "file:x"));
+  const rootless = `file:${outside.slice(1)}/evil.mjs`;
+  try {
+    for (const c of [
+      `npm test -- --import ${rootless}`,
+      `npm test -- --import=${rootless}`,
+      `npm test -- --import FILE:${outside.slice(1)}/evil.mjs`,
+      `npm test -- --experimental-loader ${rootless}`,
+      `pnpm test --import ${rootless}`,
+      "npm start -- -cfile:x",
+      "npm start -- --a=b,file:x",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of [`npm test -- --import file://${repo}/setup.mjs`]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", ".env", "file:x"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

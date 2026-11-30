@@ -611,7 +611,9 @@ function secretIn(word: string, scope: Scope, isPath = false, operand = false): 
     } catch {
       return fileUrl[1];
     }
-    return secretIn(p, scope, true, true);
+    // (Round 262, Opus: and as the plain name it also is to a program that opens it, `-cfile:x` with a link `file:x`.)
+    const hit = secretIn(p, scope, true, true);
+    if (hit) return hit;
   }
   // (Project review 6, round 2, Sol: a word with a blank that begins as a path is one, `~/.config/
   // chromium/"Local State"`.)
@@ -7183,7 +7185,17 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   for (const word of words) {
     // (Round 239, Opus: a variable the call does not set holds the environment's value, `npm test -- $USER`: read
     // with it, as readsExpansionOf does.)
-    const value = word.replace(/^@/, "").replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m, a, b) => (scope.unassigned?.(a ?? b) && process.env[a ?? b] !== undefined ? process.env[a ?? b]! : m));
+    let value = word.replace(/^@/, "").replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m, a, b) => (scope.unassigned?.(a ?? b) && process.env[a ?? b] !== undefined ? process.env[a ?? b]! : m));
+    // (Round 262, Sol, Opus: a `file:` URL is placed where node's URL parser puts it, `--import file:home/x/evil.mjs`
+    // is `/home/x/evil.mjs`, reproduced with npm and node; one the parser refuses is the decider's.)
+    if (/^file:/i.test(value)) {
+      try {
+        value = fileURLToPath(new URL(value));
+      } catch {
+        verdict ??= classify(`${name} names ${value}, a file URL the check cannot place`);
+        continue;
+      }
+    }
     if (!value || /^[a-z][a-z0-9+.-]*:\/\//i.test(value)) continue;
     // (Round 8, Sol: a `$` or backtick that is text, `'../setup$.js'`, is part of the name;
     // one the check still cannot place goes to the decider.)
