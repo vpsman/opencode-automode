@@ -3508,3 +3508,26 @@ test("round 258 (Mythos): a credential in a variable the call sets is read as it
     for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("round 259 (Opus): a file: URL naming a credential file is read as its path", async () => {
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node","start":"node"}}');
+  fs.writeFileSync(path.join(repo, "Cargo.toml"), '[package]\nname = "r"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.writeFileSync(path.join(repo, ".env.local"), "A=1\n");
+  try {
+    for (const c of [
+      `npm start -- --import file://${repo}/.env app.js`,
+      'npm start -- --import "file://$PWD/.env" app.js',
+      `npm start -- --import FILE://${repo}/.env app.js`,
+      `npm start -- --import file://${repo}/.e%6ev app.js`,
+      `npm start -- --import=file://${repo}/.e%6ev app.js`,
+      `npm start -- --import file://${repo}/.env.local app.js`,
+      `npm start -- --experimental-loader file://localhost${repo}/.env app.js`,
+      `cargo run -- file://${repo}/.env`,
+      "npm start -- --import file:.env app.js",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of [`npm start -- --import file://${repo}/app.js app.js`, "curl -sO 'https://h.invalid/x.tgz?v=.env'"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "Cargo.toml", ".env", ".env.local"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+  }
+});
