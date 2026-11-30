@@ -4519,3 +4519,18 @@ test("round 303 (Opus, closed bluntly): a C compiler's -o is no write target", a
   for (const c of ["clang -Xopenmp-target=x86_64-pc-linux-gnu -o /tmp/x/evil.c a.c", "clang++ -Xopenmp-target=x86_64-pc-linux-gnu -o /tmp/x/evil.cc a.cc", "gcc -o /tmp/a a.c", "gcc a.c -o /tmp/a", "cc -o=/tmp/a a.c"]) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["go build -o /tmp/bin .", "gcc -o a a.c", "clang -c a.c -o a.o"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("round 305 (Mythos): a glob in a project holding a link out, and a write target beside a derived reading, are the decider's", async () => {
+  for (const c of ["mocha --outfile /tmp/d/x.js --require file:tmp/d/x.js", "mocha --outputFile /tmp/d/x.js -r file:tmp/d/x.js", "vitest run --outputFile /tmp/d/x.js --setupFiles file:tmp/d/x.js", "mocha --outfile /tmp/d/x.js"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["eslint 'src/**/*.js'", "pytest --junitxml=/tmp/r.xml", "pytest --basetemp /tmp/bt", "jest --outputFile /tmp/o.json", "go build -o /tmp/bin .", "python3 -m pytest --junitxml=/tmp/r.xml"]) assert.equal(await decide(c), "allow", c);
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "r305t-")));
+  for (const f of ["Makefile", "x.js", "a.ts"]) fs.writeFileSync(path.join(tmp, f), "");
+  fs.symlinkSync(tmp, path.join(repo, "lnk"));
+  try {
+    for (const c of ["make -C l?k", "make -C lnk*", "make --directory=l?k", "nice make -C l?k", "cargo run --manifest-path l?k/Cargo.toml", "gcc -Il?k a.c", "cmake -S l?k -B build", "eslint 'l?k/**/*.js'", "prettier --write 'l?k/*.ts'"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["make", "eslint src", "go build ./...", "prettier --write 'src/*.ts'", "make -C s?c"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "lnk"), { force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

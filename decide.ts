@@ -48,6 +48,8 @@ import {
   type UserRules,
   type Simple,
   type Verdict,
+  isProjectTool,
+  tempOutsideProject,
 } from "./rules.ts";
 import { scoreCommand, type ClassifierConfig } from "./kev.ts";
 import { TEMP_CODE_CACHES, findGitEntries, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
@@ -6286,6 +6288,9 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
       if (prot) return `${toolName} expands ${rawWord} through a symlink to ${targetPath}: ${prot}`;
       const ev = fileVerdict("edit", targetPath, { ...scope, pending: new Map(scope.pending) });
       if (ev.action !== "allow") return ev.reason.replace(/^edit /, `${toolName} expands ${rawWord} through a symlink to `);
+      // (Round 305, Mythos: a project tool's glob through a link into a temp directory another program may have filled,
+      // `make -C l?k` with `lnk -> /tmp/x` (reproduced with make), is the decider's, as the plain `make -C lnk` is.)
+      if (isProjectTool(toolName) && tempOutsideProject(targetPath, scope)) return `${toolName} expands ${rawWord} through a symlink to ${targetPath}, a temp directory another program may have filled`;
       const rv = readVerdict("read", targetPath, scope);
       if (rv && rv.action !== "allow") return `${toolName} expands ${rawWord} through a symlink to a credential file (${targetPath})`;
       return undefined;

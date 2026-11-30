@@ -385,6 +385,10 @@ const outside = (reason: string, p: string | undefined): Verdict => ({ action: "
 // ---- files of the session ----
 
 const originOf = (p: string, scope: Scope) => scope.pending.get(p) ?? scope.files.get(p);
+// A place in a temp directory outside the project that this session did not make: another program may have filled it.
+export function tempOutsideProject(p: string | undefined, scope: Scope): boolean {
+  return !!p && inTmp(p) && !(scope.root && within(p, scope.root)) && originOf(p, scope) === undefined;
+}
 // Records that the call writes `p`. A download stays one until the agent rewrites the whole file.
 function note(p: string | undefined, origin: Origin, scope: Scope) {
   if (p && !(origin === "other" && originOf(p, scope) === "fetched")) scope.pending.set(p, origin);
@@ -6013,6 +6017,7 @@ const protectedPlace = (p: string, scope: Scope) => isGuarded(p, scope) || isPiF
 // (Round 295, Opus: and bundle, whose `exec` reads the Gemfile and .bundle/config of where it runs, `cd /tmp && bundle
 // exec ls` running that config's bin directory's `ls`: it reads its places as the other runners do.)
 const PROJECT_TOOLS = new Set([...DEV_TOOLS, ..."go cargo npm npx pnpm pnpx yarn bun bunx uv uvx deno poetry pipenv pdm hatch bundle".split(" ")]);
+export const isProjectTool = (name: string) => PROJECT_TOOLS.has(name);
 const plainSpelling = (w: string) => !/['"\\]/.test(w) && !/(^|[=:,])~(?!\/)/.test(w);
 // The alternatives of the braces in a word a tool expands as a glob itself (all its braces, as
 // prettier's and eslint's glob libraries do); [] for a word with no glob, undefined for one too
@@ -6162,6 +6167,9 @@ function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, 
     const hit = found.find((p) => protectedAt(p) || protectedAt(realish(p)));
     if (hit) return hit;
     if (found.some((p) => !isLocal(realish(p), scope))) return null;
+    // (Round 305, Mythos: or into a temp directory another program may have filled, `eslint 'l?k/**/*.js'` with `lnk
+    // -> /tmp/x`: the decider's.)
+    if (found.some((p) => tempOutsideProject(realish(p), scope))) return null;
   }
   return undefined;
 }
@@ -7287,7 +7295,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // `-Xopenmp-target=T -o /tmp/x/evil.c` takes `-o` as a value with an `=` already given, compiling the file after
   // it: a C compiler's `-o` is no write target; go build's `-o` stays, as go's flag package reads `=` as a complete
   // value (accepted over-ask: `gcc -o /tmp/a a.c`).)
-  const OUT_OPT = new RegExp(`^(${name === "go" ? "-o|" : ""}--junitxml|--junit-xml|--outputFile|--outfile|--json-report-file|--basetemp)$`);
+  // (Round 305, Mythos: and each tool's own: one list for every tool let mocha's unknown `--outfile` exempt a path
+  // its `--require file:...` loads.)
+  const OUT_OPT = new RegExp(`^(${name === "go" ? "-o" : /(^|-m )pytest$/.test(name) ? "--junitxml|--junit-xml|--json-report-file|--basetemp" : /^(jest|vitest)$/.test(name) ? "--outputFile" : "(?!)"})$`);
   // (Round 297, Mythos: and every place the reader below resolves into a temp directory outside the project, through
   // a link, `..`, a file URL or an environment value, `make -flnk/Makefile`, `-f../tmp/x/Makefile`, `--import
   // file:tmp/x.mjs`, `npm test -- $MYT` (reproduced with make), but a pure write target's value.)
@@ -7316,7 +7326,10 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     if (OUT_OPT.test(args[k - 1] ?? "") && !mayTake(k - 2)) (outVals.add(a), outAt.add(k));
     else if (OUT_OPT.test(a.split("=")[0]) && a.includes("=") && !mayTake(k - 1)) (outVals.add(a.slice(a.indexOf("=") + 1)), outAt.add(k));
   }
-  const outOnly = (value: string) => outVals.has(value) && args.every((a, k) => outAt.has(k) || OUT_OPT.test(a) || !a.includes(value));
+  // (Round 305, Mythos: and none where another word may reach the same path by a reading the text does not hold, a
+  // file URL, `--require file:tmp/d/x.js` beside `--outputFile /tmp/d/x.js`, a variable, a %-escape.)
+  const derived = args.some((a, k) => !outAt.has(k) && /file:|[$`%]/i.test(a));
+  const outOnly = (value: string) => !derived && outVals.has(value) && args.every((a, k) => outAt.has(k) || OUT_OPT.test(a) || !a.includes(value));
   const tmpPlace = (value: string, ...ps: (string | undefined)[]) => !outOnly(value) && ps.some(tmpOut);
   {
     const DIR_OPT = /^(-C|--directory|--dir|--cwd|--prefix|--manifest-path|--rootdir|--root|--project|--config|-c|--confcutdir|--workspace-root)$/;

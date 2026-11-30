@@ -1329,6 +1329,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   compiler's `-o` is no write target (accepted over-ask: `gcc -o /tmp/a a.c`); go build's `-o` and pytest's and
   jest's report options stay.
 - Round 304 (Opus 10, Sol 10): no finding; to the Mythos gate.
+- Round 305 (Mythos 8): a glob is read by its text, so one matching through a link into a temp directory passed
+  (`make -C l?k`, `cargo run --manifest-path l?k/Cargo.toml`, reproduced with make): a project tool's glob, bash's
+  (decide.ts `globLinkBackstop`) or its own (rules.ts `toolGlobHit`), whose match goes through a link into a temp
+  directory another program may have filled is the decider's. The write-target exemption matched by text, so a file URL reading the same path passed (`mocha --outfile
+  /tmp/d/x.js --require file:tmp/d/x.js`): the output options are each tool's own (go's `-o`, pytest's, jest's and
+  vitest's `--outputFile`), and none is exempt where another word holds a file URL, `$`, a backtick or `%`.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
