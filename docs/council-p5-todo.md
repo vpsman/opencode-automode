@@ -1179,6 +1179,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `__init__.*` and `__pycache__` entry is checked, a directory the runner collects from that the call names (unittest
   discover's start and top, a pytest operand) is the decider's where it is a link or leads out, and so is a
   `filterwarnings` override.
+- Round 272 (Opus 8, Sol 8): `filterwarnings` in a short cluster (`pytest -vo filterwarnings=...`), a test file
+  operand whose package `__init__.py` links out (`python3 -m unittest pk/test_a.py`), and a discover start that is no
+  directory, which unittest imports as a module (`discover -s ld.evil`, reproduced): any pytest word naming
+  `filterwarnings` is the decider's, a `.py` operand is read as its dotted module, and a start or top value that is no
+  directory is the decider's.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

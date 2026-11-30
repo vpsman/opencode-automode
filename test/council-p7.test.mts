@@ -3838,3 +3838,34 @@ test("round 271 (Sol, Opus): a compiled initializer, a discovery directory throu
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 272 (Sol, Opus): filterwarnings in any spelling, a test file's packages, and a discover start that is no directory", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r272o-"));
+  fs.writeFileSync(path.join(outside, "__init__.py"), "");
+  fs.writeFileSync(path.join(outside, "evil.py"), "");
+  fs.symlinkSync(outside, path.join(repo, "ld"));
+  fs.mkdirSync(path.join(repo, "pk"), { recursive: true });
+  fs.symlinkSync(path.join(outside, "evil.py"), path.join(repo, "pk/__init__.py"));
+  fs.writeFileSync(path.join(repo, "pk/test_a.py"), "");
+  fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "tests/__init__.py"), "");
+  fs.writeFileSync(path.join(repo, "tests/test_x.py"), "");
+  try {
+    for (const c of [
+      "pytest -vo filterwarnings=error::ld.evil.Warn",
+      "pytest -vofilterwarnings=error::ld.evil.Warn",
+      "python3 -m pytest -qo filterwarnings=error::ld.evil.Warn",
+      "python3 -m pytest -svo 'filterwarnings=error::ld.evil.Warn'",
+      "python3 -m unittest pk/test_a.py",
+      "python3 -m unittest ./pk/test_a.py",
+      "python3 -m pytest pk/test_a.py",
+      "python3 -m unittest discover -s ld.evil",
+      "python3 -m unittest discover --start-directory=ld.evil",
+      "python3 -m unittest discover -sld.evil",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["python3 -m unittest tests/test_x.py", "pytest tests/test_x.py", "python3 -m unittest discover -s tests -t ."]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["ld", "pk", "tests"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

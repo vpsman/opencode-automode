@@ -6909,16 +6909,33 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // `discover sub/ld`, `pytest ld`, reproduced with unittest: a link, or a real path out of the project, is the
     // decider's, whatever the spelling.)
     const dirs: string[] = [];
+    const starts: string[] = [];
     const discover = unittest && args.includes("discover");
     for (const [k, a] of args.entries()) {
       const before = args[k - 1] ?? "";
-      if (/^(-s|--start-directory|-t|--top-level-directory)$/.test(before)) dirs.push(a);
-      else if (/^--(start-directory|top-level-directory)=/.test(a)) dirs.push(a.slice(a.indexOf("=") + 1));
-      else if (/^-[st]./.test(a)) dirs.push(a.slice(2));
+      if (/^(-s|--start-directory|-t|--top-level-directory)$/.test(before)) starts.push(a);
+      else if (/^--(start-directory|top-level-directory)=/.test(a)) starts.push(a.slice(a.indexOf("=") + 1));
+      else if (/^-[st]./.test(a)) starts.push(a.slice(2));
       else if ((discover || !unittest) && !a.startsWith("-") && a !== "discover") dirs.push(a);
       // (Round 271, Opus: pytest's `filterwarnings` ini value imports its category as `-W` does.)
-      if (!unittest && (/^(-o|--override-ini)$/.test(before) || /^(-o|--override-ini=)/.test(a)) && /filterwarnings/i.test(a)) return classify(`${name} ${a}: a filterwarnings override, whose category pytest imports`);
+      // (Round 272, Sol, Opus: any word naming it, whatever spells the override, `-vo filterwarnings=...`.)
+      if (!unittest && /filterwarnings/i.test(a)) return classify(`${name} ${a}: a filterwarnings override, whose category pytest imports`);
+      // (Round 272, Sol: a test file operand is imported as its dotted module, `pk/test_a.py` is `pk.test_a`, its
+      // packages' `__init__.py` run first.)
+      if (!a.startsWith("-") && /^(\.\/)?[A-Za-z_][\w]*(\/[A-Za-z_][\w]*)*\.py$/.test(a)) modules.push(a.replace(/^\.\//, "").replace(/\.py$/, "").replace(/\//g, "."));
     }
+    // (Round 272, Opus: unittest imports a start or top directory that is no directory as a module, `discover -s
+    // ld.evil`, reproduced: such a value is the decider's.)
+    for (const d of starts) {
+      let isDir = false;
+      try {
+        isDir = fs.statSync(path.resolve(scope.cwd, d)).isDirectory();
+      } catch {}
+      // (A plain dotted name is read as the module it is, by the prefix check below; any other is the decider's.)
+      if (!isDir && /^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/.test(d)) modules.push(d);
+      else if (!isDir) return classify(`${name} discovers from ${d}, which is no directory: unittest imports it as a module`);
+    }
+    dirs.push(...starts);
     for (const d of dirs) {
       if (!d) continue;
       const p = path.resolve(scope.cwd, d);
