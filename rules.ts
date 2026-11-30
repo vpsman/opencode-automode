@@ -4982,7 +4982,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // there, ctest's `-V` being verbose.)
   // (Round 294, Opus: a runner known only as one takes the long words alone, `bundle -V` being Bundler's verbose,
   // which installs.)
-  if (args.length === 1 && /^(--version|--help|-V|-h)$/.test(args[0]) && (PROJECT_TOOLS.has(name) ? (scope.root ? !/^(pytest|jest|vitest|mocha|ava|tap)$/.test(name) : /^(npm|pnpm)$/.test(name) && args[0] === "--version") : READ_ONLY.has(name) || !!SUBCOMMANDS[name] || INTERPRETERS.has(name) || (!!RUNNERS[name] && args[0].startsWith("--")))) {
+  if (args.length === 1 && /^(--version|--help|-V|-h)$/.test(args[0]) && (PROJECT_TOOLS.has(name) ? (scope.root ? !/^(pytest|jest|vitest|mocha|ava|tap)$/.test(name) && (name !== "bundle" || args[0].startsWith("--")) : /^(npm|pnpm)$/.test(name) && args[0] === "--version") : READ_ONLY.has(name) || !!SUBCOMMANDS[name] || INTERPRETERS.has(name) || (!!RUNNERS[name] && args[0].startsWith("--")))) {
     const places = PROJECT_TOOLS.has(name) ? projectToolPlaces(name, args, scope, dyn) : undefined;
     return places ? worst(verdict, places) : verdict;
   }
@@ -6010,7 +6010,9 @@ function walked(raw: string, scope: Scope): string | undefined {
   return at;
 }
 const protectedPlace = (p: string, scope: Scope) => isGuarded(p, scope) || isPiFile(p, scope) || /(^|\/)\.git(\/|$)/.test(p);
-const PROJECT_TOOLS = new Set([...DEV_TOOLS, ..."go cargo npm npx pnpm pnpx yarn bun bunx uv uvx deno poetry pipenv pdm hatch".split(" ")]);
+// (Round 295, Opus: and bundle, whose `exec` reads the Gemfile and .bundle/config of where it runs, `cd /tmp && bundle
+// exec ls` running that config's bin directory's `ls`: it reads its places as the other runners do.)
+const PROJECT_TOOLS = new Set([...DEV_TOOLS, ..."go cargo npm npx pnpm pnpx yarn bun bunx uv uvx deno poetry pipenv pdm hatch bundle".split(" ")]);
 const plainSpelling = (w: string) => !/['"\\]/.test(w) && !/(^|[=:,])~(?!\/)/.test(w);
 // The alternatives of the braces in a word a tool expands as a glob itself (all its braces, as
 // prettier's and eslint's glob libraries do); [] for a word with no glob, undefined for one too

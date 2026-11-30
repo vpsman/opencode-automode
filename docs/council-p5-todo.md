@@ -1409,3 +1409,6 @@ status --json hosts`. Relieved by review 7: `n=5; head -n$n a`, `cmake -DCMAKE_B
   version shortcut as a runner: a runner known only as one takes `--version` and `--help` alone. `yarn
   --frozen-lockfile`, `yarn --immutable` were read as options with no subcommand, which install nothing: for yarn
   they install, as bare `yarn` does; only `-v`, `--version`, `-h`, `--help` alone stay.
+- Round 295 (Opus 8, Sol 10): bundle was the one runner outside PROJECT_TOOLS, so a temp or outside working
+  directory (`cd /tmp && bundle exec ls`, which runs that Gemfile's .bundle/config bin directory's `ls`) was never
+  read: bundle is a project tool now; `bundle -V` and `-h` stay off the lone-flag shortcut.

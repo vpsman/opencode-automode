@@ -4447,3 +4447,10 @@ test("round 294 (Opus): `bundle -V` is Bundler's verbose, and yarn with options 
     fs.rmSync(path.join(repo, "package.json"), { force: true });
   }
 });
+
+test("round 295 (Opus): bundle reads its places as the other runners do", async () => {
+  for (const c of ["cd /tmp && bundle exec ls", "cd /tmp && bundle exec cat Gemfile.lock", "cd .. && bundle exec ls", "cd /tmp && bundle --version", "cd /tmp && bundle --help", "cd .. && bundle --help", "bundle -V", "bundle -h"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["bundle --version", "bundle --help", "bundle exec ls"]) assert.equal(await decide(c), "allow", c);
+  const home = os.homedir();
+  assert.notEqual((await decideShell(guard, new SessionState(home), home, "bundle exec ls")).effect, "allow", "bundle exec ls with no root");
+});
