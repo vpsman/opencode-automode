@@ -1271,6 +1271,9 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   project and a link into one as local (`cd A && node --test`, `tests/ext -> A/pkg`, reproduced with node and
   unittest): every allowedPaths directory is walked too. And yarn's and bun's script names are read from each
   package.json up to the root.
+- Round 289 (Opus 8, Sol 10): a session started from $HOME or above has no project root, and projectToolPlaces and
+  `node --test` returned before the link walk and the temp checks: there a test runner, an npm-family script run and
+  `node --test` are the decider's.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

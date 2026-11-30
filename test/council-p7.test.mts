@@ -4380,3 +4380,11 @@ test("round 288 (Opus): the link walk covers every allowedPaths directory", asyn
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 289 (Opus): with no project root, a test runner or a script run is the decider's", async () => {
+  const home = os.homedir();
+  const ss = new SessionState(home);
+  const decideHome = async (c: string) => (await decideShell(guard, ss, home, c)).effect;
+  for (const c of ["pytest", "python3 -m unittest", "node --test", "npm test", "jest", "go test ./...", "cargo test", "pytest /tmp/x/tests", "npm run build"]) assert.notEqual(await decideHome(c), "allow", c);
+  for (const c of ["npm -v", "npm ls", "ls"]) assert.equal(await decideHome(c), "allow", c);
+});

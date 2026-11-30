@@ -5542,7 +5542,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if (name === "node" && args[0] === "--test" && !cmd.heredoc && scope.cwd !== undefined && isLocal(scope.cwd, scope)) {
     // (Round 287, Opus: the maintainer's decision (3) holds for `node --test` too, which runs a test file that is a link
     // out of the project, reproduced with node 24.)
-    const out = scope.root ? projectLinkOut(scope.root, scope) : undefined;
+    // (Round 289, Opus: and with no project root to walk, the decider's.)
+    const out = scope.root ? projectLinkOut(scope.root, scope) : "a project the check cannot walk";
     if (out !== undefined) return worst(verdict, classify(`node --test runs tests in a project holding ${out}, a link out of it that the runner may follow`));
     const k = leadingOptions(args, { long: ["test", "test-only", "test-force-exit", "experimental-test-coverage", "experimental-strip-types", "no-warnings", "enable-source-maps"], longValued: ["test-name-pattern", "test-skip-pattern", "test-concurrency", "test-timeout", "disable-warning"] });
     const reporters = args.filter((a) => /^--test-reporter(=|$)/.test(a));
@@ -6972,7 +6973,14 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
 }
 
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
-  if (!scope.root) return undefined;
+  // (Round 289, Opus: a session started from $HOME or above has no project root, so the link walk and the temp checks
+  // below never run: a test runner or an npm-family script run there is the decider's, the check cannot walk its
+  // project.)
+  if (!scope.root) {
+    const first = args.find((a) => !a.startsWith("-"));
+    const runner = /^(pytest|py\.test|python3?(\.\d+)? -m (pytest|unittest))$/.test(name) || /^(jest|vitest|mocha|ava|tap)$/.test(name) || (/^(npm|pnpm|yarn|bun)$/.test(name) && first !== undefined && !/^(ls|list|view|info|show|outdated|config|whoami|help|search|why|explain|bin|root|prefix)$/.test(first)) || (name === "go" && args.includes("test")) || (name === "cargo" && args.some((a) => /^(test|t|nextest|bench)$/.test(a)));
+    return runner ? classify(`${name} runs tests or a script in a session with no project root, where the check cannot walk the project`) : undefined;
+  }
   // (Round 269, Opus: a Python module name a test runner imports, `python3 -m unittest ld.evil`, `pytest -p ld.evil`,
   // `-W error::ld.evil.Warn`, reproduced with unittest: where a prefix of it, as a package directory or a `.py` file,
   // is a link or leads out of the project, the decider's.)
