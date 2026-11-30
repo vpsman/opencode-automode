@@ -3700,3 +3700,23 @@ test("round 266 (Sol, Opus): a JS runner's path with a query, a fragment or a co
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("round 267 (Opus): a JS runner's bare word with a query or a fragment is the decider's, but a test-name pattern's value", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r267o-"));
+  fs.writeFileSync(path.join(outside, "evil.mjs"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","type":"module","scripts":{"test":"vitest run"}}');
+  fs.symlinkSync(path.join(outside, "evil.mjs"), path.join(repo, "lnk"));
+  try {
+    for (const c of [
+      "vitest run --setupFiles 'lnk?x'",
+      "vitest run --setupFiles='lnk?x'",
+      "vitest run --globalSetup 'lnk#x'",
+      "vitest run --setupFiles a.js,'lnk?x'",
+      "npm test -- --setupFiles 'lnk?x'",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm test -- -t 'does x?'", "vitest run -t 'does x?'", "vitest run --testNamePattern='a#b'", "npm test -- --grep 'x?'"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", "lnk"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

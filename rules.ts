@@ -7219,6 +7219,11 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Round 7, Sol: a structured value with an escape the tool decodes, `{"rootDir":"\u002e\u002e"}`,
     // is one the check does not read: it goes to the decider.)
     if (/\\/.test(a) && /[{[]/.test(a)) verdict ??= classify(`${name} ${a.slice(0, 60)}: a structured value with escapes the check does not decode`);
+    // (Round 267, Opus: a bare name with `?` or `#` too, `vitest run --setupFiles 'lnk?x'`: vite cuts the id at `?`
+    // or `#` and follows the link. Every JS runner word holding one, or a control, is the decider's but a test-name or
+    // test-path pattern's value, `-t 'does x?'`, `--grep 'a#b'`.)
+    const PATTERN_OPT = /^(-t|-g|-f|--testNamePattern|--test-name-pattern|--grep|--fgrep|--testPathPattern|--testPathIgnorePatterns|--test-path-pattern)$/;
+    if (JS_RUNNERS.test(name) && /[?#\x00-\x1f]/.test(a) && !PATTERN_OPT.test(args[k - 1] ?? "") && !/^(--testNamePattern|--test-name-pattern|--grep|--fgrep|--testPathPattern|--test-path-pattern|-t|-g)=/.test(a)) verdict ??= classify(`${name} is given ${JSON.stringify(a.slice(0, 80))}, a word a module loader may cut at a query, a fragment or a control`);
     // (An option word itself is no place; its values are.)
     read(a, 0, true, !a.startsWith("-"));
     // (Round 8 cross-checks, Opus, Sol: and each brace alternative as a word of its own, so that

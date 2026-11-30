@@ -1158,6 +1158,10 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   './lnk?x'`, `./lnk#x`, `'./ln<TAB>k'`, reproduced with npm and node): a JS runner's path word holding one, or another
   control, is the decider's, and the credential check reads a word with its query or fragment cut too. Accepted
   over-ask: `cat ./%2eenv` and `cat '.env?x'` ask as credential reads.
+- Round 267 (Opus 8, Sol 10): round 266 held only for a path-like word; vitest makes a bare setup file absolute and
+  vite cuts its id at `?`/`#` (`vitest run --setupFiles 'lnk?x'`): every JS runner word holding `?`, `#` or a control is
+  the decider's but a test-name or test-path pattern's value (`-t 'does x?'`). Accepted over-ask: a positional
+  pattern with `?` (`jest 'foo?'`).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
