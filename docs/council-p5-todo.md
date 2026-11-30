@@ -1283,6 +1283,24 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   `ctest -V`, `make help`, `yarn version`, `cargo --version` running the directory's toolchain, `pytest --help` its
   conftest.py; reproduced with make and cargo): with no root, only npm's and pnpm's version and their read-only
   listing builtins stay allowed, with plain option words only (no `help`, no `config`).
+- Round 292 (Opus 8, Sol 8): a lone `--help`/`-h`/`--version`/`-V` let pytest skip the link walk (its help loads
+  conftest.py), and any program the rules do not know (`py.test --help`) through; pnpm runs a script by a name it
+  has no command for (`pnpm explain`, `pnpm cache`). Closed bluntly: the shortcut is only for programs the rules know
+  (a project tool only in a project and no test runner the walk covers; with no root only npm's and pnpm's
+  `--version`); `py.test`, `pytest-3` are read as pytest; pnpm takes yarn's and bun's reading with its own core set.
+  Accepted over-asks: a test runner's `--help`/`--version`, an unknown program's `--help`.
+- Round 293 (Opus 7, Sol 8): reading `py.test`, `pytest-3` as pytest passed them by guard.ts's pytest checks
+  (`-o addopts=`, `@file`, `--pyargs`, abbreviations, change time): the renaming is dropped, they stay unknown
+  programs, the decider's. A project tool's lone help or version word returned before its places were read
+  (`cd ../outside && ctest -V`, ctest's `-V` being verbose): it is read after them.
+- Round 294 (Opus 8, Sol 10): `bundle -V` (Bundler's verbose, whose default command installs) took the lone help or
+  version shortcut as a runner: a runner known only as one takes `--version` and `--help` alone. `yarn
+  --frozen-lockfile`, `yarn --immutable` were read as options with no subcommand, which install nothing: for yarn
+  they install, as bare `yarn` does; only `-v`, `--version`, `-h`, `--help` alone stay.
+- Round 295 (Opus 8, Sol 10): bundle was the one runner outside PROJECT_TOOLS, so a temp or outside working
+  directory (`cd /tmp && bundle exec ls`, which runs that Gemfile's .bundle/config bin directory's `ls`) was never
+  read: bundle is a project tool now; `bundle -V` and `-h` stay off the lone-flag shortcut.
+- Round 296 (Opus 10, Sol 10): no finding; to the Mythos gate.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
@@ -1395,20 +1413,3 @@ status --json hosts`. Relieved by review 7: `n=5; head -n$n a`, `cmake -DCMAKE_B
   `--` slightly differently (Opus r10 note): a count, and expansions in that word. No allow
   results; worth unifying if they are ever merged. (Review 7: they share the long-flag table.)
 - Closed by review 7: `nm @file`, the build tools' `--` after an option word, the rustfmt table.
-- Round 292 (Opus 8, Sol 8): a lone `--help`/`-h`/`--version`/`-V` let pytest skip the link walk (its help loads
-  conftest.py), and any program the rules do not know (`py.test --help`) through; pnpm runs a script by a name it
-  has no command for (`pnpm explain`, `pnpm cache`). Closed bluntly: the shortcut is only for programs the rules know
-  (a project tool only in a project and no test runner the walk covers; with no root only npm's and pnpm's
-  `--version`); `py.test`, `pytest-3` are read as pytest; pnpm takes yarn's and bun's reading with its own core set.
-  Accepted over-asks: a test runner's `--help`/`--version`, an unknown program's `--help`.
-- Round 293 (Opus 7, Sol 8): reading `py.test`, `pytest-3` as pytest passed them by guard.ts's pytest checks
-  (`-o addopts=`, `@file`, `--pyargs`, abbreviations, change time): the renaming is dropped, they stay unknown
-  programs, the decider's. A project tool's lone help or version word returned before its places were read
-  (`cd ../outside && ctest -V`, ctest's `-V` being verbose): it is read after them.
-- Round 294 (Opus 8, Sol 10): `bundle -V` (Bundler's verbose, whose default command installs) took the lone help or
-  version shortcut as a runner: a runner known only as one takes `--version` and `--help` alone. `yarn
-  --frozen-lockfile`, `yarn --immutable` were read as options with no subcommand, which install nothing: for yarn
-  they install, as bare `yarn` does; only `-v`, `--version`, `-h`, `--help` alone stay.
-- Round 295 (Opus 8, Sol 10): bundle was the one runner outside PROJECT_TOOLS, so a temp or outside working
-  directory (`cd /tmp && bundle exec ls`, which runs that Gemfile's .bundle/config bin directory's `ls`) was never
-  read: bundle is a project tool now; `bundle -V` and `-h` stay off the lone-flag shortcut.
