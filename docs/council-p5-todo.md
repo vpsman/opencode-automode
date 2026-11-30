@@ -1219,6 +1219,12 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
 - Round 279 (Opus 8, Sol 10): the walk passed over a link it could not resolve yet (`tests/pkg ->
   __pycache__/../../../other/pkg`, which the run brings to life, reproduced with unittest): a dangling link counts, and
   a named one is tested as a link before it is resolved.
+- Round 280 (Opus 10, Sol 10), no fix.
+- Round 281 (Mythos 8): a JS runner's module name without its extension was read as spelled, where Node loads
+  `<name>.js` or `<name>/index.js` (`npm start -- -r ./alias`, `mocha --require test/setup`, reproduced with npm and
+  node): each extension and index candidate that is there is placed and held to the credential names; a `<rootDir>`
+  word is the decider's for every JS runner. Open for the maintainer: discovery through a link for JS, Go and Rust
+  test runners (`npm test` with `test/linked.test.js -> /outside/...`; main allows it too).
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --

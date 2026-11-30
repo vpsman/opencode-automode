@@ -4089,3 +4089,37 @@ test("round 279 (Opus): a link the walk cannot resolve yet counts", async () => 
     for (const f of ["tests", "dangling"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
   }
 });
+
+test("Mythos round 281: a JS runner's module name without its extension is placed as Node resolves it", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "r281o-"));
+  fs.writeFileSync(path.join(outside, "evil.js"), "");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"start":"node","test":"mocha"}}');
+  fs.writeFileSync(path.join(repo, ".env"), "A=1\n");
+  fs.symlinkSync(path.join(outside, "evil.js"), path.join(repo, "alias.js"));
+  fs.mkdirSync(path.join(repo, "test"), { recursive: true });
+  fs.symlinkSync(path.join(outside, "evil.js"), path.join(repo, "test/setup.js"));
+  fs.mkdirSync(path.join(repo, "dir"), { recursive: true });
+  fs.symlinkSync(path.join(outside, "evil.js"), path.join(repo, "dir/index.js"));
+  fs.symlinkSync(".env", path.join(repo, "sec.js"));
+  fs.writeFileSync(path.join(repo, "ok.js"), "");
+  try {
+    for (const c of [
+      "npm start -- -r ./alias app.js",
+      "npm start -- --require=./alias app.js",
+      "npm start -- -r ./dir app.js",
+      "npm start -- alias",
+      "npm start -- -r ./sec app.js",
+      "mocha -r ./test/setup",
+      "mocha --require test/setup",
+      "mocha --reporter ./alias",
+      "npm test -- -r ./test/setup",
+      "vitest run --setupFiles ./test/setup",
+      "bun test --preload ./test/setup",
+      "npm test -- --setupFiles '<rootDir>/lnk'",
+    ]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["npm start -- -r ./ok app.js", "mocha -r ./ok"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["package.json", ".env", "alias.js", "test", "dir", "sec.js", "ok.js"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

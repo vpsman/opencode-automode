@@ -608,6 +608,8 @@ const FILE_SCHEME = /(^|[^a-z0-9+.-])file:/i;
 // 'lnk#x'`, written or built at run time; not a test-name or test-path pattern's value, `-t 'does x?'`.
 const PATTERN_OPT = /^(-t|-g|-f|--testNamePattern|--test-name-pattern|--grep|--fgrep|--testPathPattern|--testPathIgnorePatterns|--test-path-pattern)$/;
 const loaderCut = (name: string, w: string, before: string | undefined) => JS_RUNNERS.test(name) && /[?#\x00-\x1f]/.test(w) && !PATTERN_OPT.test(before ?? "") && !/^(--testNamePattern|--test-name-pattern|--grep|--fgrep|--testPathPattern|--test-path-pattern|-t|-g)=/.test(w);
+// (Mythos round 281.) The extensions Node, mocha, vitest and bun try on a module name given without one.
+const NODE_EXTENSIONS = [".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".tsx", ".jsx", ".json", ".node"];
 // (Round 265.) The runners that may hand a word to node as a module specifier.
 const JS_RUNNERS = /^(npm|pnpm|yarn|bun|npx|pnpx|bunx|deno|node|nodejs|tsx|ts-node|mocha|jest|vitest|ava|tap)$/;
 // (Round 265, Opus.) A word as the URL parser decodes it, `./%2eenv` is `./.env`; the word itself where it holds no
@@ -7456,6 +7458,26 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
         readings.push(fileURLToPath(new URL(spelled)));
       } catch {
         verdict ??= classify(`${name} names ${spelled}, a file URL the check cannot place`);
+      }
+    }
+    // (Mythos round 281: a JS runner loads a module name without its extension as Node resolves it, `-r ./alias` is
+    // `./alias.js`, `./dir` is `./dir/index.js`, reproduced with npm and node: each candidate that is there is placed
+    // too, and held to the credential names; jest's `<rootDir>` token is the decider's for every JS runner.)
+    if (JS_RUNNERS.test(name)) {
+      if (/<rootDir>/.test(spelled)) verdict ??= classify(`${name} names ${spelled}, a <rootDir> path the runner fills in`);
+      else if (!/^[a-z][a-z0-9+.-]*:/i.test(spelled) && scope.cwd) {
+        const base = spelled.replace(/^@(?=[./])/, "");
+        for (const cand of [...NODE_EXTENSIONS.map((e) => base + e), ...NODE_EXTENSIONS.map((e) => path.join(base, "index" + e))]) {
+          let there = false;
+          try {
+            fs.lstatSync(path.resolve(scope.cwd, cand));
+            there = true;
+          } catch {}
+          if (!there) continue;
+          const secret = secretIn(cand, scope);
+          if (secret) return criticalAsk(`${name} reads a credential file: ${secret}`);
+          readings.push(cand);
+        }
       }
     }
     for (const value of readings) {
