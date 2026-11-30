@@ -45,7 +45,7 @@ const decide = async (command: string) => (await decideShell(guard, new SessionS
 // (The maintainer's decision after project review 7, round 283: JS, Go and Rust test runners, as Python's, are the
 // decider's in a project holding a link out of it. An allow control for one holds only while its fixture holds no
 // such link; with one, the call is not allowed.)
-const RUNNER_TEST = /\b((npm|pnpm|yarn|bun)( +-\S+)* +(?!(install|i|ci|add|remove|rm|uninstall|ls|list|view|info|outdated|audit|version|config|whoami|pack|init|create|link|cache|help|search|why)\b)[^\s-]|go\b[^&;|]* test\b|cargo\b[^&;|]* (test|t|nextest|bench)\b|(jest|vitest|mocha|ava|tap|pytest)\b|-m (pytest|unittest)\b)/;
+const RUNNER_TEST = /\b((npm|pnpm|yarn|bun)( +-\S+)* +(?!(install|i|ci|add|remove|rm|uninstall|un|ls|list|ll|la|view|info|show|outdated|audit|config|whoami|login|logout|link|ln|unlink|cache|help|search|doctor|ping|prune|dedupe|why|explain|owner|access|token|profile|star|unstar|deprecate|dist-tag|bin|root|prefix)\b)[^\s-]|go\b[^&;|]* test\b|cargo\b[^&;|]* (test|t|nextest|bench)\b|(jest|vitest|mocha|ava|tap|pytest)\b|-m (pytest|unittest)\b)/;
 const linkedOut = (dir: string): boolean => {
   const stack = [dir];
   while (stack.length) {

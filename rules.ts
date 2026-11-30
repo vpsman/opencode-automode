@@ -7253,9 +7253,12 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // `--junitxml`, `--outputFile`, `--outfile`, `--json-report-file`, pytest's `--basetemp`.)
       const OUT_OPT = new RegExp(`^(${/^(go|gcc|g\+\+|cc|c\+\+|clang|clang\+\+)$/.test(name) ? "-o|" : ""}--junitxml|--junit-xml|--outputFile|--outfile|--json-report-file|--basetemp)$`);
       if (OUT_OPT.test(args[k - 1] ?? "") || (OUT_OPT.test(head) && a.includes("="))) continue;
-      if (/\$\{?TMPDIR\b/.test(a) || TMP_DIRS.some((t) => new RegExp(`(^-[A-Za-z]*|^|[^\\w.])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/|$|[^\\w.-])`).test(a))) {
-        const lit = a.match(/(^|[=:,;\s'"]|-[A-Za-z])(\/[^\s'",;:]*)/)?.[2];
-        if (!lit || !(scope.root && within(lit, scope.root))) return classify(`${name} is given ${a}, which names a temp directory another program may have filled`);
+      // (Round 286, Sol, Opus: every temp path the word holds, not the first absolute one, `--require=./a.js,/tmp/x.js`,
+      // `pythonpath=$R/src /tmp/x`: any outside the project is the decider's.)
+      if (/\$\{?TMPDIR\b/.test(a)) return classify(`${name} is given ${a}, which names a temp directory another program may have filled`);
+      for (const t of TMP_DIRS) {
+        const re = new RegExp(`(^-[A-Za-z]*|^|[^\\w.])(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:/[^\\s'",;:]*)?)`, "g");
+        for (const m of a.matchAll(re)) if (!(scope.root && within(m[2], scope.root))) return classify(`${name} is given ${a}, which names a temp directory another program may have filled`);
       }
       const v = DIR_OPT.test(args[k - 1] ?? "") ? a : a.startsWith("-") ? (a.includes("=") ? a.slice(a.indexOf("=") + 1) : undefined) : a;
       if (v === undefined || /[$`]/.test(v)) continue;
@@ -7266,26 +7269,21 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // (The maintainer's decision, after round 283: JS, Go and Rust test runners collect files as Python's do, through
   // any link: in a project holding a link out of it, or too large to walk, the decider's, as round 275 has it for
   // pytest and unittest.)
-  // (Round 284, Opus: and an npm-family call that runs a test runner under another name, `yarn run vitest`, or a
-  // script whose text runs one, `npm run unit` with `"unit": "jest"`.)
-  const TEST_TEXT = /\b(jest|vitest|mocha|ava|tap|pytest|unittest|playwright|cypress|karma|jasmine)\b|node\s+(\S+\s+)*--test\b|\bgo\s+test\b|\bcargo\s+(test|t|nextest|bench)\b/;
-  const scriptRunsTests = (): boolean => {
-    let scripts: Record<string, unknown> = {};
-    try {
-      scripts = JSON.parse(fs.readFileSync(path.join(scope.cwd ?? scope.root ?? ".", "package.json"), "utf8")).scripts ?? {};
-    } catch {}
-    return args.some((a) => !a.startsWith("-") && (TEST_TEXT.test(a) || (typeof scripts[a] === "string" && TEST_TEXT.test(scripts[a] as string))));
-  };
   // (Round 285, Opus, closed bluntly: the script text was read from one package.json, one level deep, failing open
   // (a root script from a subdirectory, a workspace's, `npm run spec` calling another, `pre` scripts,
   // `react-scripts test`, a BOM, reproduced with npm): every npm-family script run takes the walk, but a call whose
   // first word is a known command that runs no script.)
-  const NO_SCRIPT = /^(install|i|ci|add|remove|rm|uninstall|un|ls|list|ll|la|view|v|info|show|outdated|audit|version|config|c|whoami|login|logout|publish|pack|init|create|link|ln|unlink|cache|help|search|s|doctor|ping|prune|dedupe|why|explain|fund|owner|access|token|team|org|profile|star|stars|unstar|deprecate|dist-tag|hook|bin|root|prefix|get|set|edit|docs|repo|bugs|home|query|sbom|completion|import|patch|patch-commit|store|env|licenses|upgrade|up|update|outdated|setup|server|why)$/;
+  // (Round 286, Opus: only builtins that run no project script; `pack`, `publish` and yarn's `version` run lifecycle
+  // scripts, reproduced with npm, and `docs`, `server`, `setup` are script names to yarn and bun.)
+  const NO_SCRIPT = /^(install|i|ci|add|remove|rm|uninstall|un|ls|list|ll|la|view|info|show|outdated|audit|config|whoami|login|logout|link|ln|unlink|cache|help|search|doctor|ping|prune|dedupe|why|explain|owner|access|token|profile|star|unstar|deprecate|dist-tag|bin|root|prefix)$/;
+  // (Round 286, Opus: and an option word right before the first plain word may take it as its value, `pnpm --filter
+  // docs test`: the walk.)
   const scriptRun = (): boolean => {
-    const first = args.find((a) => !a.startsWith("-"));
-    return first !== undefined && !NO_SCRIPT.test(first);
+    const k = args.findIndex((a) => !a.startsWith("-"));
+    if (k < 0) return false;
+    if (k > 0 && /^-[^=]*$/.test(args[k - 1])) return true;
+    return !NO_SCRIPT.test(args[k]);
   };
-  void scriptRunsTests;
   const testRunner = /^(jest|vitest|mocha|ava|tap)$/.test(name) || (/^(npm|pnpm|yarn|bun)$/.test(name) && scriptRun()) || (name === "go" && args.includes("test")) || (name === "cargo" && args.some((a) => /^(test|t|nextest|bench)$/.test(a)));
   if (testRunner && scope.root) {
     const out = projectLinkOut(scope.root, scope);

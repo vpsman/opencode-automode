@@ -1258,6 +1258,11 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   compiler's `-o`, `--junitxml`, `--outputFile`, `--outfile`, `--json-report-file`, pytest's `--basetemp`); and every
   npm-family script run takes the link walk, but a call whose first word is a known command that runs no script.
   Accepted over-ask: `npm run build` in a project holding a link out.
+- Round 286 (Opus 7, Sol 8): a selector's value was taken for the subcommand (`pnpm --filter docs test`, `docs` on the
+  no-script list), the list held commands that run lifecycle scripts (`npm pack` ran `prepack`, reproduced; yarn's
+  `version`) and script names (`docs`, `server`), and the temp check read the first absolute path in a word only
+  (`--require=$R/a.js,/tmp/x.js`): an option word right before the first plain word sends the call to the walk, the
+  list keeps builtins that run no project script, and every temp path in a word is read.
 - Checked and left as they are: `set -- x -delete; find . -name "$*"` (one word in bash, no
   gap); `diff -q"$x"` and the other table-less programs (the letters that write, `less -o`,
   `tee`, are read by the write check, `rm`'s cluster by rm's reading); `meson -- "$x"`, `tox --
