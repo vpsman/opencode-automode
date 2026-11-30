@@ -29,6 +29,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 export type Action = "allow" | "classify" | "ask" | "deny";
 export interface Verdict {
@@ -599,20 +600,18 @@ function blankPathThere(word: string, scope: Scope): boolean {
 function secretIn(word: string, scope: Scope, isPath = false, operand = false): string | undefined {
   // (Project review 7, round 259, Opus: a `file:` URL is a path, in any case, whole or after `=`, `node --import
   // file:///repo/.env`, `file://localhost/...`, `.e%6ev` decoded, reproduced with npm and node: its path is read.)
-  const fileUrl = /^(?:[^=/]*=)?file:(.*)$/is.exec(word);
+  // (Round 261, Sol: read as node's own URL parser reads it, `file:home/x` is `/home/x`, `file:.env` is `/.env`, a
+  // backslash is a slash: a `file:` word the parser refuses, or with another host, is the decider's, bluntly, as a
+  // credential read the check cannot place.)
+  const fileUrl = /^(?:[^=/]*=)?(file:.*)$/is.exec(word);
   if (fileUrl) {
-    let rest = fileUrl[1].replace(/[?#].*$/s, "");
-    if (rest.startsWith("//")) {
-      const i = rest.indexOf("/", 2);
-      const host = i < 0 ? rest.slice(2) : rest.slice(2, i);
-      if (host && host.toLowerCase() !== "localhost") return undefined;
-      rest = i < 0 ? "/" : rest.slice(i);
-    }
-    let decoded = rest;
+    let p: string;
     try {
-      decoded = decodeURIComponent(rest);
-    } catch {}
-    return decoded ? secretIn(decoded, scope, true, true) : undefined;
+      p = fileURLToPath(new URL(fileUrl[1]));
+    } catch {
+      return fileUrl[1];
+    }
+    return secretIn(p, scope, true, true);
   }
   // (Project review 6, round 2, Sol: a word with a blank that begins as a path is one, `~/.config/
   // chromium/"Local State"`.)
