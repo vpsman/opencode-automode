@@ -35,6 +35,8 @@ one more spelling.
   ~/proj/sub/a/b`, reproduced with git and tar) and normalized a chain through a link (`git -C sub -C link/..`): `$PWD`,
   `~/`, `~+` are filled in, each part is walked from the real directory with links followed, and a value still not
   placed is the decider's; the literal-`$name` check counts `HOME`, which the guard fills in (`go run 't/sub/$HOME.go'`).
+- Round 6 (Opus 8, Sol 8): a glob in git's or tar's `-C` was walked as text (`git -C s?b/a/b diff --no-index k/known`,
+  reproduced with git and tar), and a single-quoted `'$PWD/literal'` was filled in: both are the decider's.
 
 ## Review 7: closed before its first round (main 9b29418)
 

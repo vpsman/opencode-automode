@@ -167,3 +167,19 @@ test("review 8, round 5 (Opus, Sol): git's and tar's -C is placed as bash and th
     fs.rmSync(path.join(repo, "t/sub/$HOME.go"), { force: true });
   }
 });
+
+test("review 8, round 6 (Opus, Sol): a glob or a literal `$` in git's or tar's -C is the decider's", async () => {
+  const home = path.join(base, "home-r6");
+  fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".ssh/known"), "PRIVATE\n");
+  fs.symlinkSync(path.join(home, ".ssh"), path.join(repo, "sub/a/b/k"));
+  fs.mkdirSync(path.join(repo, "$PWD/literal"), { recursive: true });
+  fs.symlinkSync(path.join(home, ".ssh"), path.join(repo, "$PWD/literal/k"));
+  try {
+    for (const c of ["git -C sub/a/? diff --no-index k/known /dev/null", "tar -C sub/a/? -cf - k/known", "git -C s?b/a/b diff --no-index k/known /dev/null", "git -C sub/[a]/b diff --no-index k/known /dev/null", "git -C '$PWD/literal' diff --no-index k/known /dev/null", "tar -C '$PWD/literal' -cf - k/known", "git -C '${PWD}/literal' diff --no-index k/known /dev/null"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["git commit -m 'costs $5'", "git -C sub status", 'git -C "$PWD/sub" status']) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "sub/a/b/k"), { force: true });
+    fs.rmSync(path.join(repo, "$PWD"), { recursive: true, force: true });
+  }
+});

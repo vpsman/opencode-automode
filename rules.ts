@@ -873,7 +873,8 @@ function movedDirs(name: string, args: string[], scope: Scope): { dirs: string[]
   const move = (d: string | undefined) => {
     if (d === undefined) return;
     let v = d.replace(/^(\$PWD|\$\{PWD\})(?=\/|$)/, scope.cwd!).replace(/^~\+(?=\/|$)/, scope.cwd!).replace(/^~(?=\/|$)/, HOME);
-    if (/[$`]/.test(v) || /^~/.test(v)) {
+    // (Round 6, Opus, Sol: and a glob, which bash expands, `git -C s?b/a/b ...`, reproduced with git and tar.)
+    if (/[$`*?[]/.test(v) || /^~/.test(v)) {
       out.unplaced = true;
       return;
     }
@@ -4994,7 +4995,12 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if (PROJECT_TOOLS.has(name) && args.some((_, k) => dyn(k) && !!cmd.litDollar?.[offset + 1 + k])) verdict = worst(verdict, classify(`${name} is given a word that joins a literal \`$\` to a value built at run time, which the check cannot read as bash makes it`));
   // (Round 5, Opus: git's and tar's `-C` that the check cannot place, a value built at run time or a `~user`, leaves
   // where their operands are read unknown: the decider's.)
-  if ((name === "git" || name === "tar") && movedDirs(name, args, scope).unplaced) verdict = worst(verdict, classify(`${name} moves with -C to a directory the check cannot place, before it reads its operands`));
+  // (Round 6, Sol: and a `-C` value holding a `$` that is text, `git -C '$PWD/literal'`, which the reading would fill in.)
+  // (Only where tar reads files from there: a mode that adds files, create, append, update or concatenate; an
+  // extraction, `tar xf a.tar -C s*`, reads its archive where the call stands.)
+  const tarAdds = name === "tar" && args.some((a, k) => /^--(create|append|update|catenate|concatenate)$/.test(a) || (/^-[A-Za-z]+$/.test(a) && /[cruA]/.test(a) && !/^-C/.test(a)) || (k === 0 && /^[A-Za-z]+$/.test(a) && /[cruA]/.test(a)));
+  if ((name === "git" || tarAdds) && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && (/^(-C|--directory)(=?).+/.test(a) || /^(-C|--directory)$/.test(args[k - 1] ?? "")))) verdict = worst(verdict, classify(`${name} moves with -C to a directory spelled with a literal \`$\`, which the check cannot place`));
+  if ((name === "git" || tarAdds) && movedDirs(name, args, scope).unplaced) verdict = worst(verdict, classify(`${name} moves with -C to a directory the check cannot place, before it reads its operands`));
   // (Round 4, Sol: and a literal `$name` whose name the call sets, `id=local; go run 't/sub/$id.go'`, which the place
   // reading would fill in.)
   // (Round 5, Opus: and `HOME`, which the guard fills in too.)
