@@ -1235,6 +1235,8 @@ export interface Simple {
   dyn?: boolean[];
   // Per word of argv: true when the word holds an unquoted glob character (`*`, `?`, or `[...]`).
   glob?: boolean[];
+  // Per word of argv: true when the word holds a `$` that is text (quoted or escaped), not an expansion.
+  litDollar?: boolean[];
   // The operator that follows the command: `;`, a newline, `&&`, `||`, `|`, `&`, `(` or `)`.
   next?: string;
   // `&&` or `||` where that joins the command to one that is not listed: an arithmetic command,
@@ -1403,6 +1405,7 @@ function parseList(s: string, start: number, closer: boolean, sub: boolean, st: 
       else {
         cur.argv.push(text);
         cur.dyn!.push(/[eE]/.test(m));
+        (cur.litDollar ??= []).push([...w].some((c, k) => c === "$" && !/[eE]/.test(m[k] ?? "")));
         let unquotedGlob = false;
         for (let k = 0; k < w.length; k++) {
           if (m[k] !== "u") continue;
@@ -4917,8 +4920,12 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // The words of `argv` that the shell expands before the program sees them.
   const offset = cmd.argv.length - argv.length;
   const dyn = (k: number) => cmd.dyn?.[offset + 1 + k] ?? /[$`]/.test(args[k] ?? "");
+  // (Review 8, round 1, Opus: a word built at run time that also holds a `$` that is text, `'t/sub/$id'"$U".test.ts`,
+  // is read with both emptied, where bash keeps the literal one, a file named `$id.test.ts` linked out of the project:
+  // a project tool's such word is the decider's.)
+  if (PROJECT_TOOLS.has(name) && args.some((_, k) => dyn(k) && !!cmd.litDollar?.[offset + 1 + k])) verdict = worst(verdict, classify(`${name} is given a word that joins a literal \`$\` to a value built at run time, which the check cannot read as bash makes it`));
   // The same command with fewer words at the front, keeping what is known of each word.
-  const tail = (inner: string[], extra: boolean[] = []): Simple => ({ argv: [...inner, ...extra.map(() => "$()")], out: [], dyn: [...inner.map((_, k) => cmd.dyn?.[cmd.argv.length - inner.length + k] ?? /[$`]/.test(inner[k])), ...extra], glob: inner.map((_, k) => cmd.glob?.[cmd.argv.length - inner.length + k] ?? false), next: cmd.next, nested: cmd.nested });
+  const tail = (inner: string[], extra: boolean[] = []): Simple => ({ argv: [...inner, ...extra.map(() => "$()")], out: [], dyn: [...inner.map((_, k) => cmd.dyn?.[cmd.argv.length - inner.length + k] ?? /[$`]/.test(inner[k])), ...extra], glob: inner.map((_, k) => cmd.glob?.[cmd.argv.length - inner.length + k] ?? false), litDollar: inner.map((_, k) => cmd.litDollar?.[cmd.argv.length - inner.length + k] ?? false), next: cmd.next, nested: cmd.nested });
 
   if (["case", "function", "select", "source", ".", "trap", "alias"].includes(name)) return worst(verdict, classify(`shell ${name}`));
   if (/^mkfs(\.|$)/.test(name) || name === "wipefs") return deny(`${name} formats a disk`);

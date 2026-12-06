@@ -73,3 +73,13 @@ test("review 8, Neon r246 (3): a single-quoted literal `$name` is judged as a li
   }
   for (const c of ["(cd t/sub && cargo build)", "(cd t/sub && cargo run -- '$id.test.ts')"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 1 (Opus): a word built at run time that also holds a literal `$` is the decider's for a project tool", async () => {
+  fs.symlinkSync(path.join(outside, "evil.test.ts"), path.join(repo, "t/sub/$id.test.ts"));
+  try {
+    for (const c of [`cargo run -- 't/sub/$id'"$UNSET".test.ts`, `go run . 't/sub/$id'"$UNSET".test.ts`, `cd t/sub && cargo run -- '$id'"$UNSET".test.ts`, `(cd t/sub && cargo run -- "$UNSET"'$id.test.ts')`, `cargo run -- 't/sub/$id'"\${UNSET:-.test.ts}"`, `nice cargo run -- 't/sub/$id'"$UNSET".test.ts`]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "t/sub/$id.test.ts"), { force: true });
+  }
+  for (const c of ["cargo run -- 'a$b'", "cargo build", 'cargo run -- "$UNSET"']) assert.equal(await decide(c), "allow", c);
+});

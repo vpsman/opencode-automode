@@ -15,6 +15,9 @@ one more spelling.
   is a glob there, and each brace alternative meets the credential check. A single-quoted literal `$name`, a file
   named `$id.test.ts`, was re-read as a variable where the call runs (`(cd t/sub && cargo run -- '$id.test.ts')`, a
   regression from main 9b29418): decide.ts `judgeAt` judges a word holding `$` both ways and keeps the stricter.
+- Round 1 (Opus 9, Sol 10): a word joining a literal `$name` to a live expansion (`'t/sub/$id'"$U".test.ts`) was read
+  with both emptied, where bash keeps the literal one (main 9b29418 too): the parser marks a word holding a `$` that is
+  text (Simple `litDollar`), and a project tool's word built at run time that holds one is the decider's.
 
 ## Review 7: closed before its first round (main 9b29418)
 
