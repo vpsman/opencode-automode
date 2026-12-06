@@ -64,7 +64,7 @@ export interface Verdict {
 
 const HOME = os.homedir();
 const RANK: Record<Action, number> = { allow: 0, classify: 1, ask: 2, deny: 3 };
-function worst(...verdicts: Verdict[]): Verdict {
+export function worst(...verdicts: Verdict[]): Verdict {
   const hold = (v: Verdict) => (v.locked ? 3 : v.critical ? 2 : v.firm ? 1 : 0);
   const w = verdicts.reduce((a, b) => (RANK[b.action] > RANK[a.action] || (RANK[b.action] === RANK[a.action] && hold(b) > hold(a)) ? b : a));
   // Files that run go to the decider whichever part of the command runs them.
@@ -7268,7 +7268,16 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // The directory itself is a path as before, read from where the call stands.
       const own = projectToolPlaces(name, [value], { ...scope, cwd }, () => false);
       if (own && own.action !== "allow") return own;
-      cwd = path.resolve(cwd, value);
+      // (Review 8, Neon's round 246: the tool goes to the directory as the kernel walks it, through a link and then
+      // `..` above its target, `make -C link -C .. -f lnk/Makefile`, where the reading here went back the way it
+      // came (reproduced with make): a directory option that crosses a link is the decider's.)
+      const next = path.resolve(cwd, value);
+      try {
+        if (fs.realpathSync(next) !== path.resolve(fs.realpathSync(cwd), value)) return classify(`${name} moves to ${value}, through a link, before it reads its other paths`);
+      } catch {
+        if (isSymlinkAt(next)) return classify(`${name} moves to ${value}, a link that does not resolve`);
+      }
+      cwd = next;
       if (sep) k++;
     }
     if (cwd !== scope.cwd) scope = { ...scope, cwd };
@@ -7553,8 +7562,12 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
         return bad || /[$`]/.test(out) ? undefined : out;
       };
       const value = scriptArg ? bashLike(plain) : "";
+      // (Review 8, Neon's round 246: a brace is a glob to the tools that expand one, `prettier --write
+      // "{AGENTS,README}.md$U"`, and the credential check reads the value whole before a comma splits it, `"{.en,x}v$U"`.)
+      const braceSecret = value && /[{]/.test(value) ? (toolGlobSpellings(value) ?? []).map((alt) => secretIn(alt, scope) ?? globSecret(alt, scope)).find(Boolean) : undefined;
+      if (braceSecret) return criticalAsk(`${name} reads a credential file: ${braceSecret}`);
       if (value === undefined) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time whose value the check cannot read`);
-      else if (/[*?[]/.test(value)) verdict ??= classify(`${name} is given ${args[k]}, whose value holds a glob`);
+      else if (/[*?[{]/.test(value)) verdict ??= classify(`${name} is given ${args[k]}, whose value holds a glob`);
       // (Round 268, Sol, Opus: and round 267's reading of a value built at run time, `--setupFiles "${S:-lnk#x}"`.)
       else if (loaderCut(name, value, args[k - 1])) verdict ??= classify(`${name} is given ${args[k]}, whose value a module loader may cut at a query, a fragment or a control`);
       // (Round 243, Sol: and a value whose spelling a written word's gate sends to the decider, a quote, a

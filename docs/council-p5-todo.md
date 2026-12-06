@@ -5,6 +5,17 @@ precisely, non-blocking by CONTRIBUTING.md "Reviewing the rules", or over-asks w
 was probed on main 927aa35 unless marked. Fix by asking on what the check cannot read; do not read
 one more spelling.
 
+## Review 8 (from main 3255fc8)
+
+- Before round 1, from a late Neon gate of review 7 (its round 246, resumed on the merged review): a build tool's
+  directory option read the way it came back (`make -C link -C .. -f lnk/Makefile`, through `link` and then `..` above
+  its target, running an outside Makefile; reproduced with make): a directory option that crosses a link is the
+  decider's (accepted over-ask: `make -C <in-project link>`). A brace in a word built at run time was no glob
+  (`prettier --write "{AGENTS,README}.md$U"`), and the credential check split it at the comma (`"{.en,x}v$U"`): a brace
+  is a glob there, and each brace alternative meets the credential check. A single-quoted literal `$name`, a file
+  named `$id.test.ts`, was re-read as a variable where the call runs (`(cd t/sub && cargo run -- '$id.test.ts')`, a
+  regression from main 9b29418): decide.ts `judgeAt` judges a word holding `$` both ways and keeps the stricter.
+
 ## Review 7: closed before its first round (main 9b29418)
 
 Every item below was probed on 9b29418 first; the tests are in `test/council-p7.test.mts`.

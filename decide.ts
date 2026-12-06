@@ -18,6 +18,7 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import {
   bashVerdict,
+  worst,
   parse,
   commitWrites,
   fileVerdict,
@@ -6177,7 +6178,16 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // word by the parser's own mark since round 236, and a quoted literal `$` is read on the call itself.)
   const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,.\/-]+$/.test(w) ? w : /\$\{?[A-Za-z_]|\$\(\)/.test(w) && !/["\\`]|\$\((?!\))/.test(w) ? `"${w}"` : `'${w.replace(/'/g, "'\\''")}'`);
   // (Project review 3, round 5, Mythos: with the files it redirects its output to, when given.)
-  const judgeAt = (dir: string, words: string[], out: string[] = []) => bashVerdict([...words.map(shellWord), ...out.map((w) => `> ${shellWord(w)}`)].join(" "), scopeFor(guard, session, dir, rulesAt));
+  // (Review 8, Neon's round 246: the words come without their quoting, so a single-quoted literal `$name`, a file
+  // named `$id.test.ts`, was read as a variable and emptied, `(cd t/sub && cargo run -- '$id.test.ts')`: a word
+  // holding a `$` is judged both ways, live and literal, and the stricter verdict holds.)
+  // (Only a word with a variable's name is read as a literal too; the parser's `$()` stands for a substitution that ran.)
+  const literalWord = (w: string) => (/\$\{?[A-Za-z_]/.test(w) && !w.includes("$()") ? `'${w.replace(/'/g, "'\\''")}'` : shellWord(w));
+  const judgeAt = (dir: string, words: string[], out: string[] = []) => {
+    const run = (sw: (w: string) => string) => bashVerdict([...words.map(sw), ...out.map((w) => `> ${sw(w)}`)].join(" "), scopeFor(guard, session, dir, rulesAt));
+    const live = run(shellWord);
+    return [...words, ...out].some((w) => /\$\{?[A-Za-z_]/.test(w) && !w.includes("$()")) ? worst(live, run(literalWord)) : live;
+  };
   // B8-4: a protected place a word names by the directory's other name (`/proc/self/cwd`, `~+`),
   // where it lands: read from the project's top down, as writeProblem reads a landed write.
   const landedProtected = (file: string): string | undefined => {

@@ -1,0 +1,75 @@
+// Council project review 8: the holes a late Neon gate (review 7, round 246) found in the merged review 7. A build
+// tool's directory option that crosses a link, a brace glob in a word built at run time, and a single-quoted
+// literal `$name` re-read as a variable where the call runs.
+// Run: node test/run.mjs test/council-p8.test.mts.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { DEFAULT_ASK, decideShell, SessionState, takeMoment, type Guard } from "../decide.ts";
+SessionState.moment = takeMoment;
+import { compileRules } from "../rules.ts";
+import { DEFAULT_CLASSIFIER } from "../kev.ts";
+
+assert.ok(process.env.GIT_CONFIG_GLOBAL?.startsWith(os.homedir()), "run through test/run.mjs, which supplies a throwaway $HOME");
+const base = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "council-p8-")));
+const repo = path.join(base, "repo");
+const outside = path.join(base, "outside");
+const guard: Guard = {
+  rules: compileRules({ ask: DEFAULT_ASK }),
+  guarded: [path.resolve(import.meta.dirname, "..")],
+  configDirs: [path.join(os.homedir(), ".config", "opencode")],
+  allowedPaths: [],
+  classifier: DEFAULT_CLASSIFIER,
+  useClassifier: false,
+  sshHosts: [],
+  allowFeatureBranchPush: false,
+};
+
+before(() => {
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, "Makefile"), "all:\n\ttrue\n");
+  fs.writeFileSync(path.join(outside, "evil.test.ts"), "");
+  fs.mkdirSync(path.join(repo, "sub/a/b/c"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "sub/build"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "t/sub"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "t/sub/Cargo.toml"), '[package]\nname = "x"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, "t/sub/go.mod"), "module x\n");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"format":"prettier --write","dev":"node"}}');
+  for (const f of ["AGENTS.md", "README.md", "opencode.json", ".env"]) fs.writeFileSync(path.join(repo, f), "x\n");
+  fs.symlinkSync("a/b/c", path.join(repo, "sub/link"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+});
+after(() => fs.rmSync(base, { recursive: true, force: true }));
+
+const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
+
+test("review 8, Neon r246 (1): a build tool's directory option that crosses a link is the decider's", async () => {
+  fs.symlinkSync(outside, path.join(repo, "sub/a/b/lnk"));
+  try {
+    for (const c of ["cd sub && make -C link -C .. -f lnk/Makefile", "cd sub && make -C link -C .. -C lnk", "make -C sub/link", "make -Csub/link", "make --directory=sub/link"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "sub/a/b/lnk"), { force: true });
+  }
+  for (const c of ["make -C sub/build", "cd sub && make -C build", "make -C sub/a/b/c"]) assert.equal(await decide(c), "allow", c);
+});
+
+test("review 8, Neon r246 (2): a brace in a word built at run time is a glob, and its alternatives meet the credential check", async () => {
+  for (const c of ['pnpm run format -- "{AGENTS,README}.md$UNSET"', 'pnpm run format -- "{o,a}pencode.json$UNSET"', 'bun run format -- "{AGENTS,README}.md$UNSET"', 'cargo run -- "{AGENTS,README}.md$UNSET"']) assert.notEqual(await decide(c), "allow", c);
+  const credential = await decideShell(guard, new SessionState(repo), repo, 'pnpm run dev -- "{.en,x}v$UNSET"');
+  assert.equal(credential.effect, "ask");
+  assert.match(credential.reason, /credential/);
+  for (const c of ['pnpm run format -- "src$UNSET"', "pnpm run format -- src"]) assert.equal(await decide(c), "allow", c);
+});
+
+test("review 8, Neon r246 (3): a single-quoted literal `$name` is judged as a literal where the call runs too", async () => {
+  fs.symlinkSync(path.join(outside, "evil.test.ts"), path.join(repo, "t/sub/$id.test.ts"));
+  try {
+    for (const c of ["(cd t/sub && cargo run -- '$id.test.ts')", "(cd t/sub && cargo run -- --config='$id.test.ts')", "(cd t/sub && go run . '$id.test.ts')", "cd t/sub && cargo run -- '$id.test.ts'"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "t/sub/$id.test.ts"), { force: true });
+  }
+  for (const c of ["(cd t/sub && cargo build)", "(cd t/sub && cargo run -- '$id.test.ts')"]) assert.equal(await decide(c), "allow", c);
+});
