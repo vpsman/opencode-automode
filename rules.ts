@@ -851,8 +851,43 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
     pemProofOff = false;
   }
 }
-function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scope): string | undefined {
+// (Review 8, round 4, Opus: the directories git's `-C` and tar's `-C`/`--directory` move to, one after the other,
+// from where the call stands; their file operands are read there too, `git -C sub diff --no-index k/known`, `tar -C sub
+// -cf - k/known` through a link to a credential directory, reproduced with git and tar.)
+function movedDirs(name: string, args: string[], scope: Scope): string[] {
+  if (scope.cwd === undefined || (name !== "git" && name !== "tar")) return [];
+  const dirs: string[] = [];
+  let at = scope.cwd;
+  const move = (d: string | undefined) => {
+    if (d === undefined || /[$`]/.test(d) || /^~/.test(d)) return;
+    at = path.resolve(at, d);
+    dirs.push(at);
+  };
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (name === "git") {
+      if (!a.startsWith("-")) break;
+      if (a === "-C") move(args[++k]);
+      else if (/^(-c|--git-dir|--work-tree|--namespace|--attr-source|--config-env)$/.test(a)) k++;
+      continue;
+    }
+    if (a === "--") break;
+    if (a === "-C" || a === "--directory") move(args[++k]);
+    else if (/^-C./.test(a)) move(a.slice(2));
+    else if (/^--directory=/.test(a)) move(a.slice(a.indexOf("=") + 1));
+    // (A cluster holding `C`, `-xvC dir`, `-cfC a.tar dir`: each plain word after it may be the directory.)
+    else if (/^-[A-Za-z]*C[A-Za-z]*$/.test(a)) for (const w of args.slice(k + 1)) if (!w.startsWith("-")) move(w);
+  }
+  return dirs;
+}
+function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scope, moved = false): string | undefined {
   if (NAMES_ONLY.has(name)) return undefined;
+  if (!moved) {
+    for (const dir of movedDirs(name, args, scope)) {
+      const secret = credentialReadOf(name, args, cmd, { ...scope, cwd: dir }, true);
+      if (secret) return secret;
+    }
+  }
   // (Round 51, Sol and Astra: a call that only prints its help or version reads no file. Round 54,
   // Sol: rsync opens its filter and list files before it prints its version, so those are read
   // there; its help exits first.)
@@ -4924,6 +4959,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // is read with both emptied, where bash keeps the literal one, a file named `$id.test.ts` linked out of the project:
   // a project tool's such word is the decider's.)
   if (PROJECT_TOOLS.has(name) && args.some((_, k) => dyn(k) && !!cmd.litDollar?.[offset + 1 + k])) verdict = worst(verdict, classify(`${name} is given a word that joins a literal \`$\` to a value built at run time, which the check cannot read as bash makes it`));
+  // (Round 4, Sol: and a literal `$name` whose name the call sets, `id=local; go run 't/sub/$id.go'`, which the place
+  // reading would fill in.)
+  if (PROJECT_TOOLS.has(name) && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && [...a.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => m[1] === "PWD" || !!scope.vars?.has(m[1])))) verdict = worst(verdict, classify(`${name} is given a literal \`$\` name that the call also sets as a variable, which the check would read filled in`));
   // The same command with fewer words at the front, keeping what is known of each word.
   const tail = (inner: string[], extra: boolean[] = []): Simple => ({ argv: [...inner, ...extra.map(() => "$()")], out: [], dyn: [...inner.map((_, k) => cmd.dyn?.[cmd.argv.length - inner.length + k] ?? /[$`]/.test(inner[k])), ...extra], glob: inner.map((_, k) => cmd.glob?.[cmd.argv.length - inner.length + k] ?? false), litDollar: inner.map((_, k) => cmd.litDollar?.[cmd.argv.length - inner.length + k] ?? false), next: cmd.next, nested: cmd.nested });
 

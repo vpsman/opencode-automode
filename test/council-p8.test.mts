@@ -110,3 +110,35 @@ test("review 8, round 3 (Sol): an attached directory option is walked part by pa
   }
   for (const c of ["make -Csub/a/b/c", "cd sub && make -C build/.."]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 4 (Opus, Sol): git's and tar's -C operands meet the credential check there; a literal `$` file name is placed or asked", async () => {
+  const home = path.join(base, "home-r4");
+  fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".ssh/known"), "PRIVATE\n");
+  fs.symlinkSync(path.join(home, ".ssh"), path.join(repo, "sub/a/b/k"));
+  try {
+    for (const c of ["tar -C sub/a/b -cf - k/known", "tar -cf - -C sub/a/b k/known", "tar --directory=sub/a/b -cf - k/known", "git -C sub/a/b diff --no-index k/known /dev/null", "git -C sub diff --no-index a/b/k/known /dev/null", "git -C sub/a/b grep --no-index PRIV k/known"]) {
+      const d = await decideShell(guard, new SessionState(repo), repo, c);
+      assert.equal(d.effect, "ask", c);
+      assert.match(d.reason, /credential/, c);
+    }
+    for (const c of ["tar -C sub -czf out.tgz a", "git -C sub status"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "sub/a/b/k"), { force: true });
+  }
+  fs.symlinkSync(path.join(outside, "evil.test.ts"), path.join(repo, "t/sub/$id.go"));
+  try {
+    assert.notEqual(await decide("id=local; go run 't/sub/$id.go'"), "allow");
+  } finally {
+    fs.rmSync(path.join(repo, "t/sub/$id.go"), { force: true });
+  }
+  const ss = new SessionState(repo);
+  await new Promise((r) => setTimeout(r, 20));
+  fs.writeFileSync(path.join(repo, "t/sub/$lit.go"), "package main\n");
+  try {
+    assert.notEqual((await decideShell(guard, ss, repo, "go run 't/sub/$lit.go'")).effect, "allow");
+  } finally {
+    fs.rmSync(path.join(repo, "t/sub/$lit.go"), { force: true });
+  }
+  for (const c of ["go test -run 'Test$' ./...", "cargo run -- 'a$b'"]) assert.equal(await decide(c), "allow", c);
+});

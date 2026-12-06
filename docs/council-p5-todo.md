@@ -25,6 +25,12 @@ one more spelling.
 - Round 3 (Opus 10, Sol 8): the link check read a directory option normalized, so an attached one whose `..` undoes
   the link passed (`make -Csub/link/.. -f lnk/Makefile`): the option is walked part by part from where the tool stands,
   as the kernel walks it, and any part that is a link is the decider's.
+- Round 4 (Opus 8, Sol 8), both on main 9b29418 too: git's `-C` and tar's `-C`/`--directory` moved where their file
+  operands are read, but the credential check read them where the call stands (`git -C sub diff --no-index k/known`,
+  `tar -C sub -cf - k/known` through a link to a credential directory, reproduced with git and tar): they are read in
+  each directory those options move to too (rules.ts `movedDirs`). A literal `$` file name the guard cannot place
+  skipped the change-time check (`go run 't/sub/$id.go'`): the decider's, for a word shaped as a path; and a literal
+  `$name` the call also sets (`id=local; go run 't/sub/$id.go'`) is the decider's for a project tool.
 
 ## Review 7: closed before its first round (main 9b29418)
 

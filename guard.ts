@@ -8087,6 +8087,10 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
   const nullDevice = (st: fs.BigIntStats) => st.isCharacterDevice() && st.rdev === 259n;
   const runPath = (p: string | undefined, word: string, placed = word, checkTime: boolean | "file" = true) => {
     if (checkTime === "file" && began !== undefined) {
+      // (Review 8, round 4, Sol: a file operand the guard cannot place, a literal `$` name `go run 't/sub/$id.go'`, has
+      // a change time it cannot read: the decider's, as for a run path.)
+      // (Only a word shaped as a path, with a `/` or a file extension: a pattern operand, `go test -run 'Test$'`, names none.)
+      if (!p && /[$`]/.test(placed) && /\/|\.[A-Za-z0-9]+$/.test(placed)) return void blindWhy.set(word, `runs ${word}, whose path or change time cannot be read`);
       try {
         const st = p ? fs.statSync(p, { bigint: true }) : undefined;
         if (st?.isFile() && st.ctimeNs >= beganFor(p!, st.dev)) return void timeChanged.add(p!);
