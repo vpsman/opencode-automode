@@ -31,6 +31,10 @@ one more spelling.
   each directory those options move to too (rules.ts `movedDirs`). A literal `$` file name the guard cannot place
   skipped the change-time check (`go run 't/sub/$id.go'`): the decider's, for a word shaped as a path; and a literal
   `$name` the call also sets (`id=local; go run 't/sub/$id.go'`) is the decider's for a project tool.
+- Round 5 (Opus 7, Sol 8): round 4's `-C` reading skipped a value with `$` or `~` (`git -C "$PWD/sub/a/b"`, `tar -C
+  ~/proj/sub/a/b`, reproduced with git and tar) and normalized a chain through a link (`git -C sub -C link/..`): `$PWD`,
+  `~/`, `~+` are filled in, each part is walked from the real directory with links followed, and a value still not
+  placed is the decider's; the literal-`$name` check counts `HOME`, which the guard fills in (`go run 't/sub/$HOME.go'`).
 
 ## Review 7: closed before its first round (main 9b29418)
 

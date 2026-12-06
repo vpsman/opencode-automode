@@ -142,3 +142,28 @@ test("review 8, round 4 (Opus, Sol): git's and tar's -C operands meet the creden
   }
   for (const c of ["go test -run 'Test$' ./...", "cargo run -- 'a$b'"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 5 (Opus, Sol): git's and tar's -C is placed as bash and the kernel place it, or is the decider's", async () => {
+  const home = path.join(base, "home-r5");
+  fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".ssh/known"), "PRIVATE\n");
+  fs.symlinkSync(path.join(home, ".ssh"), path.join(repo, "sub/a/b/k"));
+  const tildeRepo = `~/${path.relative(os.homedir(), repo)}`;
+  try {
+    for (const c of ['git -C "$PWD/sub/a/b" diff --no-index k/known /dev/null', 'git -C "${PWD}/sub/a/b" diff --no-index -- k/known /dev/null', "tar -C ~+/sub/a/b -cf - k/known", `tar -C ${tildeRepo}/sub/a/b -cf - k/known`, `git -C ${tildeRepo}/sub/a/b diff --no-index k/known /dev/null`, "git -C sub -C link/.. diff --no-index k/known /dev/null", "tar -C sub -C link/.. -cf - k/known", "git -C sub -C link -C .. diff --no-index k/known /dev/null"]) {
+      const d = await decideShell(guard, new SessionState(repo), repo, c);
+      assert.equal(d.effect, "ask", c);
+      assert.match(d.reason, /credential/, c);
+    }
+    assert.notEqual(await decide('git -C "$UNKNOWNDIR" log'), "allow");
+    for (const c of ["git -C sub status", "git -C sub -C link status", 'git -C "$PWD" status']) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "sub/a/b/k"), { force: true });
+  }
+  fs.symlinkSync(path.join(outside, "evil.test.ts"), path.join(repo, "t/sub/$HOME.go"));
+  try {
+    assert.notEqual(await decide("go run 't/sub/$HOME.go'"), "allow");
+  } finally {
+    fs.rmSync(path.join(repo, "t/sub/$HOME.go"), { force: true });
+  }
+});

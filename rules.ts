@@ -854,14 +854,47 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
 // (Review 8, round 4, Opus: the directories git's `-C` and tar's `-C`/`--directory` move to, one after the other,
 // from where the call stands; their file operands are read there too, `git -C sub diff --no-index k/known`, `tar -C sub
 // -cf - k/known` through a link to a credential directory, reproduced with git and tar.)
-function movedDirs(name: string, args: string[], scope: Scope): string[] {
-  if (scope.cwd === undefined || (name !== "git" && name !== "tar")) return [];
-  const dirs: string[] = [];
-  let at = scope.cwd;
+// (Round 5, Opus, Sol: placed as bash and the kernel place them: `$PWD` and `~/` filled in, each part walked from the
+// real directory, a link followed to where it leads, `git -C sub -C link/.. ...`, `git -C "$PWD/sub" ...`; a value the
+// check cannot place leaves the call unplaced, the decider's.)
+function movedDirs(name: string, args: string[], scope: Scope): { dirs: string[]; unplaced: boolean } {
+  const out = { dirs: [] as string[], unplaced: false };
+  if (scope.cwd === undefined || (name !== "git" && name !== "tar")) return out;
+  // (Only where the call has a directory option: one with none is read where it stands, as before, a directory the
+  // same call makes too, `mkdir -p out && cd out && tar -xf ../a.tar`.)
+  if (!args.some((a) => /^(-C|--directory)/.test(a) || (name === "tar" && /^-[A-Za-z]*C[A-Za-z]*$/.test(a)))) return out;
+  let at: string;
+  try {
+    at = fs.realpathSync(scope.cwd);
+  } catch {
+    out.unplaced = true;
+    return out;
+  }
   const move = (d: string | undefined) => {
-    if (d === undefined || /[$`]/.test(d) || /^~/.test(d)) return;
-    at = path.resolve(at, d);
-    dirs.push(at);
+    if (d === undefined) return;
+    let v = d.replace(/^(\$PWD|\$\{PWD\})(?=\/|$)/, scope.cwd!).replace(/^~\+(?=\/|$)/, scope.cwd!).replace(/^~(?=\/|$)/, HOME);
+    if (/[$`]/.test(v) || /^~/.test(v)) {
+      out.unplaced = true;
+      return;
+    }
+    if (v.startsWith("/")) at = "/";
+    for (const part of v.split("/")) {
+      if (part === "" || part === ".") continue;
+      if (part === "..") {
+        at = path.dirname(at);
+        continue;
+      }
+      at = path.join(at, part);
+      if (isSymlinkAt(at)) {
+        try {
+          at = fs.realpathSync(at);
+        } catch {
+          out.unplaced = true;
+          return;
+        }
+      }
+    }
+    out.dirs.push(at);
   };
   for (let k = 0; k < args.length; k++) {
     const a = args[k];
@@ -878,12 +911,12 @@ function movedDirs(name: string, args: string[], scope: Scope): string[] {
     // (A cluster holding `C`, `-xvC dir`, `-cfC a.tar dir`: each plain word after it may be the directory.)
     else if (/^-[A-Za-z]*C[A-Za-z]*$/.test(a)) for (const w of args.slice(k + 1)) if (!w.startsWith("-")) move(w);
   }
-  return dirs;
+  return out;
 }
 function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scope, moved = false): string | undefined {
   if (NAMES_ONLY.has(name)) return undefined;
   if (!moved) {
-    for (const dir of movedDirs(name, args, scope)) {
+    for (const dir of movedDirs(name, args, scope).dirs) {
       const secret = credentialReadOf(name, args, cmd, { ...scope, cwd: dir }, true);
       if (secret) return secret;
     }
@@ -4959,9 +4992,13 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // is read with both emptied, where bash keeps the literal one, a file named `$id.test.ts` linked out of the project:
   // a project tool's such word is the decider's.)
   if (PROJECT_TOOLS.has(name) && args.some((_, k) => dyn(k) && !!cmd.litDollar?.[offset + 1 + k])) verdict = worst(verdict, classify(`${name} is given a word that joins a literal \`$\` to a value built at run time, which the check cannot read as bash makes it`));
+  // (Round 5, Opus: git's and tar's `-C` that the check cannot place, a value built at run time or a `~user`, leaves
+  // where their operands are read unknown: the decider's.)
+  if ((name === "git" || name === "tar") && movedDirs(name, args, scope).unplaced) verdict = worst(verdict, classify(`${name} moves with -C to a directory the check cannot place, before it reads its operands`));
   // (Round 4, Sol: and a literal `$name` whose name the call sets, `id=local; go run 't/sub/$id.go'`, which the place
   // reading would fill in.)
-  if (PROJECT_TOOLS.has(name) && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && [...a.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => m[1] === "PWD" || !!scope.vars?.has(m[1])))) verdict = worst(verdict, classify(`${name} is given a literal \`$\` name that the call also sets as a variable, which the check would read filled in`));
+  // (Round 5, Opus: and `HOME`, which the guard fills in too.)
+  if (PROJECT_TOOLS.has(name) && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && [...a.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => m[1] === "PWD" || m[1] === "HOME" || !!scope.vars?.has(m[1])))) verdict = worst(verdict, classify(`${name} is given a literal \`$\` name that the call also sets as a variable, which the check would read filled in`));
   // The same command with fewer words at the front, keeping what is known of each word.
   const tail = (inner: string[], extra: boolean[] = []): Simple => ({ argv: [...inner, ...extra.map(() => "$()")], out: [], dyn: [...inner.map((_, k) => cmd.dyn?.[cmd.argv.length - inner.length + k] ?? /[$`]/.test(inner[k])), ...extra], glob: inner.map((_, k) => cmd.glob?.[cmd.argv.length - inner.length + k] ?? false), litDollar: inner.map((_, k) => cmd.litDollar?.[cmd.argv.length - inner.length + k] ?? false), next: cmd.next, nested: cmd.nested });
 
