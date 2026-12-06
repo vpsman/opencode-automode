@@ -22,6 +22,9 @@ one more spelling.
   same call makes (`mkdir -p link/x && make -C link/x -C ../.. -f lnk/Makefile`, reproduced with make) passed: the part
   of it that is there is read. And a braced credential after a short option's letter or a comma (`-e"{.en,x}v$U"`) is
   read as a written list is.
+- Round 3 (Opus 10, Sol 8): the link check read a directory option normalized, so an attached one whose `..` undoes
+  the link passed (`make -Csub/link/.. -f lnk/Makefile`): the option is walked part by part from where the tool stands,
+  as the kernel walks it, and any part that is a link is the decider's.
 
 ## Review 7: closed before its first round (main 9b29418)
 

@@ -7280,13 +7280,23 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // came (reproduced with make): a directory option that crosses a link is the decider's.)
       // (Review 8, round 2, Opus: and one the same call makes, `mkdir -p link/x && make -C link/x -C ../..`: the part of
       // it that is there is read, reproduced with make.)
+      // (Round 3, Sol: walked part by part from where the tool stands, as the kernel walks it, before a `..` can undo
+      // the link, `make -Csub/link/.. -f lnk/Makefile`: any part that is a link is the decider's.)
       const next = path.resolve(cwd, value);
-      let there = next;
-      while (!fs.existsSync(there) && !isSymlinkAt(there) && path.dirname(there) !== there) there = path.dirname(there);
+      let walkAt: string;
       try {
-        if (fs.realpathSync(there) !== path.resolve(fs.realpathSync(cwd), path.relative(cwd, there))) return classify(`${name} moves to ${value}, through a link, before it reads its other paths`);
+        walkAt = value.startsWith("/") ? "/" : fs.realpathSync(cwd);
       } catch {
-        return classify(`${name} moves to ${value}, through a link that does not resolve`);
+        return classify(`${name} moves to ${value} from a directory the check cannot place`);
+      }
+      for (const part of value.split("/")) {
+        if (part === "" || part === ".") continue;
+        if (part === "..") {
+          walkAt = path.dirname(walkAt);
+          continue;
+        }
+        walkAt = path.join(walkAt, part);
+        if (isSymlinkAt(walkAt)) return classify(`${name} moves to ${value}, through a link, before it reads its other paths`);
       }
       cwd = next;
       if (sep) k++;

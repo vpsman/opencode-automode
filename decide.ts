@@ -6182,6 +6182,8 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // named `$id.test.ts`, was read as a variable and emptied, `(cd t/sub && cargo run -- '$id.test.ts')`: a word
   // holding a `$` is judged both ways, live and literal, and the stricter verdict holds.)
   // (Only a word with a variable's name is read as a literal too; the parser's `$()` stands for a substitution that ran.)
+  // (A word holding both a literal `$name` and a `$()` is read live only here: the rules' own `litDollar` check, in
+  // commandRead, sends a project tool's such word to the decider on the call itself.)
   const literalWord = (w: string) => (/\$\{?[A-Za-z_]/.test(w) && !w.includes("$()") ? `'${w.replace(/'/g, "'\\''")}'` : shellWord(w));
   const judgeAt = (dir: string, words: string[], out: string[] = []) => {
     const run = (sw: (w: string) => string) => bashVerdict([...words.map(sw), ...out.map((w) => `> ${sw(w)}`)].join(" "), scopeFor(guard, session, dir, rulesAt));

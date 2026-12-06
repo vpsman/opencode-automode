@@ -100,3 +100,13 @@ test("review 8, round 2 (Opus): a directory option through a link into a directo
     assert.match(d.reason, /credential/, c);
   }
 });
+
+test("review 8, round 3 (Sol): an attached directory option is walked part by part, before a `..` can undo a link", async () => {
+  fs.symlinkSync(outside, path.join(repo, "sub/a/b/lnk"));
+  try {
+    for (const c of ["make -Csub/link/.. -f lnk/Makefile", "make -sCsub/link/.. -f lnk/Makefile", "mkdir -p sub/link/x && make -Csub/link/x/../.. -f lnk/Makefile", "ninja -Csub/link/.. -f lnk/cfg"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "sub/a/b/lnk"), { force: true });
+  }
+  for (const c of ["make -Csub/a/b/c", "cd sub && make -C build/.."]) assert.equal(await decide(c), "allow", c);
+});
