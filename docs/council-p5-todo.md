@@ -37,6 +37,10 @@ one more spelling.
   placed is the decider's; the literal-`$name` check counts `HOME`, which the guard fills in (`go run 't/sub/$HOME.go'`).
 - Round 6 (Opus 8, Sol 8): a glob in git's or tar's `-C` was walked as text (`git -C s?b/a/b diff --no-index k/known`,
   reproduced with git and tar), and a single-quoted `'$PWD/literal'` was filled in: both are the decider's.
+- Round 7 (Opus 8, Sol 8), closed bluntly as tar's directory spellings kept circling (rounds 4-7): an old-style first
+  word holding `C` (`tar cC sub k/f`, reproduced with GNU tar) and a cluster holding `C` (`tar -cvC '$PWD/x'`) were
+  not read as a move: where tar adds files, only a separate `-C dir`, `--directory dir` or `--directory=dir` is read,
+  any other spelling that moves it is the decider's (accepted over-ask: `tar -czC dir -f x.tgz .`).
 
 ## Review 7: closed before its first round (main 9b29418)
 

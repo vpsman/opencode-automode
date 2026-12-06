@@ -183,3 +183,16 @@ test("review 8, round 6 (Opus, Sol): a glob or a literal `$` in git's or tar's -
     fs.rmSync(path.join(repo, "$PWD"), { recursive: true, force: true });
   }
 });
+
+test("review 8, round 7 (Opus, Sol, closed bluntly): where tar adds files, only a separate -C or --directory is read", async () => {
+  const home = path.join(base, "home-r7");
+  fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".ssh/known"), "PRIVATE\n");
+  fs.symlinkSync(path.join(home, ".ssh"), path.join(repo, "sub/a/b/k"));
+  try {
+    for (const c of ["tar cC sub/a/b -f - k/known", "tar cC sub/a/b k/known", "tar cvC s?b k/known", "tar -cvC '$PWD/literal' -f - k/known", "tar -cC sub/a/b -f - k/known", "tar -C sub/a/b -cf - k/known"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["tar -C sub -czf out.tgz a", "tar -czf out.tgz -C sub a", "tar --directory=sub -czf out.tgz a", "tar xf a.tar -C sub", "tar czf out.tgz sub"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "sub/a/b/k"), { force: true });
+  }
+});

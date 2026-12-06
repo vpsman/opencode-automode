@@ -4999,6 +4999,11 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // (Only where tar reads files from there: a mode that adds files, create, append, update or concatenate; an
   // extraction, `tar xf a.tar -C s*`, reads its archive where the call stands.)
   const tarAdds = name === "tar" && args.some((a, k) => /^--(create|append|update|catenate|concatenate)$/.test(a) || (/^-[A-Za-z]+$/.test(a) && /[cruA]/.test(a) && !/^-C/.test(a)) || (k === 0 && /^[A-Za-z]+$/.test(a) && /[cruA]/.test(a)));
+  // (Round 7, Opus, Sol, closed bluntly as tar's directory spellings kept circling (rounds 4-7): where tar adds files,
+  // only a separate `-C dir`, `--directory dir` or `--directory=dir` is read; a cluster holding `C`, an attached
+  // `-Cdir` or an old-style first word holding `C`, `tar cC sub k/f`, `tar -cvC '$PWD/x'`, reproduced with GNU tar, is
+  // the decider's.)
+  if (tarAdds && args.some((a, k) => (/^-[A-Za-z]*C/.test(a) && a !== "-C") || (k === 0 && /^[A-Za-z]+$/.test(a) && a.includes("C")))) verdict = worst(verdict, classify(`tar adds files after a directory move spelled in a form the check does not place`));
   if ((name === "git" || tarAdds) && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && (/^(-C|--directory)(=?).+/.test(a) || /^(-C|--directory)$/.test(args[k - 1] ?? "")))) verdict = worst(verdict, classify(`${name} moves with -C to a directory spelled with a literal \`$\`, which the check cannot place`));
   if ((name === "git" || tarAdds) && movedDirs(name, args, scope).unplaced) verdict = worst(verdict, classify(`${name} moves with -C to a directory the check cannot place, before it reads its operands`));
   // (Round 4, Sol: and a literal `$name` whose name the call sets, `id=local; go run 't/sub/$id.go'`, which the place
