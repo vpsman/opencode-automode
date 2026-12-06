@@ -18,6 +18,10 @@ one more spelling.
 - Round 1 (Opus 9, Sol 10): a word joining a literal `$name` to a live expansion (`'t/sub/$id'"$U".test.ts`) was read
   with both emptied, where bash keeps the literal one (main 9b29418 too): the parser marks a word holding a `$` that is
   text (Simple `litDollar`), and a project tool's word built at run time that holds one is the decider's.
+- Round 2 (Opus 8, Sol 10): the link check took the real path of a directory option only where it was there, so one the
+  same call makes (`mkdir -p link/x && make -C link/x -C ../.. -f lnk/Makefile`, reproduced with make) passed: the part
+  of it that is there is read. And a braced credential after a short option's letter or a comma (`-e"{.en,x}v$U"`) is
+  read as a written list is.
 
 ## Review 7: closed before its first round (main 9b29418)
 

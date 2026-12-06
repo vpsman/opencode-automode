@@ -1405,7 +1405,7 @@ function parseList(s: string, start: number, closer: boolean, sub: boolean, st: 
       else {
         cur.argv.push(text);
         cur.dyn!.push(/[eE]/.test(m));
-        (cur.litDollar ??= []).push([...w].some((c, k) => c === "$" && !/[eE]/.test(m[k] ?? "")));
+        (cur.litDollar ??= []).push(Array.from({ length: w.length }, (_, k) => k).some((k) => w[k] === "$" && !/[eE]/.test(m[k] ?? "")));
         let unquotedGlob = false;
         for (let k = 0; k < w.length; k++) {
           if (m[k] !== "u") continue;
@@ -7278,11 +7278,15 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Review 8, Neon's round 246: the tool goes to the directory as the kernel walks it, through a link and then
       // `..` above its target, `make -C link -C .. -f lnk/Makefile`, where the reading here went back the way it
       // came (reproduced with make): a directory option that crosses a link is the decider's.)
+      // (Review 8, round 2, Opus: and one the same call makes, `mkdir -p link/x && make -C link/x -C ../..`: the part of
+      // it that is there is read, reproduced with make.)
       const next = path.resolve(cwd, value);
+      let there = next;
+      while (!fs.existsSync(there) && !isSymlinkAt(there) && path.dirname(there) !== there) there = path.dirname(there);
       try {
-        if (fs.realpathSync(next) !== path.resolve(fs.realpathSync(cwd), value)) return classify(`${name} moves to ${value}, through a link, before it reads its other paths`);
+        if (fs.realpathSync(there) !== path.resolve(fs.realpathSync(cwd), path.relative(cwd, there))) return classify(`${name} moves to ${value}, through a link, before it reads its other paths`);
       } catch {
-        if (isSymlinkAt(next)) return classify(`${name} moves to ${value}, a link that does not resolve`);
+        return classify(`${name} moves to ${value}, through a link that does not resolve`);
       }
       cwd = next;
       if (sep) k++;
@@ -7571,7 +7575,8 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       const value = scriptArg ? bashLike(plain) : "";
       // (Review 8, Neon's round 246: a brace is a glob to the tools that expand one, `prettier --write
       // "{AGENTS,README}.md$U"`, and the credential check reads the value whole before a comma splits it, `"{.en,x}v$U"`.)
-      const braceSecret = value && /[{]/.test(value) ? (toolGlobSpellings(value) ?? []).map((alt) => secretIn(alt, scope) ?? globSecret(alt, scope)).find(Boolean) : undefined;
+      // (Round 2, Opus: each alternative read as a written list is, after a short option's letters and a comma too.)
+      const braceSecret = value && /[{]/.test(value) ? (toolGlobSpellings(value) ?? []).flatMap((alt) => alt.split(/[\s,;]+/)).map((part) => (part ? secretIn(part, scope) ?? shortTailSecret(part, scope) ?? globSecret(part, scope) : undefined)).find(Boolean) : undefined;
       if (braceSecret) return criticalAsk(`${name} reads a credential file: ${braceSecret}`);
       if (value === undefined) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time whose value the check cannot read`);
       else if (/[*?[{]/.test(value)) verdict ??= classify(`${name} is given ${args[k]}, whose value holds a glob`);

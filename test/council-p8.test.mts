@@ -83,3 +83,20 @@ test("review 8, round 1 (Opus): a word built at run time that also holds a liter
   }
   for (const c of ["cargo run -- 'a$b'", "cargo build", 'cargo run -- "$UNSET"']) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 2 (Opus): a directory option through a link into a directory the call makes, and braced credentials after a letter or a comma", async () => {
+  fs.mkdirSync(path.join(repo, "d/sub/a/b/c"), { recursive: true });
+  fs.symlinkSync("a/b/c", path.join(repo, "d/sub/link"));
+  fs.symlinkSync(outside, path.join(repo, "d/sub/a/b/lnk"));
+  try {
+    for (const c of ["cd d/sub && mkdir -p link/x && make -C link/x -C ../.. -f lnk/Makefile", "cd d/sub && mkdir -p link/x && make -C link/x -C ../.. -C lnk"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "d"), { recursive: true, force: true });
+  }
+  for (const c of ["mkdir -p sub/newdir && make -C sub/newdir", "make -C sub/build"]) assert.equal(await decide(c), "allow", c);
+  for (const c of ['pnpm run dev -- -e"{.en,x}v$U"', 'pnpm run dev -- "x,{.en,x}v$U"']) {
+    const d = await decideShell(guard, new SessionState(repo), repo, c);
+    assert.equal(d.effect, "ask", c);
+    assert.match(d.reason, /credential/, c);
+  }
+});
