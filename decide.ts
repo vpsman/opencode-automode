@@ -51,6 +51,7 @@ import {
   type Verdict,
   tempOutsideProject,
   walkCrossesLink,
+  GO_PLAIN_FLAG,
 } from "./rules.ts";
 import { scoreCommand, type ClassifierConfig } from "./kev.ts";
 import { TEMP_CODE_CACHES, findGitEntries, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
@@ -5627,6 +5628,9 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
         // (Round 20, Sol, Opus: and one holding a glob or a word built at run time, `go -C sub/a/b run x.*`, which bash
         // expands where the call stands.)
         if (moves > 0 && rest.some((w) => !w.startsWith("-") && (/\.(go|py|pyw|[cm]?[jt]sx?|sh|bash|zsh|rb|pl|php|lua|rs)$/.test(w) || /[*?[{$`]/.test(w)))) placeUnknown = true;
+        // (Round 21, Opus: and go reads an option's file there too, `go -C sub/a/b build -overlay=o.json .`: beside a go
+        // move, any option word but a plain flag gets no allow here.)
+        if (moves > 0 && name === "go" && rest.some((w) => w.startsWith("-") && !GO_PLAIN_FLAG.test(w))) placeUnknown = true;
         // (Round 174, Neon: a manager may read an operand from where the call stands, not the moved
         // directory, `npm --prefix src pack ../other`: the words are judged at both, and the allow
         // holds only where both allow; otherwise the stricter verdict.)

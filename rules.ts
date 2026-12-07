@@ -6214,10 +6214,21 @@ export function walkCrossesLink(from: string, value: string): boolean | undefine
       continue;
     }
     walkAt = path.join(walkAt, part);
-    if (isSymlinkAt(walkAt)) return true;
+    // (Review 8, round 21, Sol 6.2: an entry that cannot be read is no proof of a plain directory: only one that is
+    // not there reads as no link.)
+    try {
+      if (fs.lstatSync(walkAt).isSymbolicLink()) return true;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") return undefined;
+    }
   }
   return false;
 }
+// (Review 8, round 21, Opus: go reads an option's file where `-C` moves it, `go -C sub/a/b build -overlay=o.json .`,
+// but the change-time check reads it where the call stands: beside a go `-C`, any option word but these plain flags
+// is the decider's.)
+export const GO_PLAIN_FLAG = /^--?(v|x|n|a|race|msan|asan|cover|short|json|failfast|trimpath|benchmem|modcacherw|linkshared|i|u|t|m)$/;
 function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, dotMatch = true, nestedGitSkipped = true): string | null | undefined {
   let budget = 20000;
   for (const w of spellings) {
@@ -7449,6 +7460,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 20, Sol, Opus: and a glob or a word built at run time there, `go -C sub/a/b run x.*`, which bash expands
       // where the call stands.)
       if (name === "go" && args.some((w, j) => j > at && !w.startsWith("-") && (/\.go$/.test(w) || /[*?[{$`]/.test(w)))) return classify(`go moves to ${value} before it reads its .go files, which the change-time check reads where the call stands`);
+      if (name === "go" && args.some((w, j) => j > at && w.startsWith("-") && !GO_PLAIN_FLAG.test(w))) return classify(`go moves to ${value} before it reads the files its options name, which the change-time check reads where the call stands`);
       cwd = next;
       if (sep) k++;
     }

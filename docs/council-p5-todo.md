@@ -115,6 +115,13 @@ one more spelling.
   main 9b29418 too): beside a go `-C`, in the directory loop and in the global-options re-check, an operand holding
   a glob, a brace, `$` or a backtick is the decider's (accepted over-ask: `pnpm --dir web test "src/*"`). Note
   left: `go generate` runs what the source says (judged by name).
+- Round 21 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10 on its controls): go reads an option's file where `-C`
+  moves it, `go -C sub/a/b build -overlay=o.json .` (also `-modfile`, `-pgo`, `-coverprofile`; main 9b29418 too),
+  while the change-time check reads it where the call stands: beside a go `-C`, in the directory loop and in the
+  re-check, any option word but a short list of plain flags (`-v`, `-x`, `-race`, `-cover`, `-short`, ...) is the
+  decider's (accepted over-ask: `go -C sub test -run=TestX ./...`). Sol 6.2: the link walk read an entry it could
+  not read (EACCES, ELOOP) as no link; now only a missing one does. Note left: `cd sub/a/b && just` with a changed
+  parent justfile allows (just searches upward; README reads change times of named files only).
 
 ## Review 7: closed before its first round (main 9b29418)
 

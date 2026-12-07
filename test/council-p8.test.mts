@@ -10,7 +10,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_ASK, decideShell, SessionState, takeMoment, type Guard } from "../decide.ts";
 SessionState.moment = takeMoment;
-import { compileRules } from "../rules.ts";
+import { compileRules, walkCrossesLink } from "../rules.ts";
 import { DEFAULT_CLASSIFIER } from "../kev.ts";
 
 assert.ok(process.env.GIT_CONFIG_GLOBAL?.startsWith(os.homedir()), "run through test/run.mjs, which supplies a throwaway $HOME");
@@ -340,5 +340,26 @@ test("review 8, round 20 (Sol, Opus): a glob or run-time operand beside a go -C,
     for (const c of ["go -C sub/a/b build ./...", "go run x.go"]) assert.equal(await decide(c), "allow", c);
   } finally {
     for (const f of ["x.go", "sub/a/b/x.go"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+});
+
+test("review 8, round 21 (Opus): an option's file beside a go -C, which go reads where -C moves it", async () => {
+  for (const c of ["go -C sub/a/b run -overlay o.json .", "go run -C sub/a/b -overlay o.json .", "go -C sub/a/b build -overlay=o.json .", "go test -C sub/a/b -overlay=o.json ./...", "go -C sub/a/b vet -overlay o.json ./...", "go -C sub/a/b build -modfile=base.mod .", "go -C sub/a/b run -pgo=o.json .", "nice go -C sub/a/b test -coverprofile c.out ./..."]) {
+    const d = await decideShell(guard, new SessionState(repo), repo, c);
+    assert.notEqual(d.effect, "allow", c);
+  }
+  for (const c of ["go -C sub/a/b build ./...", "go -C sub/a/b test -v -race ./...", "go build -overlay=o.json ."]) assert.equal(await decide(c), "allow", c);
+});
+
+test("review 8, round 21 (Sol 6.2): an entry the link walk cannot read is no plain directory", { skip: process.getuid?.() === 0 }, () => {
+  const locked = path.join(repo, "sub/locked");
+  fs.mkdirSync(path.join(locked, "in"), { recursive: true });
+  fs.chmodSync(locked, 0o000);
+  try {
+    assert.equal(walkCrossesLink(repo, "sub/locked/in"), undefined);
+    assert.equal(walkCrossesLink(repo, "sub/none/x"), false);
+  } finally {
+    fs.chmodSync(locked, 0o755);
+    fs.rmSync(locked, { recursive: true, force: true });
   }
 });
