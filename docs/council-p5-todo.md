@@ -169,6 +169,11 @@ one more spelling.
   "-DCMAKE_C_FLAGS=--pref x/" .` (main 9b29418 too): only plain compile flags (`-O`, `-g`, `-f...`, `-W...`, `-m...`,
   `-std=`, `-D`, `-U`, `-I`, `-pthread`, `-pedantic`) pass there now. Note left: probes with `TMPDIR` covering the
   fixture read links into it as the session's own.
+- Round 30 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10): gcc takes `-l` with its value as the next word,
+  `gcc -fuse-ld=lld -Lsub/a/b -l :g/hosts.yml -o app main.c`, and rustc's `+verbatim` modifier hands the linker the
+  same lookup, `rustc -L sub/a/b -l static:+verbatim=g/hosts.yml main.rs` (both reproduced, lld printing the file's
+  line; main 9b29418 too): a compiler's separate `-l`, and a rustc `-l` value holding `:` or `+`, are the decider's.
+  Note left: `cmake -DCMAKE_BUILD_TYPE=$build` asks where `"$build"` allows (over-ask, Sol 6.2).
 
 ## Review 7: closed before its first round (main 9b29418)
 

@@ -403,3 +403,8 @@ test("review 8, round 29 (Opus): the linker's search path and input format besid
   for (const c of ["gcc -Lsub/a/b -Wl,-b,binary -l:k/hosts.yml -Wl,-b,default -o app main.c", "gcc -Wl,-Lsub/a/b,-b,binary,-l:k/hosts.yml,-b,default -o app main.c", "gcc -Lsub/a/b -Wl,-T,k/hosts.yml -o app main.c", "gcc -Lsub/a/b -Tk/x.ld -o app main.c", "gcc -Wl,--format=binary -c main.c", 'cmake -B build "-DCMAKE_C_FLAGS=--pref x/" .', 'cmake -B build "-DCMAKE_C_FLAGS=-Isub/a/b --imacr k/hosts.yml" .', 'cmake -B build "-DCMAKE_C_FLAGS=-include k/hosts.yml" .']) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["gcc -Wl,-z,relro -Wl,--as-needed -O2 -o app main.c", "gcc -Wl,-rpath,'$ORIGIN' -o app main.c", "gcc -Lsub/a/b -lm -o app main.c", 'cmake -B build "-DCMAKE_C_FLAGS=-O2 -Wall -fPIC -DNDEBUG" .']) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 30 (Opus): gcc's separate -l and rustc's -l modifiers, which hand the linker a file it looks up along -L", async () => {
+  for (const c of ["gcc -fuse-ld=lld -Lsub/a/b -l :g/hosts.yml -o app main.c", "gcc -Lsub/a/b -l :g/hosts.yml -o app main.c", "clang -Lsub/a/b -l :g/hosts.yml -o app main.c", "g++ -L sub/a/b -l :s/known -o app main.c", "rustc -L sub/a/b -l static:+verbatim=g/hosts.yml main.rs", "rustc -L sub/a/b -l dylib:+verbatim=g/hosts.yml main.rs", "rustc -L sub/a/b -lstatic:+verbatim=g/hosts.yml main.rs", "rustc -L sub/a/b -l+verbatim=g/hosts.yml main.rs"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["gcc -Lsub/a/b -lm -o app main.c", "rustc -L sub/a/b -l static=foo main.rs", "rustc -O main.rs"]) assert.equal(await decide(c), "allow", c);
+});
