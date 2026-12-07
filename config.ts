@@ -8,7 +8,7 @@ import path from "node:path";
 import { compilePattern, isRootLike, type Action } from "./rules.ts";
 import { DEFAULT_CLASSIFIER, type ClassifierConfig } from "./kev.ts";
 import { DEFAULT_ASK } from "./decide.ts";
-import { DEFAULT_CACHE_DIRS } from "./sandbox.ts";
+import { DEFAULT_CACHE_DIRS, limits as SCAN_LIMITS } from "./sandbox.ts";
 
 export interface Config {
   enabled: boolean;
@@ -26,6 +26,8 @@ export interface Config {
   sandboxHidePaths: string[];
   sandboxKeepEnv: string[];
   log: boolean;
+  // How far the sandbox's scan of each writable root may go: directory entries, and milliseconds.
+  scanLimits: { entries: number; ms: number };
 }
 
 const HOME = os.homedir();
@@ -55,6 +57,7 @@ export const defaults = (): Config => ({
   sandboxHidePaths: [],
   sandboxKeepEnv: [],
   log: true,
+  scanLimits: { entries: SCAN_LIMITS.entries, ms: SCAN_LIMITS.ms },
 });
 
 // The settings in `raw` applied over `config`; every problem found is added to `problems`.
@@ -97,6 +100,20 @@ function apply(config: Config, raw: unknown, where: string, problems: string[], 
         }
         // Added to what is there already: the plugin options do not replace the file's rules.
         config.rules[action] = [...new Set([...(config.rules[action] ?? (action === "ask" ? DEFAULT_ASK : [])), ...list])];
+      }
+    } else if (key === "scanLimits") {
+      if (!isObject(value)) {
+        bad(key, "an object");
+        continue;
+      }
+      for (const [name, v] of Object.entries(value)) {
+        if (name === "entries") {
+          if (Number.isInteger(v) && (v as number) >= 10_000 && (v as number) <= 100_000_000) config.scanLimits.entries = v as number;
+          else bad("scanLimits.entries", "a whole number between 10000 and 100000000");
+        } else if (name === "ms") {
+          if (Number.isInteger(v) && (v as number) >= 100 && (v as number) <= 120_000) config.scanLimits.ms = v as number;
+          else bad("scanLimits.ms", "a whole number of milliseconds between 100 and 120000");
+        } else problems.push(`${where}: unknown setting "scanLimits.${name}"`);
       }
     } else if (key === "classifier") {
       if (!isObject(value)) {

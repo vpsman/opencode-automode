@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { compileRules, compilePattern, within } from "./rules.ts";
 import { closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere } from "./decide.ts";
-import { envKept, envStringProblem, gitElsewhere, plan, realpath, Scan, setPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
+import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, plan, realpath, Scan, setPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath } from "./guard.ts";
 import { canonical } from "./canon.ts";
@@ -263,6 +263,9 @@ export default Plugin.define({
   async setup(ctx) {
     const loaded = loadConfig(CONFIG_FILE, ctx.options);
     const config: Config = loaded.config;
+    // How far the sandbox's scan of each writable root may go (the `scanLimits` setting).
+    scanLimits.entries = config.scanLimits.entries;
+    scanLimits.ms = config.scanLimits.ms;
     // Which of bash's own variables a shell of this instance is handed (the shell hook below
     // takes the others out): the guard reads CDPATH for a relative `cd` only where the shell has it.
     shellAlsoKeeps(config.enabled ? config.sandboxKeepEnv : undefined);
