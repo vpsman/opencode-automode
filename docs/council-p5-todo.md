@@ -131,6 +131,9 @@ one more spelling.
   files, any other word holding `$`, a backtick or a glob is the decider's (accepted over-ask: `git -C sub grep
   'x$'`, `tar -C dist -czf x.tgz *`). Note left: an attached orderfile through a credential link, `git -C sub diff
   -Ok/known`, allows (git prints nothing of it).
+- Round 24 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10): nothing blocking; to the Mythos gate. Note left:
+  `--pathspec-from-file` naming `.env` on content-free git commands (`git add -p`) allows, as the form with no
+  pathspec does.
 
 ## Review 7: closed before its first round (main 9b29418)
 
