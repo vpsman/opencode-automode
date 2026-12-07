@@ -237,3 +237,25 @@ test("review 8, round 10 (Opus, Sol, closed bluntly): a tar -C another option ma
     for (const f of ["sub/a/b/k", "{x}", "header}"]) fs.rmSync(path.join(repo, f), { force: true });
   }
 });
+
+test("review 8, round 11 (Sol, Opus): an option value that may swallow a directory option, and an extglob in a run-time value", async () => {
+  for (const c of ['pnpm run format -- "@(AGENTS).md$U"', 'pnpm run format -- "(o)pencode.json$U"', 'pnpm run format -- "+(o)pencode.json$U"']) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ['pnpm run dev -- "@(.env)$U"', 'pnpm run dev -- "(.en|x)v$U"']) {
+    const d = await decideShell(guard, new SessionState(repo), repo, c);
+    assert.equal(d.effect, "ask", c);
+    assert.match(d.reason, /credential/, c);
+  }
+  assert.equal(await decide('pnpm run format -- "src$U"'), "allow");
+  const home = path.join(base, "home-r11");
+  fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".ssh/known"), "PRIVATE\n");
+  fs.writeFileSync(path.join(home, "Makefile"), "all:\n\ttrue\n");
+  fs.symlinkSync(home, path.join(repo, "sub/a/b/lnk"));
+  fs.symlinkSync(path.join(home, ".ssh"), path.join(repo, "sub/a/b/k"));
+  try {
+    for (const c of ["make -o --directory=sub -C sub/a/b -f lnk/Makefile", "make -o -C -C sub/a/b -f lnk/Makefile", "tar -cf - --exclude --directory=sub -C sub/a/b k/known"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["sub/a/b/lnk", "sub/a/b/k"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+  for (const c of ["make -j4 -C sub/build", "make -s -C sub/build", "tar -C sub -czf o.tgz a"]) assert.equal(await decide(c), "allow", c);
+});

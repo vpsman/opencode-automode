@@ -5006,7 +5006,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // the decider's.)
   // (Round 10, Opus, Sol: and a `-C` or `--directory` that may be another option's value, or whose value may be an
   // option, `tar --exclude -C -C sub/a/b ...`, reproduced with GNU tar: the decider's.)
-  if (tarAdds && args.some((a, k) => (a === "-C" || a === "--directory") && ((/^--[^=]+$/.test(args[k - 1] ?? "") || /^-[A-Za-z]*[fbFgHKLNTVXC]$/.test(args[k - 1] ?? "")) || (args[k + 1] ?? "").startsWith("-")))) verdict = worst(verdict, classify(`tar adds files after a -C that another option may take as its value`));
+  // (Round 11, Sol: and an attached `--directory=...` or `-Cdir` after such an option, `tar --exclude --directory=sub -C ...`.)
+  if (tarAdds && args.some((a, k) => (a === "-C" || a === "--directory" || /^--directory=/.test(a) || /^-C./.test(a)) && ((/^--[^=]+$/.test(args[k - 1] ?? "") || /^-[A-Za-z]*[fbFgHKLNTVXC]$/.test(args[k - 1] ?? "")) || ((a === "-C" || a === "--directory") && (args[k + 1] ?? "").startsWith("-"))))) verdict = worst(verdict, classify(`tar adds files after a -C that another option may take as its value`));
   if (tarAdds && args.some((a, k) => (/^-[A-Za-z]*C/.test(a) && a !== "-C") || (k === 0 && /^[A-Za-z]+$/.test(a) && a.includes("C")))) verdict = worst(verdict, classify(`tar adds files after a directory move spelled in a form the check does not place`));
   if ((name === "git" || tarAdds) && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && (/^(-C|--directory)(=?).+/.test(a) || /^(-C|--directory)$/.test(args[k - 1] ?? "")))) verdict = worst(verdict, classify(`${name} moves with -C to a directory spelled with a literal \`$\`, which the check cannot place`));
   if ((name === "git" || tarAdds) && movedDirs(name, args, scope).unplaced) verdict = worst(verdict, classify(`${name} moves with -C to a directory the check cannot place, before it reads its operands`));
@@ -7363,6 +7364,10 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 85, Sol: make and ninja read an attached value as it stands, `-C=sub` is `=sub`.)
       const value = sep ? args[k + 1] : cluster ? cluster[2] : long ? long.slice(long.indexOf("=") + 1) : eq?.[2];
       if (!sep && !cluster && !long && !eq) continue;
+      // (Review 8, round 11, Sol: a directory option that the option before it may take as its value, `make -o
+      // --directory=sub -C sub/a/b`, `make -o -C -C sub/a/b`: the decider's.)
+      const takesNext = makeLike ? /^(-[A-Za-z]*[fIoWEC]|--(file|makefile|include-dir|old-file|assume-old|new-file|assume-new|what-if|eval|directory))$/ : name === "ninja" ? /^-[A-Za-z]*[fCjkldtw]$/ : /(?!)/;
+      if (takesNext.test(args[k - 1] ?? "")) return classify(`${name} ${a} may be the value of ${args[k - 1]}, which leaves where it moves unknown`);
       const at = sep ? k + 1 : k;
       if (value === undefined) break;
       // (Round 84, Sol: ctest and ninja keep the last directory, read from where the call stands;
@@ -7695,10 +7700,19 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Review 8, Neon's round 246: a brace is a glob to the tools that expand one, `prettier --write
       // "{AGENTS,README}.md$U"`, and the credential check reads the value whole before a comma splits it, `"{.en,x}v$U"`.)
       // (Round 2, Opus: each alternative read as a written list is, after a short option's letters and a comma too.)
-      const braceSecret = value && /[{]/.test(value) ? (toolGlobSpellings(value) ?? []).flatMap((alt) => alt.split(/[\s,;]+/)).map((part) => (part ? secretIn(part, scope) ?? shortTailSecret(part, scope) ?? globSecret(part, scope) : undefined)).find(Boolean) : undefined;
+      // (Round 11, Opus: and an extglob or a `(a|b)` group, `"@(.env)$U"`, `"(.en|x)v$U"`: each alternative of the
+      // innermost groups too.)
+      const groupAlts = (v: string): string[] => {
+        const m = /[@+!*?]?\(([^()]*)\)/.exec(v);
+        return m ? m[1].split("|").flatMap((alt) => groupAlts(v.slice(0, m.index) + alt + v.slice(m.index + m[0].length))) : [v];
+      };
+      const spellings = value && /[{(]/.test(value) ? [...new Set(groupAlts(value).flatMap((g) => (/[{]/.test(g) ? toolGlobSpellings(g) ?? [] : [g])))] : [];
+      const braceSecret = spellings.flatMap((alt) => alt.split(/[\s,;]+/)).map((part) => (part ? secretIn(part, scope) ?? shortTailSecret(part, scope) ?? globSecret(part, scope) : undefined)).find(Boolean);
       if (braceSecret) return criticalAsk(`${name} reads a credential file: ${braceSecret}`);
       if (value === undefined) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time whose value the check cannot read`);
-      else if (/[*?[{]/.test(value)) verdict ??= classify(`${name} is given ${args[k]}, whose value holds a glob`);
+      // (Round 11, Opus, closed bluntly: and an extglob, a group or an escape, as the dev tools' own globs since review 7
+      // round 8.)
+      else if (/[*?[{()!+@\\]/.test(value)) verdict ??= classify(`${name} is given ${args[k]}, whose value holds a glob`);
       // (Round 268, Sol, Opus: and round 267's reading of a value built at run time, `--setupFiles "${S:-lnk#x}"`.)
       else if (loaderCut(name, value, args[k - 1])) verdict ??= classify(`${name} is given ${args[k]}, whose value a module loader may cut at a query, a fragment or a control`);
       // (Round 243, Sol: and a value whose spelling a written word's gate sends to the decider, a quote, a

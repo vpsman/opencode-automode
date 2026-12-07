@@ -57,6 +57,10 @@ one more spelling.
   reproduced with make and gcc): where tar adds files, a `-C`/`--directory` after a long option with no `=` or a
   value-taking short letter, or with a value starting with `-`, is the decider's; a project tool's option word or
   value part that loses brackets or quotes to the trim is the decider's.
+- Round 11 (Opus 8, Sol 7): a directory option the option before it may take as its value (`make -o --directory=sub
+  -C sub/a/b`, `tar --exclude --directory=sub -C sub/a/b`) is the decider's, for make, ninja and tar in every spelling;
+  a run-time value holding an extglob, a `(a|b)` group or an escape (`"@(o)pencode.json$U"`) is the decider's, and
+  each group alternative meets the credential check (`"@(.env)$U"`).
 
 ## Review 7: closed before its first round (main 9b29418)
 
