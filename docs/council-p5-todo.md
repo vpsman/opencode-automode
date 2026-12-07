@@ -104,6 +104,12 @@ one more spelling.
   is the live reading, not judgeAt's both-ways one, which had switched its walked-path check off beside a `$PWD` word
   (`git -C "$PWD" -C sub/link/../lnk status`, a regression from main 9b29418 since round 0). go reads a `.go` operand
   where `-C` moves it, past the change-time check (`go run -C sub/a/b x.go`; main 9b29418 too): the decider's.
+- Round 19 (Opus 10, GPT-6.1 Sol 8; GPT-6.2 Sol advisory, no score): round 18's go close missed `-C` before the
+  subcommand, `go -C sub/a/b run x.go`, which the global-options re-check allowed (main 9b29418 too): a move there
+  beside an operand named as a code file (`.go`, `.py`, `.js`/`.ts` and kin, `.sh`, `.rb`, `.pl`, `.php`, `.lua`,
+  `.rs`) gets no allow. Notes left: `tar -C sub -cf x.tar h/` with `h` a link to $HOME allows where `tar -cf x.tar
+  sub/h/` asks (README Known gaps, a program that reads a whole directory); a committed-looking `.git` file pointing
+  to an outside repository (as a linked worktree's does) is git's own.
 
 ## Review 7: closed before its first round (main 9b29418)
 

@@ -5622,6 +5622,9 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
           else if (/[*?[]/.test(value) || walkCrossesLink(where, m?.[1] === "--manifest-path" ? path.dirname(value) : value) !== false) placeUnknown = true;
           else where = path.resolve(where, m?.[1] === "--manifest-path" ? path.dirname(value) : value);
         }
+        // (Review 8, round 19, Sol: the change-time check reads a file operand where the call stands, so a moved one,
+        // `go -C sub/a/b run x.go`, passed it: a move beside an operand named as a code file gets no allow here.)
+        if (moves > 0 && rest.some((w) => !w.startsWith("-") && /\.(go|py|pyw|[cm]?[jt]sx?|sh|bash|zsh|rb|pl|php|lua|rs)$/.test(w))) placeUnknown = true;
         // (Round 174, Neon: a manager may read an operand from where the call stands, not the moved
         // directory, `npm --prefix src pack ../other`: the words are judged at both, and the allow
         // holds only where both allow; otherwise the stricter verdict.)

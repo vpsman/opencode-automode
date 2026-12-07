@@ -313,3 +313,17 @@ test("review 8, round 18 (Mythos): a glob in a build tool's directory option; a 
   }
   for (const c of ["git -C sub status", 'git -C "$PWD" status', "make -C sub/build", "go test -C sub/build ./...", "cargo -C sub/build build"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 19 (Sol): go's global -C beside a .go operand is the decider's in the global-options re-check too", async () => {
+  fs.writeFileSync(path.join(repo, "sub/a/b/x.go"), "package main\n");
+  try {
+    for (const c of ["go -C sub/a/b run x.go", "nice go -C sub/a/b run x.go", "go -C sub/a/b build x.go", "go run -C sub/a/b x.go"]) {
+      const d = await decideShell(guard, new SessionState(repo), repo, c);
+      assert.notEqual(d.effect, "allow", c);
+      assert.match(d.reason, /\.go files/, c);
+    }
+    for (const c of ["go -C sub/a/b build ./...", "go -C sub/a/b vet ."]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "sub/a/b/x.go"), { force: true });
+  }
+});
