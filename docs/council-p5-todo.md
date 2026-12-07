@@ -124,6 +124,13 @@ one more spelling.
   parent justfile allows (just searches upward; README reads change times of named files only).
 - Round 22 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10): nothing blocking; to the Mythos gate. Notes left: a
   link into a temp directory asks with `git -C` but allows after `cd` (a temp directory is the session's own).
+- Round 23 (Mythos 8): the moved credential re-read places a word as it stands, so one it cannot place read as no
+  credential: a literal `$`, `git -C src diff --no-index '$id/hosts.yml' /dev/null` with `src/$id` a link out, and a
+  glob bash expands where the call stands, `tar -C src -czf o.tgz */hosts.yml` with `src/config` a link out
+  (reproduced with git and GNU tar; main 9b29418 too): beside a git `-C` or a tar `-C`/`--directory` where it adds
+  files, any other word holding `$`, a backtick or a glob is the decider's (accepted over-ask: `git -C sub grep
+  'x$'`, `tar -C dist -czf x.tgz *`). Note left: an attached orderfile through a credential link, `git -C sub diff
+  -Ok/known`, allows (git prints nothing of it).
 
 ## Review 7: closed before its first round (main 9b29418)
 

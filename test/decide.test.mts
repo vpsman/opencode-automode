@@ -6021,8 +6021,9 @@ describe("r4 N3d-2: `--` exempts a glob only behind words known to take no value
     "make && git blame -w -- *",
     "make && head -5 -- *",
     "make && grep -rn x -- *",
-    "make && git -C src log -- *",
   ]);
+  // (Review 8, round 23, Mythos: a glob beside a git `-C` is the decider's, an accepted over-ask.)
+  expectN3d("N3d-2", "plain", "classify", ["make && git -C src log -- *"]);
 });
 
 describe("r4 N3d-3: a bare unquoted expansion is judged as a glob", () => {

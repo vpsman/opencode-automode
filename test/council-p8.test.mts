@@ -363,3 +363,18 @@ test("review 8, round 21 (Sol 6.2): an entry the link walk cannot read is no pla
     fs.rmSync(locked, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 23 (Mythos): beside a git or tar -C, a word holding a $ or a glob, which the moved re-read cannot place", async () => {
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "config"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "config/hosts.yml"), "x\n");
+  fs.symlinkSync(outside, path.join(repo, "src/$id"));
+  fs.symlinkSync(outside, path.join(repo, "src/config"));
+  try {
+    for (const c of ["git -C src diff --no-index '$id/hosts.yml' /dev/null", "git -C src add '$id/hosts.yml'", "git -C src apply --stat '$id/hosts.yml'", "tar -C src -czf out.tgz */hosts.yml", "tar -C src -cf - */hosts.yml", "tar -czf out.tgz -C src c*/hosts.yml", "tar -czf out.tgz -C src [c]onfig/hosts.yml", 'git -C src diff --no-index "$F" /dev/null']) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["src/$id", "src/config"]) fs.rmSync(path.join(repo, f), { force: true });
+    fs.rmSync(path.join(repo, "config"), { recursive: true, force: true });
+  }
+  for (const c of ["git -C sub status", 'git -C "$PWD" status', "git -C sub log --oneline"]) assert.equal(await decide(c), "allow", c);
+});

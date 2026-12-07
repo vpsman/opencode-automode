@@ -5021,6 +5021,12 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if (tarAdds && args.some((a, k) => (/^-[A-Za-z]*C/.test(a) && a !== "-C") || (k === 0 && /^[A-Za-z]+$/.test(a) && a.includes("C")))) verdict = worst(verdict, classify(`tar adds files after a directory move spelled in a form the check does not place`));
   if ((name === "git" || tarAdds) && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && (/^(-C|--directory)(=?).+/.test(a) || /^(-C|--directory)$/.test(args[k - 1] ?? "")))) verdict = worst(verdict, classify(`${name} moves with -C to a directory spelled with a literal \`$\`, which the check cannot place`));
   if ((name === "git" || tarAdds) && movedDirs(name, args, scope).unplaced) verdict = worst(verdict, classify(`${name} moves with -C to a directory the check cannot place, before it reads its operands`));
+  // (Review 8, round 23, Mythos: the moved re-read places a word as it stands, so one it cannot place, a literal or
+  // run-time `$`, `git -C src diff --no-index '$id/hosts.yml' /dev/null` with `src/$id` a link out, or a glob bash
+  // expands where the call stands, `tar -C src -czf o.tgz */hosts.yml` with `src/config` a link out (reproduced with
+  // git and GNU tar), read as no credential: beside a git or tar `-C`, any other word holding `$`, a backtick or a
+  // glob is the decider's (accepted over-ask: `git -C sub grep 'x$'`, `tar -C dist -czf x.tgz *`).)
+  if ((name === "git" || tarAdds) && movedDirs(name, args, scope).dirs.length > 0 && args.some((a, k) => !/^(-C|--directory)$/.test(args[k - 1] ?? "") && !/^(-C|--directory=)/.test(a) && (/[$`*?[]/.test(a) || dyn(k)))) verdict = worst(verdict, classify(`${name} moves with -C before it reads a word the check cannot place there`));
   // (Round 4, Sol: and a literal `$name` whose name the call sets, `id=local; go run 't/sub/$id.go'`, which the place
   // reading would fill in.)
   // (Round 5, Opus: and `HOME`, which the guard fills in too.)
