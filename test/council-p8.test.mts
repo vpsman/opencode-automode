@@ -378,3 +378,8 @@ test("review 8, round 23 (Mythos): beside a git or tar -C, a word holding a $ or
   }
   for (const c of ["git -C sub status", 'git -C "$PWD" status', "git -C sub log --oneline"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 25 (Mythos): a compiler's forced include, which it looks up along its include chain", async () => {
+  for (const c of ["gcc -Isub/a/b -include k/known -E main.c", "gcc -I sub/a/b -include k/known -c main.c", "gcc -Isub/a/b -imacros k/known -E main.c", "gcc -iquote sub/a/b -include k/known -E main.c", "gcc --include-directory=sub/a/b --include=k/known -E main.c", "gcc -Isub/a/b -Wp,-include,k/known -E main.c", "clang -Isub/a/b -include k/known -E main.c", "ccache gcc -Isub/a/b -include k/known -E main.c", "gcc -Isrc -includeconfig/hosts.yml -c main.c", "gcc @opts main.c", "CPATH=sub/a/b gcc -include k/known -E main.c", "shred --random-source=.env -x -n1 -s 20 a.txt"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["gcc -Isub/a/b -c main.c", "gcc --include-directory=sub/a/b -c main.c", "shred -u a.txt"]) assert.equal(await decide(c), "allow", c);
+});

@@ -134,6 +134,14 @@ one more spelling.
 - Round 24 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10): nothing blocking; to the Mythos gate. Note left:
   `--pathspec-from-file` naming `.env` on content-free git commands (`git add -p`) allows, as the form with no
   pathspec does.
+- Round 25 (Mythos 8): gcc and clang look a forced include up along the include chain too, `gcc -Isub/a/b -include
+  k/known -E main.c` with `sub/a/b/k` a link to ~/.ssh (reproduced with gcc 14; main 9b29418 too), where the check
+  read it only where the call stands: a compiler, behind ccache too, given `-include`, `-imacros` or `--include` in
+  any spelling (`-Wp,`, `-Xpreprocessor` too) or a response file `@opts` is the decider's. And shred's
+  `--random-source`, which copies a file's bytes into its target (Mythos's note). Notes left: a directory operand
+  to an interpreter, `node sub` running a changed `sub/index.js`, and a changed manifest or config named by an
+  option (`cargo run --manifest-path`, `mypy --config-file`), get no change-time check (README lists the covered
+  forms); `git -C sub grep 'foo.*bar'` is a firm ask (over-ask).
 
 ## Review 7: closed before its first round (main 9b29418)
 
