@@ -327,3 +327,18 @@ test("review 8, round 19 (Sol): go's global -C beside a .go operand is the decid
     fs.rmSync(path.join(repo, "sub/a/b/x.go"), { force: true });
   }
 });
+
+test("review 8, round 20 (Sol, Opus): a glob or run-time operand beside a go -C, which bash expands where the call stands", async () => {
+  fs.writeFileSync(path.join(repo, "x.go"), "package main\n");
+  fs.writeFileSync(path.join(repo, "sub/a/b/x.go"), "package main\n");
+  try {
+    for (const c of ["go -C sub/a/b run x.*", "go run -C sub/a/b x.*", "go -C sub/a/b run x.g?", "go run -C sub/a/b x.[g]o", "nice go -C sub/a/b build x.{go,}"]) {
+      const d = await decideShell(guard, new SessionState(repo), repo, c);
+      assert.notEqual(d.effect, "allow", c);
+      assert.match(d.reason, /\.go files|glob|run time/, c);
+    }
+    for (const c of ["go -C sub/a/b build ./...", "go run x.go"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["x.go", "sub/a/b/x.go"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+});

@@ -7446,7 +7446,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       if (crosses) return classify(`${name} moves to ${value}, through a link, before it reads its other paths`);
       // (Round 18, Mythos: go reads a `.go` file operand where `-C` moves it, `go run -C sub/a/b x.go`, but the
       // change-time check reads it where the call stands: the decider's.)
-      if (name === "go" && args.some((w, j) => j > at && !w.startsWith("-") && /\.go$/.test(w))) return classify(`go moves to ${value} before it reads its .go files, which the change-time check reads where the call stands`);
+      // (Round 20, Sol, Opus: and a glob or a word built at run time there, `go -C sub/a/b run x.*`, which bash expands
+      // where the call stands.)
+      if (name === "go" && args.some((w, j) => j > at && !w.startsWith("-") && (/\.go$/.test(w) || /[*?[{$`]/.test(w)))) return classify(`go moves to ${value} before it reads its .go files, which the change-time check reads where the call stands`);
       cwd = next;
       if (sep) k++;
     }

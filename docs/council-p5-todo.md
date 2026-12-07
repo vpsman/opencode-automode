@@ -110,6 +110,11 @@ one more spelling.
   `.rs`) gets no allow. Notes left: `tar -C sub -cf x.tar h/` with `h` a link to $HOME allows where `tar -cf x.tar
   sub/h/` asks (README Known gaps, a program that reads a whole directory); a committed-looking `.git` file pointing
   to an outside repository (as a linked worktree's does) is git's own.
+- Round 20 (Opus 10, GPT-6.1 Sol 8; GPT-6.2 Sol's run was stopped by its provider's filter): rounds 18-19 read
+  the operand as written, so a glob bash expands where the call stands passed (`go -C sub/a/b run x.*`, `x.g?`;
+  main 9b29418 too): beside a go `-C`, in the directory loop and in the global-options re-check, an operand holding
+  a glob, a brace, `$` or a backtick is the decider's (accepted over-ask: `pnpm --dir web test "src/*"`). Note
+  left: `go generate` runs what the source says (judged by name).
 
 ## Review 7: closed before its first round (main 9b29418)
 
