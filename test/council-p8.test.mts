@@ -220,3 +220,20 @@ test("review 8, round 9 (Sol, Opus): tar past an option's `--`, a literal `${`, 
     for (const f of ["sub/a/b/k", "t/sub/${id}", "t/sub/{id}", "$PWD"]) fs.rmSync(path.join(repo, f), { force: true });
   }
 });
+
+test("review 8, round 10 (Opus, Sol, closed bluntly): a tar -C another option may take, and a trimmed attached value", async () => {
+  const home = path.join(base, "home-r10");
+  fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".ssh/known"), "PRIVATE\n");
+  fs.writeFileSync(path.join(home, "Makefile"), "all:\n\ttrue\n");
+  fs.writeFileSync(path.join(home, "h.h"), "");
+  fs.symlinkSync(path.join(home, ".ssh"), path.join(repo, "sub/a/b/k"));
+  fs.symlinkSync(path.join(home, "Makefile"), path.join(repo, "{x}"));
+  fs.symlinkSync(path.join(home, "h.h"), path.join(repo, "header}"));
+  try {
+    for (const c of ["tar -cf - --exclude -C -C sub/a/b k/known", "tar -c --file - --exclude -C --directory sub/a/b k/known", "tar -cf - --exclude --directory --directory sub/a/b k/known", "tar -cf a.tar --exclude -C --directory=sub/a/b k/known", "make -f'{x}'", "make --file='{x}'", "make -f{x}", "gcc -include'header}' a.c", "gcc --include='{x}' a.c"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["tar -C sub -czf o.tgz a", "tar -czf o.tgz -C sub a", "gcc -Wl,-rpath,'$ORIGIN' a.c", 'go build -ldflags="-s -w" .']) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["sub/a/b/k", "{x}", "header}"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+});

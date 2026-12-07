@@ -5004,6 +5004,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // only a separate `-C dir`, `--directory dir` or `--directory=dir` is read; a cluster holding `C`, an attached
   // `-Cdir` or an old-style first word holding `C`, `tar cC sub k/f`, `tar -cvC '$PWD/x'`, reproduced with GNU tar, is
   // the decider's.)
+  // (Round 10, Opus, Sol: and a `-C` or `--directory` that may be another option's value, or whose value may be an
+  // option, `tar --exclude -C -C sub/a/b ...`, reproduced with GNU tar: the decider's.)
+  if (tarAdds && args.some((a, k) => (a === "-C" || a === "--directory") && ((/^--[^=]+$/.test(args[k - 1] ?? "") || /^-[A-Za-z]*[fbFgHKLNTVXC]$/.test(args[k - 1] ?? "")) || (args[k + 1] ?? "").startsWith("-")))) verdict = worst(verdict, classify(`tar adds files after a -C that another option may take as its value`));
   if (tarAdds && args.some((a, k) => (/^-[A-Za-z]*C/.test(a) && a !== "-C") || (k === 0 && /^[A-Za-z]+$/.test(a) && a.includes("C")))) verdict = worst(verdict, classify(`tar adds files after a directory move spelled in a form the check does not place`));
   if ((name === "git" || tarAdds) && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && (/^(-C|--directory)(=?).+/.test(a) || /^(-C|--directory)$/.test(args[k - 1] ?? "")))) verdict = worst(verdict, classify(`${name} moves with -C to a directory spelled with a literal \`$\`, which the check cannot place`));
   if ((name === "git" || tarAdds) && movedDirs(name, args, scope).unplaced) verdict = worst(verdict, classify(`${name} moves with -C to a directory the check cannot place, before it reads its operands`));
@@ -7546,6 +7549,10 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Round 9, Sol: a name holding the punctuation trimmed here, `gcc -include 't/sub/{id}'`, is read whole too where it
     // names something there.)
     if (untrimmed !== v && scope.cwd !== undefined && !/^-/.test(untrimmed) && (fs.existsSync(path.resolve(scope.cwd, untrimmed)) || isSymlinkAt(path.resolve(scope.cwd, untrimmed)))) words.add(untrimmed);
+    // (Round 10, Opus, Sol, closed bluntly: an option word or a part of a value that loses brackets or quotes to the
+    // trim may name a file whose name holds them, `make --file='{x}'`, `gcc -include'header}'`, reproduced with make
+    // and gcc: the decider's.)
+    if (untrimmed !== v && (depth > 0 || /^-/.test(untrimmed))) verdict ??= classify(`${name} is given ${JSON.stringify(untrimmed.slice(0, 80))}, a value whose brackets or quotes the reading trims`);
     if (!v || depth > 6) return;
     // (Round 265, Opus: node runs a `./`, `../` or `/` module specifier through the URL parser too, which decodes `%XX`,
     // `--import ./%2e%2e/evil.mjs` is `../evil.mjs`, reproduced with npm and node: a JS runner's word with an escape is

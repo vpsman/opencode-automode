@@ -52,6 +52,11 @@ one more spelling.
   decider's; a value whose trimmed punctuation is part of a name there (`gcc -include 't/sub/{id}'`) is read whole too.
   Left: a redirect to a literal `'$PWD/...'` through such a link is placed filled in (the sandbox holds `.git`
   read-only at run time).
+- Round 10 (Opus 7, Sol 8), closed bluntly: tar's `-C` that another option may take as its value (`tar --exclude -C -C
+  sub/a/b ...`, reproduced with GNU tar), and a trimmed attached value (`make --file='{x}'`, `gcc -include'header}'`,
+  reproduced with make and gcc): where tar adds files, a `-C`/`--directory` after a long option with no `=` or a
+  value-taking short letter, or with a value starting with `-`, is the decider's; a project tool's option word or
+  value part that loses brackets or quotes to the trim is the decider's.
 
 ## Review 7: closed before its first round (main 9b29418)
 
