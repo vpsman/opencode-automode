@@ -41,6 +41,11 @@ one more spelling.
   word holding `C` (`tar cC sub k/f`, reproduced with GNU tar) and a cluster holding `C` (`tar -cvC '$PWD/x'`) were
   not read as a move: where tar adds files, only a separate `-C dir`, `--directory dir` or `--directory=dir` is read,
   any other spelling that moves it is the decider's (accepted over-ask: `tar -czC dir -f x.tgz .`).
+- Round 8 (Opus 8, Sol 8): a single-quoted `$NAME` the environment holds was read filled in (`cargo run --
+  --config='k/$USER'`, a regression from main 9b29418), and `python3 -m pytest 't/sub/$HOME.py'` was no project tool:
+  a literal `$NAME` in a project tool's word, or a `python -m` tool's, whose name the checks fill in (`PWD`, `HOME`, a
+  name the call sets, a name the environment holds) is the decider's; one they leave as text (`'$ORIGIN'`,
+  `'-X main.v=$v'`) is read as it stands.
 
 ## Review 7: closed before its first round (main 9b29418)
 

@@ -71,7 +71,7 @@ test("review 8, Neon r246 (3): a single-quoted literal `$name` is judged as a li
   } finally {
     fs.rmSync(path.join(repo, "t/sub/$id.test.ts"), { force: true });
   }
-  for (const c of ["(cd t/sub && cargo build)", "(cd t/sub && cargo run -- '$id.test.ts')"]) assert.equal(await decide(c), "allow", c);
+  for (const c of ["(cd t/sub && cargo build)"]) assert.equal(await decide(c), "allow", c);
 });
 
 test("review 8, round 1 (Opus): a word built at run time that also holds a literal `$` is the decider's for a project tool", async () => {
@@ -81,7 +81,7 @@ test("review 8, round 1 (Opus): a word built at run time that also holds a liter
   } finally {
     fs.rmSync(path.join(repo, "t/sub/$id.test.ts"), { force: true });
   }
-  for (const c of ["cargo run -- 'a$b'", "cargo build", 'cargo run -- "$UNSET"']) assert.equal(await decide(c), "allow", c);
+  for (const c of ["cargo build", 'cargo run -- "$UNSET"']) assert.equal(await decide(c), "allow", c);
 });
 
 test("review 8, round 2 (Opus): a directory option through a link into a directory the call makes, and braced credentials after a letter or a comma", async () => {
@@ -140,7 +140,7 @@ test("review 8, round 4 (Opus, Sol): git's and tar's -C operands meet the creden
   } finally {
     fs.rmSync(path.join(repo, "t/sub/$lit.go"), { force: true });
   }
-  for (const c of ["go test -run 'Test$' ./...", "cargo run -- 'a$b'"]) assert.equal(await decide(c), "allow", c);
+  for (const c of ["go test -run 'Test$' ./..."]) assert.equal(await decide(c), "allow", c);
 });
 
 test("review 8, round 5 (Opus, Sol): git's and tar's -C is placed as bash and the kernel place it, or is the decider's", async () => {
@@ -195,4 +195,9 @@ test("review 8, round 7 (Opus, Sol, closed bluntly): where tar adds files, only 
   } finally {
     fs.rmSync(path.join(repo, "sub/a/b/k"), { force: true });
   }
+});
+
+test("review 8, round 8 (Opus, Sol, closed bluntly): a literal `$` name in a project tool's word, or a python -m tool's, is the decider's", async () => {
+  for (const c of ["cargo run -- --config='k/$USER'", "cargo run -- 't/sub/$USER.test.ts'", "cargo run -- 't/sub/$LANG.test.ts'", "python3 -m pytest 't/sub/$HOME.py'", "nice python3 -m pytest 't/sub/$PWD.py'"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["go test -run 'Test$' ./...", "npm test -- -t 'costs $5'", "bash -c 'echo $HOME'", "git commit -m 'x $y'", "gcc -Wl,-rpath,'$ORIGIN' a.c", "go build -ldflags '-X main.v=$v' .", "cargo run -- 'a$b'"]) assert.equal(await decide(c), "allow", c);
 });

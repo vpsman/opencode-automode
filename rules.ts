@@ -5009,7 +5009,13 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // (Round 4, Sol: and a literal `$name` whose name the call sets, `id=local; go run 't/sub/$id.go'`, which the place
   // reading would fill in.)
   // (Round 5, Opus: and `HOME`, which the guard fills in too.)
-  if (PROJECT_TOOLS.has(name) && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && [...a.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => m[1] === "PWD" || m[1] === "HOME" || !!scope.vars?.has(m[1])))) verdict = worst(verdict, classify(`${name} is given a literal \`$\` name that the call also sets as a variable, which the check would read filled in`));
+  // (Round 8, Opus, Sol: and any name the checks fill in, the environment's too, `cargo run -- --config='k/$USER'`, and
+  // for a tool run as `python -m`, `python3 -m pytest 't/sub/$HOME.py'`: a literal `$NAME` in a project tool's word
+  // whose name the checks would fill in is the decider's; one they leave as text, `'$ORIGIN'`, `'-X main.v=$v'`, is
+  // read as it stands.)
+  const toolCall = PROJECT_TOOLS.has(name) || (/^python3?(\.\d+)?$/.test(name) && args[0] === "-m");
+  const filledIn = (n: string) => n === "PWD" || n === "HOME" || !!scope.vars?.has(n) || process.env[n] !== undefined;
+  if (toolCall && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && [...a.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => filledIn(m[1])))) verdict = worst(verdict, classify(`${name} is given a literal \`$\` name, which the checks would read filled in`));
   // The same command with fewer words at the front, keeping what is known of each word.
   const tail = (inner: string[], extra: boolean[] = []): Simple => ({ argv: [...inner, ...extra.map(() => "$()")], out: [], dyn: [...inner.map((_, k) => cmd.dyn?.[cmd.argv.length - inner.length + k] ?? /[$`]/.test(inner[k])), ...extra], glob: inner.map((_, k) => cmd.glob?.[cmd.argv.length - inner.length + k] ?? false), litDollar: inner.map((_, k) => cmd.litDollar?.[cmd.argv.length - inner.length + k] ?? false), next: cmd.next, nested: cmd.nested });
 
