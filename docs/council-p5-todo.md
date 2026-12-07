@@ -153,6 +153,13 @@ one more spelling.
   any `-X…` word, any `-Wp,` word, a `-W?,` or `--for-linker`/`--for-assembler` word naming an include, and any word
   holding `@` are the decider's (accepted over-ask: `-Xlinker -O1`); a plain linker flag, `-Wl,-z,relro`, keeps its
   reading. shred's run-time reason now says the word may be `--random-source` (Sol 6.2).
+- Round 28 (Opus 7, GPT-6.1 Sol 8; GPT-6.2 Sol advisory, 10 on its probes): gcc takes any unique prefix of a long
+  option with its value as the next word, `gcc -Isub/a/b --imacr k/known -E main.c` printed a linked credential's
+  lines, `gcc --pref x/` ran the project's `x/as`, `--spe x/s.specs` applied a spec, `--for-l -plugin=x/p.so` reached
+  the linker (all reproduced with gcc 14; main 9b29418 too, against README's `-B`/`-specs`/`--prefix` line); clang
+  takes a long option's value joined with no `=`, `clang --include.env -E main.c`. Closed bluntly: on a compiler,
+  behind ccache too, any long option but `--version`, `--help`, `--verbose` and `--std=...` is the decider's
+  (accepted over-ask: `--include-directory=dir`).
 
 ## Review 7: closed before its first round (main 9b29418)
 

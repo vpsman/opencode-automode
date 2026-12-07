@@ -5031,8 +5031,13 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // check reads it only where the call stands: a compiler, behind ccache too, given `-include`, `-imacros` or
   // `--include` in any spelling, `-Wp,` and `-Xpreprocessor` included, or a response file, `@opts`, that may hold
   // them, is the decider's.)
+  // (Round 28, Opus, Sol, closed bluntly: gcc takes any unique prefix of a long option with its value as the next word,
+  // `--imacr k/known`, `--pref x/`, `--spe x/s.specs`, `--for-l -plugin=x/p.so` (reproduced with gcc 14), and clang a
+  // value joined with no `=`, `--includek/known`: any long option but these plain ones is the decider's (accepted
+  // over-ask: `--include-directory=dir`).)
+  const COMPILER_LONG_PLAIN = /^--(version|help|verbose|std=[\w+]+)$/;
   const compiler = /^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+)(-\d+(\.\d+)*)?$/;
-  if ((compiler.test(name) || (name === "ccache" && compiler.test(path.basename(args.find((a) => !a.startsWith("-")) ?? "")))) && args.some((a) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || /^-X|^-Wp,/.test(a) || (/^-W[a-z],|^--for-(linker|assembler)/.test(a) && /include|imacros/.test(a)) || a.includes("@"))) verdict = worst(verdict, classify(`${name} is given a forced include, a response file or a word it hands to another stage, which the check does not read as that stage does`));
+  if ((compiler.test(name) || (name === "ccache" && compiler.test(path.basename(args.find((a) => !a.startsWith("-")) ?? "")))) && args.some((a) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || /^-X|^-Wp,/.test(a) || (/^-W[a-z],|^--for-(linker|assembler)/.test(a) && /include|imacros/.test(a)) || a.includes("@") || (a.startsWith("--") && !COMPILER_LONG_PLAIN.test(a)))) verdict = worst(verdict, classify(`${name} is given a forced include, a response file or a word it hands to another stage, which the check does not read as that stage does`));
   // (Round 25, Mythos's note: shred copies its `--random-source` file's bytes into its target, a names-only tool
   // otherwise: the decider's.)
   // (Round 26, Opus, Sol: and `-Wp,--include=k/known`, `-Wp,@opts`, reproduced with gcc 14: any `-Wp,` or

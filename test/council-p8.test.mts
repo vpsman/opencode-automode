@@ -381,7 +381,7 @@ test("review 8, round 23 (Mythos): beside a git or tar -C, a word holding a $ or
 
 test("review 8, round 25 (Mythos): a compiler's forced include, which it looks up along its include chain", async () => {
   for (const c of ["gcc -Isub/a/b -include k/known -E main.c", "gcc -I sub/a/b -include k/known -c main.c", "gcc -Isub/a/b -imacros k/known -E main.c", "gcc -iquote sub/a/b -include k/known -E main.c", "gcc --include-directory=sub/a/b --include=k/known -E main.c", "gcc -Isub/a/b -Wp,-include,k/known -E main.c", "clang -Isub/a/b -include k/known -E main.c", "ccache gcc -Isub/a/b -include k/known -E main.c", "gcc -Isrc -includeconfig/hosts.yml -c main.c", "gcc @opts main.c", "CPATH=sub/a/b gcc -include k/known -E main.c", "shred --random-source=.env -x -n1 -s 20 a.txt"]) assert.notEqual(await decide(c), "allow", c);
-  for (const c of ["gcc -Isub/a/b -c main.c", "gcc --include-directory=sub/a/b -c main.c", "shred -u a.txt"]) assert.equal(await decide(c), "allow", c);
+  for (const c of ["gcc -Isub/a/b -c main.c", "shred -u a.txt"]) assert.equal(await decide(c), "allow", c);
 });
 
 test("review 8, round 26 (Opus, Sol): -Wp, spellings of a forced include or a response file; shred's option built at run time", async () => {
@@ -392,4 +392,9 @@ test("review 8, round 26 (Opus, Sol): -Wp, spellings of a forced include or a re
 test("review 8, round 27 (Opus): a compiler's pass-through words, clang's -Xclang= among them, closed bluntly", async () => {
   for (const c of ["clang -Isub/a/b -Xclang=-include -Xclang=k/config -E main.c", "clang -Isub/a/b -Xclang=-imacros -Xclang=k/config -E main.c", "clang++ -Isub/a/b -Xclang=-include-pch -Xclang=k/config -c main.c", "ccache clang -Isub/a/b -Xclang=-include -Xclang=k/config -E main.c", "clang -Xclang=-load -Xclang=./p.so -c main.c", "gcc --for-linker=@opts -o app main.c", "gcc --for-assembler=@opts -c main.c", "gcc -Xlinker -O1 -o app main.c", "gcc -Wa,--include=k/config -c main.c"]) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["gcc -O2 -Wall -Werror -std=c11 -Isub/a/b -c main.c", "clang -g -o app main.c", "gcc -Wl,-O1 -o app main.c"]) assert.equal(await decide(c), "allow", c);
+});
+
+test("review 8, round 28 (Opus, Sol): a compiler's long option in an abbreviated or joined spelling, closed bluntly", async () => {
+  for (const c of ["gcc -Isub/a/b --imacr k/known -E main.c", "gcc -Isub/a/b --im k/known -dM -E main.c", "ccache gcc -Isub/a/b --imacr k/known -c main.c", "gcc --pref x/ -c main.c", "g++ --pref x/ -c main.c", "gcc --spe x/s.specs -c main.c", "gcc --for-l -plugin=x/p.so -o app main.c", "clang --include.env -E main.c", "clang --imacros.env -E main.c", "clang -Isub/a/b --includek/known -E main.c", "ccache clang -Isub/a/b --includek/known -E main.c", "gcc --include-directory=sub/a/b -c main.c"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["gcc --version", "gcc --std=c11 -c main.c", "clang --verbose -c main.c"]) assert.equal(await decide(c), "allow", c);
 });
