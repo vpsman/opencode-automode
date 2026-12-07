@@ -86,10 +86,13 @@ one more spelling.
   seconds to decide.
 - Round 16 (Mythos 8): a `-C` among `cargo run`'s program words was read as cargo moving (`cargo run x -C sub
   ../o/cfg.toml`, `cargo run --manifest-path ../o/Cargo.toml x -C sub`, reproduced with cargo; a regression from main
-  9b29418 since review 7's round 81): cargo takes `-C` only before its subcommand, on nightly, so any cargo `-C` is
-  the decider's (accepted over-ask: `cargo run x -C dir`); and a ninja directory option after `-t` (handed to the
-  tool) is too. Notes left: a run-time script argument's plain glob (`".en*$U"`) is the decider's classify, not a
+  9b29418 since review 7's round 81): cargo takes `-C` only before its subcommand, on nightly, so any cargo `-C` the
+  directory loop reads is the decider's (accepted over-ask: `cargo run x -C dir`; one before the subcommand is judged
+  by the global-options re-check where it moves, `cargo -C sub build`); and a ninja directory option after `-t`
+  (handed to the tool) is too. Notes left: a run-time script argument's plain glob (`".en*$U"`) is the decider's classify, not a
   credential ask; a directory option crossing a link makes a firm ask (`make -C link -f AGENTS.md`) the decider's.
+- Round 17 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, no score): no fix. Notes left: `ninja -t browse` starts
+  ninja's local HTTP server (README Known gaps, network); `ninja -t msvc -- ...` (a Windows-only tool).
 
 ## Review 7: closed before its first round (main 9b29418)
 
