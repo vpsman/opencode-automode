@@ -12,7 +12,8 @@ import { SessionState, takeMoment } from "../decide.ts";
 // The session's moment is one per process, taken when decide.ts is loaded (round 4, B7-1). These
 // tests make their files after that, so each SessionState here takes a moment of its own.
 SessionState.moment = takeMoment;
-import { walkCount } from "../sandbox.ts";
+import { limits as scanLimits, walkCount } from "../sandbox.ts";
+import { loadConfig } from "../config.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const home = os.homedir();
@@ -456,6 +457,8 @@ describe("D2/H3: settings", () => {
     ["a regex that does not compile", { rules: { deny: ["re:("] } }],
     ["an unknown setting (a typo)", { alowedPaths: [] }],
     ["a boolean as text", { sandbox: "false" }],
+    ["scanLimits.entries out of range", { scanLimits: { entries: 5 } }],
+    ["an unknown scanLimits setting", { scanLimits: { files: 10 } }],
     ["not an object", ["enabled"]],
   ];
   for (const [name, config, raw] of invalid) {
@@ -466,6 +469,20 @@ describe("D2/H3: settings", () => {
       assert.ok(!wrapped(shell));
     });
   }
+  test("scanLimits: the defaults reach a few million entries, and the setting is applied", async () => {
+    const file = path.join(tmp, "scan-limits.json");
+    fs.writeFileSync(file, "{}");
+    assert.deepEqual(loadConfig(file, undefined).config.scanLimits, { entries: 4_000_000, ms: 10_000 });
+    fs.writeFileSync(file, JSON.stringify({ scanLimits: { entries: 20_000, ms: 2500 } }));
+    assert.deepEqual(loadConfig(file, undefined).config.scanLimits, { entries: 20_000, ms: 2500 });
+    const before = { ...scanLimits };
+    try {
+      await start({ scanLimits: { entries: 20_000, ms: 2500 } });
+      assert.deepEqual({ entries: scanLimits.entries, ms: scanLimits.ms }, { entries: 20_000, ms: 2500 });
+    } finally {
+      Object.assign(scanLimits, before);
+    }
+  });
   test("H3: invalid plugin options count too", async () => {
     const { permission } = await call(await start(undefined, { sshHosts: "lab" }), "ls");
     assert.equal(permission.effect, "ask");

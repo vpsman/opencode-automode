@@ -227,9 +227,11 @@ export function safeGit(args: string[], timeout = 3000): string | undefined {
 // plan with a problem makes the command ask: a scan that stops early protects nothing beyond
 // the point where it stopped.
 export const limits = {
-  // Directory entries looked at per root, and the time one root may take.
-  entries: 400_000,
-  ms: 1500,
+  // Directory entries looked at per root, and the time one root may take. (Raised from 400,000 and
+  // 1.5 s: an allowed path of a few million entries, `~/git` holding every checkout, made the scan stop
+  // and every call ask. The `scanLimits` setting changes them.)
+  entries: 4_000_000,
+  ms: 10_000,
   // Credential files hidden per plan (each is a mount).
   secrets: 5000,
 };
