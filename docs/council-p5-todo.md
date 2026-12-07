@@ -122,6 +122,8 @@ one more spelling.
   decider's (accepted over-ask: `go -C sub test -run=TestX ./...`). Sol 6.2: the link walk read an entry it could
   not read (EACCES, ELOOP) as no link; now only a missing one does. Note left: `cd sub/a/b && just` with a changed
   parent justfile allows (just searches upward; README reads change times of named files only).
+- Round 22 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10): nothing blocking; to the Mythos gate. Notes left: a
+  link into a temp directory asks with `git -C` but allows after `cd` (a temp directory is the session's own).
 
 ## Review 7: closed before its first round (main 9b29418)
 
