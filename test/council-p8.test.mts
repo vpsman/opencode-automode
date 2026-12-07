@@ -156,7 +156,9 @@ test("review 8, round 5 (Opus, Sol): git's and tar's -C is placed as bash and th
       assert.match(d.reason, /credential/, c);
     }
     assert.notEqual(await decide('git -C "$UNKNOWNDIR" log'), "allow");
-    for (const c of ["git -C sub status", "git -C sub -C link status", 'git -C "$PWD" status']) assert.equal(await decide(c), "allow", c);
+    for (const c of ["git -C sub status", 'git -C "$PWD" status']) assert.equal(await decide(c), "allow", c);
+    // (Round 18, Mythos: a second git `-C` is the decider's, an accepted over-ask.)
+    assert.notEqual(await decide("git -C sub -C link status"), "allow");
   } finally {
     fs.rmSync(path.join(repo, "sub/a/b/k"), { force: true });
   }
@@ -300,4 +302,14 @@ test("review 8, round 14 (Opus, Sol): a go, cargo or ctest directory option anot
 test("review 8, round 16 (Mythos): a cargo -C is the decider's; a ninja directory option after -t", async () => {
   for (const c of ["cargo run x -C sub ../O/cfg.toml", "cargo run --manifest-path ../O/Cargo.toml x -C sub", "cargo run x -Csub ../O/cfg.toml", "cargo run x -C=sub ../O/cfg.toml", "cargo +stable run x -C sub ../O/cfg.toml", "ninja -t clean -C sub/build"]) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["cargo build", "cargo test foo", "ninja -C sub/build", "ninja -C sub/build -t clean", "go test -C sub/a ./..."]) assert.equal(await decide(c), "allow", c);
+});
+
+test("review 8, round 18 (Mythos): a glob in a build tool's directory option; a git -C chain or one through a link; go's .go files beside -C", async () => {
+  fs.symlinkSync(outside, path.join(repo, "sub/a/b/lnk"));
+  try {
+    for (const c of ["make -C sub/l?nk/.. -I lnk", "make -Csub/l?nk/..", "make --directory=sub/l[i]nk/..", "make -C 'sub/l?nk/..'", "go run -C sub/l?nk/.. ./lnk", "ctest --test-dir sub/l?nk/.. --resource-spec-file lnk/x.json", "ninja -C sub/l?nk/..", "cargo -C sub/l?nk/.. run x lnk/cfg.toml", "git -C sub -C link/../lnk status", 'git -C "$PWD" -C sub/link/../lnk status', "git -C sub/link status", 'git -C "$PWD/sub/link" status', "git -C s?b status", "go run -C sub/a/b x.go", "go build -C=sub/a/b x.go"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "sub/a/b/lnk"), { force: true });
+  }
+  for (const c of ["git -C sub status", 'git -C "$PWD" status', "make -C sub/build", "go test -C sub/build ./...", "cargo -C sub/build build"]) assert.equal(await decide(c), "allow", c);
 });

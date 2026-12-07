@@ -7552,7 +7552,7 @@ export function placedReads(where: Located, scope: Scope, judgeAt: (dir: string,
 // `protectedAt` (council round 1): where a written word or a redirect leads through a link the
 // call makes, a protected place there (`ln -s .git/hooks/post-checkout h && echo x > h`) asks,
 // as writeProblem asks for one the tree holds now.
-export function linkedReads(where: Located, scope: Scope, judgeAt: (dir: string, words: string[]) => { action: string; reason: string }, protectedAt?: (file: string) => string | undefined): GuardVerdict | undefined {
+export function linkedReads(where: Located, scope: Scope, judgeAt: (dir: string, words: string[]) => { action: string; reason: string }, protectedAt?: (file: string) => string | undefined, judgeLive = judgeAt): GuardVerdict | undefined {
   let verdict: GuardVerdict | undefined;
   const add = (reason: string) => void (verdict = stricter(verdict, { action: "ask", reason }));
   const classify = (reason: string) => void (verdict = stricter(verdict, { action: "classify", reason }));
@@ -7653,8 +7653,10 @@ export function linkedReads(where: Located, scope: Scope, judgeAt: (dir: string,
         }
       }
       // (The command as written, judged once: a write the rules ask about already is theirs.)
+      // (Review 8, round 18, Mythos: read live, as the call runs; the literal reading of a `$name` word, which
+      // judgeAt adds, made `git -C "$PWD" ...` no allow here and switched the walked-path check off.)
       let asWritten: { action: string } | undefined;
-      const written = () => (asWritten ??= judgeAt(dir, own)).action;
+      const written = () => (asWritten ??= judgeLive(dir, own)).action;
       const writtenAsks = () => written() === "ask" || written() === "deny";
       for (let i = 1; i < own.length; i++) {
         const w = own[i];

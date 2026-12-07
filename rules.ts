@@ -4312,9 +4312,19 @@ function git(args: string[], scope: Scope): Verdict {
   const verdict = gitCall(args, scope);
   let cwd = scope.cwd;
   let i = 0;
+  // (Review 8, round 18, Mythos: each `-C` was resolved from the one before as text, so a chain through a link,
+  // `git -C sub -C link/../lnk status`, ran git in a repository outside (reproduced with git): a second `-C`, or
+  // one whose walk crosses a link or holds a glob, is the decider's.)
+  let moves = 0;
   for (; i < args.length && args[i].startsWith("-"); i++) {
     const a = args[i];
     if (a === "--version" || a === "--help" || a === "-h" || a === "-v") return verdict;
+    if (a === "-C") {
+      const value = args[i + 1] ?? "";
+      if (++moves > 1) return worst(verdict, classify("git moves twice with -C, which leaves the repository it works in unknown"));
+      const filled = cwd === undefined ? value : value.replace(/^(\$PWD|\$\{PWD\})(?=\/|$)/, cwd).replace(/^~\+(?=\/|$)/, cwd).replace(/^~(?=\/|$)/, HOME);
+      if (/[$`*?[]/.test(filled) || /^~/.test(filled) || (cwd !== undefined && walkCrossesLink(cwd, filled) !== false)) return worst(verdict, classify(`git -C ${value} goes through a link, a glob or a word built at run time, which leaves the repository it works in unknown`));
+    }
     if (a === "-C") cwd = cwd === undefined ? undefined : resolveWord(args[i + 1] ?? "", { ...scope, cwd });
     if (/^(-C|-c|--git-dir|--work-tree|--namespace|--attr-source|--config-env)$/.test(a)) i++;
   }
@@ -6188,6 +6198,26 @@ const isSymlinkAt = (p: string) => {
     return false;
   }
 };
+// Whether a directory option's value, walked part by part from `from` as the kernel walks it, crosses a link;
+// undefined where `from` cannot be placed.
+export function walkCrossesLink(from: string, value: string): boolean | undefined {
+  let walkAt: string;
+  try {
+    walkAt = value.startsWith("/") ? "/" : fs.realpathSync(from);
+  } catch {
+    return undefined;
+  }
+  for (const part of value.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      walkAt = path.dirname(walkAt);
+      continue;
+    }
+    walkAt = path.join(walkAt, part);
+    if (isSymlinkAt(walkAt)) return true;
+  }
+  return false;
+}
 function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, dotMatch = true, nestedGitSkipped = true): string | null | undefined {
   let budget = 20000;
   for (const w of spellings) {
@@ -7397,6 +7427,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 159, Neon: `~` is the home directory to bash and to the tools, not a directory here,
       // `make -C ~/proj/sub -f ../../out/Makefile`: a directory starting with `~` is not placed.)
       if (/[$`]/.test(value) || /^~/.test(value) || dyn(at)) return classify(`${name} moves to ${value}, a directory named at run time, before it reads its other paths`);
+      // (Round 18, Mythos: a glob there is walked by the kernel as bash expands it, `make -C sub/l?nk/.. -I lnk`
+      // through the link `sub/link` (reproduced with make): the decider's, quoted too.)
+      if (/[*?[]/.test(value)) return classify(`${name} moves to ${value}, a directory named by a glob, before it reads its other paths`);
       // The directory itself is a path as before, read from where the call stands.
       const own = projectToolPlaces(name, [value], { ...scope, cwd }, () => false);
       if (own && own.action !== "allow") return own;
@@ -7408,21 +7441,12 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 3, Sol: walked part by part from where the tool stands, as the kernel walks it, before a `..` can undo
       // the link, `make -Csub/link/.. -f lnk/Makefile`: any part that is a link is the decider's.)
       const next = path.resolve(cwd, value);
-      let walkAt: string;
-      try {
-        walkAt = value.startsWith("/") ? "/" : fs.realpathSync(cwd);
-      } catch {
-        return classify(`${name} moves to ${value} from a directory the check cannot place`);
-      }
-      for (const part of value.split("/")) {
-        if (part === "" || part === ".") continue;
-        if (part === "..") {
-          walkAt = path.dirname(walkAt);
-          continue;
-        }
-        walkAt = path.join(walkAt, part);
-        if (isSymlinkAt(walkAt)) return classify(`${name} moves to ${value}, through a link, before it reads its other paths`);
-      }
+      const crosses = walkCrossesLink(cwd, value);
+      if (crosses === undefined) return classify(`${name} moves to ${value} from a directory the check cannot place`);
+      if (crosses) return classify(`${name} moves to ${value}, through a link, before it reads its other paths`);
+      // (Round 18, Mythos: go reads a `.go` file operand where `-C` moves it, `go run -C sub/a/b x.go`, but the
+      // change-time check reads it where the call stands: the decider's.)
+      if (name === "go" && args.some((w, j) => j > at && !w.startsWith("-") && /\.go$/.test(w))) return classify(`go moves to ${value} before it reads its .go files, which the change-time check reads where the call stands`);
       cwd = next;
       if (sep) k++;
     }

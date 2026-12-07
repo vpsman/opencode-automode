@@ -93,6 +93,17 @@ one more spelling.
   credential ask; a directory option crossing a link makes a firm ask (`make -C link -f AGENTS.md`) the decider's.
 - Round 17 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, no score): no fix. Notes left: `ninja -t browse` starts
   ninja's local HTTP server (README Known gaps, network); `ninja -t msvc -- ...` (a Windows-only tool).
+- Round 18 (Mythos 7): a glob in a build tool's directory option was walked as text (`make -C sub/l?nk/.. -I lnk`,
+  through the link `sub/link`, reproduced with make; main 9b29418 too): any make, ninja, go or ctest directory value
+  holding `*`, `?` or `[` is the decider's, quoted too, and so is one in the global-options re-check (`cargo -C
+  sub/l?nk/..`), with that re-check's value walked for a link as the loop does. Each git `-C` was resolved from the one
+  before as text (`git -C sub -C link/../lnk status` ran an outside repository's fsmonitor, reproduced with git): a
+  second `-C`, or one whose walk crosses a link or still holds `$`, a backtick, a glob or `~user` after `$PWD` and `~/`
+  are filled in, is the decider's (accepted over-asks: `git -C <in-project link>`, `git -C sub -C link`, `git -C
+  l/.. checkout main`, `make -C s?c`, which earlier tests allowed). linkedReads' "as written" verdict
+  is the live reading, not judgeAt's both-ways one, which had switched its walked-path check off beside a `$PWD` word
+  (`git -C "$PWD" -C sub/link/../lnk status`, a regression from main 9b29418 since round 0). go reads a `.go` operand
+  where `-C` moves it, past the change-time check (`go run -C sub/a/b x.go`; main 9b29418 too): the decider's.
 
 ## Review 7: closed before its first round (main 9b29418)
 

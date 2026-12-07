@@ -3249,7 +3249,9 @@ describe("r4 19, second pass: a directory the check cannot place, and a link bef
     "cd -P r4-19b/l/.. && git checkout notes.md",
     "git -C r4-19b/l -C .. checkout notes.md",
   ]);
-  expectR4("19b", "allow", ["(cd r4-19b/build && git status)", "git -C r4-19b/l/.. checkout main", "(cd r4-19b && git checkout -b r4-19b-new)"]);
+  // (Review 8, round 18, Mythos: a git `-C` whose walk crosses a link is the decider's, an accepted over-ask.)
+  expectR4("19b", "classify", ["git -C r4-19b/l/.. checkout main"]);
+  expectR4("19b", "allow", ["(cd r4-19b/build && git status)", "(cd r4-19b && git checkout -b r4-19b-new)"]);
   // (B5: pushd is outside the shape: the model.)
   expectR4("19b", "classify", ["pushd r4-19b/build && git log -1"]);
   // B3c: bash's `cd r4-19b/l/..` is `r4-19b` (bash 5.2.37), where no notes.md is: a branch name.

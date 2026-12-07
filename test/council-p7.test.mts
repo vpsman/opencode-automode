@@ -4528,7 +4528,9 @@ test("round 305 (Mythos): a glob in a project holding a link out, and a write ta
   fs.symlinkSync(tmp, path.join(repo, "lnk"));
   try {
     for (const c of ["make -C l?k", "make -C lnk*", "make --directory=l?k", "nice make -C l?k", "cargo run --manifest-path l?k/Cargo.toml", "gcc -Il?k a.c", "cmake -S l?k -B build", "eslint 'l?k/**/*.js'", "prettier --write 'l?k/*.ts'"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["make", "eslint src", "go build ./...", "prettier --write 'src/*.ts'", "make -C s?c"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["make", "eslint src", "go build ./...", "prettier --write 'src/*.ts'"]) assert.equal(await decide(c), "allow", c);
+    // (Review 8, round 18, Mythos: a glob in a directory option is the decider's, an accepted over-ask.)
+    assert.notEqual(await decide("make -C s?c"), "allow");
   } finally {
     fs.rmSync(path.join(repo, "lnk"), { force: true });
     fs.rmSync(tmp, { recursive: true, force: true });
