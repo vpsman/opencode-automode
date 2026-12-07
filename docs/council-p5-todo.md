@@ -78,6 +78,12 @@ one more spelling.
   after `go` or its subcommand, is the decider's (accepted over-ask: `ctest -j4 --test-dir b`); the group expansion
   counts every step, not only finished spellings. Note left: past either budget a hidden `.env` is the decider's
   plain ask, not a credential ask.
+- Round 15 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol gave no score, its passes narrowed to ordinary decisions, so it
+  advises and does not vote, the maintainer's choice): no fix. Notes left: a pipeline or list with no right-hand
+  command (`printf x |`, `ls &&`) allows (bash refuses the whole text before it runs anything; main 9b29418 too);
+  ctest opens `--output-log`/`-O` where the call stands before it moves to `--test-dir`, so a relative log path is
+  read from the wrong place (the sandbox holds the write; main 9b29418 too); round 14's 5,000-group test word takes
+  seconds to decide.
 
 ## Review 7: closed before its first round (main 9b29418)
 
