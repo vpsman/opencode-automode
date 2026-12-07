@@ -7379,6 +7379,11 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       const before = args[k - 1] ?? "";
       if (takesNext.test(before) && !(makeLike && MAKE_LONG_ALONE.test(before)) && !(name === "ctest" && CTEST_ALONE.test(before))) return classify(`${name} ${a} may be the value of ${before}, which leaves where it moves unknown`);
       if (name === "go" && !(k === 0 || (k === 1 && !args[0].startsWith("-")))) return classify(`go reads ${a} as a directory only as its first word or its subcommand's, which leaves where it moves unknown`);
+      // (Round 16, Mythos: cargo takes `-C` only before its subcommand, on nightly; after it, `cargo run x -C sub
+      // ../o/cfg.toml`, the word is the program's and cargo stays (reproduced with cargo): any cargo `-C` is the decider's.
+      // And ninja hands every word after `-t <tool>` to that tool, `ninja -t clean -C sub`: one after `-t` is too.)
+      if (name === "cargo") return classify(`cargo reads ${a} as a directory only before its subcommand, on nightly, which leaves where it moves unknown`);
+      if (name === "ninja" && args.slice(0, k).some((w) => /^-[A-Za-z]*t/.test(w))) return classify(`ninja hands ${a} to the tool \`-t\` names, which leaves where it moves unknown`);
       const at = sep ? k + 1 : k;
       if (value === undefined) break;
       // (Review 8, round 13, Opus: a separate value that is itself an option word, `ctest -E --test-dir --test-dir ../x`,

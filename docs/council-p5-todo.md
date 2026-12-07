@@ -84,6 +84,12 @@ one more spelling.
   ctest opens `--output-log`/`-O` where the call stands before it moves to `--test-dir`, so a relative log path is
   read from the wrong place (the sandbox holds the write; main 9b29418 too); round 14's 5,000-group test word takes
   seconds to decide.
+- Round 16 (Mythos 8): a `-C` among `cargo run`'s program words was read as cargo moving (`cargo run x -C sub
+  ../o/cfg.toml`, `cargo run --manifest-path ../o/Cargo.toml x -C sub`, reproduced with cargo; a regression from main
+  9b29418 since review 7's round 81): cargo takes `-C` only before its subcommand, on nightly, so any cargo `-C` is
+  the decider's (accepted over-ask: `cargo run x -C dir`); and a ninja directory option after `-t` (handed to the
+  tool) is too. Notes left: a run-time script argument's plain glob (`".en*$U"`) is the decider's classify, not a
+  credential ask; a directory option crossing a link makes a firm ask (`make -C link -f AGENTS.md`) the decider's.
 
 ## Review 7: closed before its first round (main 9b29418)
 

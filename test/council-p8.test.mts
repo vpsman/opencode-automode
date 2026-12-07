@@ -296,3 +296,8 @@ test("review 8, round 14 (Opus, Sol): a go, cargo or ctest directory option anot
   const deep = `pnpm run dev -- "${"@(a)".repeat(5000)}.env$U"`;
   assert.notEqual(await decide(deep), "allow", "a long run of one-alternative groups stops at the budget");
 });
+
+test("review 8, round 16 (Mythos): a cargo -C is the decider's; a ninja directory option after -t", async () => {
+  for (const c of ["cargo run x -C sub ../O/cfg.toml", "cargo run --manifest-path ../O/Cargo.toml x -C sub", "cargo run x -Csub ../O/cfg.toml", "cargo run x -C=sub ../O/cfg.toml", "cargo +stable run x -C sub ../O/cfg.toml", "ninja -t clean -C sub/build"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["cargo build", "cargo test foo", "ninja -C sub/build", "ninja -C sub/build -t clean", "go test -C sub/a ./..."]) assert.equal(await decide(c), "allow", c);
+});
