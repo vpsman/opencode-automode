@@ -174,6 +174,13 @@ one more spelling.
   same lookup, `rustc -L sub/a/b -l static:+verbatim=g/hosts.yml main.rs` (both reproduced, lld printing the file's
   line; main 9b29418 too): a compiler's separate `-l`, and a rustc `-l` value holding `:` or `+`, are the decider's.
   Note left: `cmake -DCMAKE_BUILD_TYPE=$build` asks where `"$build"` allows (over-ask, Sol 6.2).
+- Round 31 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol advisory, 10): a plain `-lNAME` looks `libNAME.so`/`.a` up along
+  `-L` too, `gcc -fuse-ld=lld -Lsub/a/b -lenv -o app main.c` with `sub/a/b/libenv.so` a link to a `.env` printed it
+  (reproduced with lld; main 9b29418 too), and rustc's `-L dir -l env`: where a compiler (behind ccache too) or rustc
+  names a library (`-l`, rustc's `--extern`), each `-L` directory is read, and one named at run time or by a
+  pattern, reached through a link, unreadable, too large, or holding any entry that is a link or neither a file nor
+  a directory, is the decider's. And clang's `-resource-dir` (Opus's note: it reads fixed names under it). Search
+  path variables (`LIBRARY_PATH`, `CPATH`) were already the decider's (not plain variables).
 
 ## Review 7: closed before its first round (main 9b29418)
 

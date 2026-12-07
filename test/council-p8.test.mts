@@ -408,3 +408,17 @@ test("review 8, round 30 (Opus): gcc's separate -l and rustc's -l modifiers, whi
   for (const c of ["gcc -fuse-ld=lld -Lsub/a/b -l :g/hosts.yml -o app main.c", "gcc -Lsub/a/b -l :g/hosts.yml -o app main.c", "clang -Lsub/a/b -l :g/hosts.yml -o app main.c", "g++ -L sub/a/b -l :s/known -o app main.c", "rustc -L sub/a/b -l static:+verbatim=g/hosts.yml main.rs", "rustc -L sub/a/b -l dylib:+verbatim=g/hosts.yml main.rs", "rustc -L sub/a/b -lstatic:+verbatim=g/hosts.yml main.rs", "rustc -L sub/a/b -l+verbatim=g/hosts.yml main.rs"]) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["gcc -Lsub/a/b -lm -o app main.c", "rustc -L sub/a/b -l static=foo main.rs", "rustc -O main.rs"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 31 (Opus, Sol): a plain -lNAME looks libNAME up along -L, where a link may stand", async () => {
+  fs.mkdirSync(path.join(repo, "libs"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "libs/libok.a"), "!<arch>\n");
+  fs.symlinkSync("../.env", path.join(repo, "sub/a/b/libenv.so"));
+  fs.symlinkSync(outside, path.join(repo, "sub/a/b/libfoo.so"));
+  try {
+    for (const c of ["gcc -fuse-ld=lld -Lsub/a/b -lenv -o app main.c", "gcc -fuse-ld=lld -Lsub/a/b -lfoo -o app main.c", "clang -fuse-ld=lld -L sub/a/b -lenv -o app main.c", "gcc -Lsub/a/b -static -lbar -o app main.c", "ccache gcc -Lsub/a/b -lfoo -o app main.c", "rustc -L sub/a/b -l env main.rs", "rustc -L native=sub/a/b -l env main.rs", "rustc -L sub/a/b --extern foo main.rs", 'gcc -L"$D" -lfoo -o app main.c', "clang -resource-dir sub/a/b -fsanitize=address -o app main.c"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["gcc -Llibs -lok -o app main.c", "gcc -Lsub/a/b -o app main.c", "rustc -L libs -l static=ok main.rs", "gcc -lm -o app main.c"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["sub/a/b/libenv.so", "sub/a/b/libfoo.so"]) fs.rmSync(path.join(repo, f), { force: true });
+    fs.rmSync(path.join(repo, "libs"), { recursive: true, force: true });
+  }
+});
