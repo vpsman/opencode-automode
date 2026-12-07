@@ -46,6 +46,12 @@ one more spelling.
   a literal `$NAME` in a project tool's word, or a `python -m` tool's, whose name the checks fill in (`PWD`, `HOME`, a
   name the call sets, a name the environment holds) is the decider's; one they leave as text (`'$ORIGIN'`,
   `'-X main.v=$v'`) is read as it stands.
+- Round 9 (Opus 8, Sol 7): tar's `-C` after an option that takes `--` as its value (`tar --exclude -- -C sub ...`) is
+  read; a literal `${` in a project tool's word, and a literal `$` name the checks fill in in any program's own word
+  (`'$PWD/node_modules/.bin/prettier'` through a link named `$PWD`, reproduced in bash; main 9b29418 too), are the
+  decider's; a value whose trimmed punctuation is part of a name there (`gcc -include 't/sub/{id}'`) is read whole too.
+  Left: a redirect to a literal `'$PWD/...'` through such a link is placed filled in (the sandbox holds `.git`
+  read-only at run time).
 
 ## Review 7: closed before its first round (main 9b29418)
 

@@ -201,3 +201,22 @@ test("review 8, round 8 (Opus, Sol, closed bluntly): a literal `$` name in a pro
   for (const c of ["cargo run -- --config='k/$USER'", "cargo run -- 't/sub/$USER.test.ts'", "cargo run -- 't/sub/$LANG.test.ts'", "python3 -m pytest 't/sub/$HOME.py'", "nice python3 -m pytest 't/sub/$PWD.py'"]) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["go test -run 'Test$' ./...", "npm test -- -t 'costs $5'", "bash -c 'echo $HOME'", "git commit -m 'x $y'", "gcc -Wl,-rpath,'$ORIGIN' a.c", "go build -ldflags '-X main.v=$v' .", "cargo run -- 'a$b'"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 9 (Sol, Opus): tar past an option's `--`, a literal `${`, a trimmed name, a literal `$PWD` program", async () => {
+  const home = path.join(base, "home-r9");
+  fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".ssh/known"), "PRIVATE\n");
+  fs.writeFileSync(path.join(home, "h.h"), "");
+  fs.mkdirSync(path.join(home, "node_modules/.bin"), { recursive: true });
+  fs.writeFileSync(path.join(home, "node_modules/.bin/prettier"), "#!/bin/sh\n", { mode: 0o755 });
+  fs.symlinkSync(path.join(home, ".ssh"), path.join(repo, "sub/a/b/k"));
+  fs.symlinkSync(path.join(home, ".ssh/known"), path.join(repo, "t/sub/${id}"));
+  fs.symlinkSync(path.join(home, "h.h"), path.join(repo, "t/sub/{id}"));
+  fs.symlinkSync(home, path.join(repo, "$PWD"));
+  try {
+    for (const c of ["tar --exclude -- -C sub/a/b -cf - k/known", "cargo run -- --config='t/sub/${id}'", "gcc -include 't/sub/{id}' a.c", "'$PWD/node_modules/.bin/prettier' --check ."]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["tar --exclude x -czf o.tgz sub", "gcc -Wl,-rpath,'$ORIGIN' a.c"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["sub/a/b/k", "t/sub/${id}", "t/sub/{id}", "$PWD"]) fs.rmSync(path.join(repo, f), { force: true });
+  }
+});

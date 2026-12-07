@@ -905,7 +905,8 @@ function movedDirs(name: string, args: string[], scope: Scope): { dirs: string[]
       else if (/^(-c|--git-dir|--work-tree|--namespace|--attr-source|--config-env)$/.test(a)) k++;
       continue;
     }
-    if (a === "--") break;
+    // (Round 9, Sol: an option may take `--` as its value, `tar --exclude -- -C sub ...`: a `-C` after it is read too.)
+    if (a === "--") continue;
     if (a === "-C" || a === "--directory") move(args[++k]);
     else if (/^-C./.test(a)) move(a.slice(2));
     else if (/^--directory=/.test(a)) move(a.slice(a.indexOf("=") + 1));
@@ -5015,7 +5016,12 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // read as it stands.)
   const toolCall = PROJECT_TOOLS.has(name) || (/^python3?(\.\d+)?$/.test(name) && args[0] === "-m");
   const filledIn = (n: string) => n === "PWD" || n === "HOME" || !!scope.vars?.has(n) || process.env[n] !== undefined;
-  if (toolCall && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && [...a.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => filledIn(m[1])))) verdict = worst(verdict, classify(`${name} is given a literal \`$\` name, which the checks would read filled in`));
+  // (Round 9, Sol, Opus: and a literal `${`, whose braces the value reading trims, `--config='t/sub/${id}'`; and the
+  // program word itself, of any program, `'$PWD/node_modules/.bin/prettier'` run through a link named `$PWD`,
+  // reproduced in bash.)
+  const litName = (a: string) => a.includes("${") || [...a.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => filledIn(m[1]));
+  if (!!cmd.litDollar?.[offset] && litName(argv[0])) verdict = worst(verdict, classify(`runs ${argv[0]}, a literal \`$\` name the checks would read filled in`));
+  if (toolCall && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && litName(a))) verdict = worst(verdict, classify(`${name} is given a literal \`$\` name, which the checks would read filled in`));
   // The same command with fewer words at the front, keeping what is known of each word.
   const tail = (inner: string[], extra: boolean[] = []): Simple => ({ argv: [...inner, ...extra.map(() => "$()")], out: [], dyn: [...inner.map((_, k) => cmd.dyn?.[cmd.argv.length - inner.length + k] ?? /[$`]/.test(inner[k])), ...extra], glob: inner.map((_, k) => cmd.glob?.[cmd.argv.length - inner.length + k] ?? false), litDollar: inner.map((_, k) => cmd.litDollar?.[cmd.argv.length - inner.length + k] ?? false), next: cmd.next, nested: cmd.nested });
 
@@ -7535,7 +7541,11 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // (Round 6, Opus: and with the quotes and brackets a tool parses off a structured value,
   // meson's `['-I../inc']`, jest's `{"rootDir":"/x"}`, pytest's `src '/x'`, split on `:` too.)
   const read = (v: string, depth: number, full: boolean, self: boolean): void => {
+    const untrimmed = v;
     v = v.replace(/^[\[\]{}'"]+|[\[\]{}'"]+$/g, "");
+    // (Round 9, Sol: a name holding the punctuation trimmed here, `gcc -include 't/sub/{id}'`, is read whole too where it
+    // names something there.)
+    if (untrimmed !== v && scope.cwd !== undefined && !/^-/.test(untrimmed) && (fs.existsSync(path.resolve(scope.cwd, untrimmed)) || isSymlinkAt(path.resolve(scope.cwd, untrimmed)))) words.add(untrimmed);
     if (!v || depth > 6) return;
     // (Round 265, Opus: node runs a `./`, `../` or `/` module specifier through the URL parser too, which decodes `%XX`,
     // `--import ./%2e%2e/evil.mjs` is `../evil.mjs`, reproduced with npm and node: a JS runner's word with an escape is
