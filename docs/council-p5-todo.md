@@ -142,6 +142,11 @@ one more spelling.
   to an interpreter, `node sub` running a changed `sub/index.js`, and a changed manifest or config named by an
   option (`cargo run --manifest-path`, `mypy --config-file`), get no change-time check (README lists the covered
   forms); `git -C sub grep 'foo.*bar'` is a firm ask (over-ask).
+- Round 26 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol advisory, 10 on its probes): round 25 missed `-Wp,--include=k/known`
+  and `-Wp,--include,k/known` (cc1 takes `--include`) and a response file handed to the preprocessor, `-Wp,@opts`
+  (all reproduced with gcc 14), and shred's option built at run time, `opt=--random-source=.env; shred "$opt" a.txt`:
+  any `-Wp,` or `-Xpreprocessor` word, a `-W?,` word naming an include or a response file, and any shred word built at
+  run time are the decider's. Note left: `shuf --random-source=.env` shows a few bits of the file in its order.
 
 ## Review 7: closed before its first round (main 9b29418)
 

@@ -5032,10 +5032,13 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // `--include` in any spelling, `-Wp,` and `-Xpreprocessor` included, or a response file, `@opts`, that may hold
   // them, is the decider's.)
   const compiler = /^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+)(-\d+(\.\d+)*)?$/;
-  if ((compiler.test(name) || (name === "ccache" && compiler.test(path.basename(args.find((a) => !a.startsWith("-")) ?? "")))) && args.some((a) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || (/^-W[a-z],/.test(a) && /,-(include|imacros)/.test(a)) || a.startsWith("@"))) verdict = worst(verdict, classify(`${name} is given a forced include or a response file, which it may look up along its include chain, where the check does not read it`));
+  if ((compiler.test(name) || (name === "ccache" && compiler.test(path.basename(args.find((a) => !a.startsWith("-")) ?? "")))) && args.some((a) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || (/^-W[a-z],/.test(a) && /include|imacros|@/.test(a)) || /^-Wp,|^-Xpreprocessor$/.test(a) || a.startsWith("@"))) verdict = worst(verdict, classify(`${name} is given a forced include or a response file, which it may look up along its include chain, where the check does not read it`));
   // (Round 25, Mythos's note: shred copies its `--random-source` file's bytes into its target, a names-only tool
   // otherwise: the decider's.)
-  if (name === "shred" && args.some((a) => a.startsWith("--ra"))) verdict = worst(verdict, classify(`shred copies the bytes of its --random-source file into its target`));
+  // (Round 26, Opus, Sol: and `-Wp,--include=k/known`, `-Wp,@opts`, reproduced with gcc 14: any `-Wp,` or
+  // `-Xpreprocessor` word, and a `-W?,` word naming an include or a response file; and shred's option built at run
+  // time, `opt=--random-source=.env; shred "$opt" a.txt`: any shred word built at run time.)
+  if (name === "shred" && args.some((a, k) => a.startsWith("--ra") || dyn(k))) verdict = worst(verdict, classify(`shred copies the bytes of its --random-source file into its target`));
   if ((name === "git" || tarAdds) && movedDirs(name, args, scope).dirs.length > 0 && args.some((a, k) => !/^(-C|--directory)$/.test(args[k - 1] ?? "") && !/^(-C|--directory=)/.test(a) && (/[$`*?[]/.test(a) || dyn(k)))) verdict = worst(verdict, classify(`${name} moves with -C before it reads a word the check cannot place there`));
   // (Round 4, Sol: and a literal `$name` whose name the call sets, `id=local; go run 't/sub/$id.go'`, which the place
   // reading would fill in.)
