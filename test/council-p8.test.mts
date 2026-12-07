@@ -277,3 +277,15 @@ test("review 8, round 12 (Opus, Sol): a make long option in any spelling that ma
     assert.match(d.reason, /credential/, c);
   }
 });
+
+test("review 8, round 13 (Opus, Sol): a directory option's separate value that is an option word; a group value past the budget", async () => {
+  for (const c of ["ctest -E --test-dir --test-dir ../x", "ctest -R --test-dir --test-dir sub", "make -C -C sub/build", "ninja -C -t sub/build"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["ctest --test-dir sub/build", "ctest -R x --test-dir sub/build", "make -C sub/build", "ninja -C sub/build"]) assert.equal(await decide(c), "allow", c);
+  const many = `pnpm run dev -- "${"@(a|b)".repeat(30)}.env$U"`;
+  const started = Date.now();
+  assert.notEqual(await decide(many), "allow", many);
+  assert.ok(Date.now() - started < 5000, "the group expansion stops at its budget");
+  const d = await decideShell(guard, new SessionState(repo), repo, 'pnpm run dev -- "@(.env)$U"');
+  assert.equal(d.effect, "ask");
+  assert.match(d.reason, /credential/);
+});

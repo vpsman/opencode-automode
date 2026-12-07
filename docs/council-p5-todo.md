@@ -66,6 +66,11 @@ one more spelling.
   make): any long option word with no `=` but make's exact flags and attached-value options is read as taking it
   (accepted over-ask: an abbreviated flag, `make --sil -C dir`); `*(...)` and `?(...)` meet the credential check with
   the empty alternative too.
+- Round 13 (Opus 8, Sol 10 on a narrowed pass, GPT-6.2 Sol): an option's value may be a directory option word,
+  `ctest -E --test-dir --test-dir ../x`, which hid the real move (the loop read the first as the move and skipped the
+  second): a separate directory-option value that starts with `-` is the decider's for every tool in the loop
+  (accepted over-ask: `make -C -C dir`); Sol's note, the extglob group expansion had no budget (`@(a|b)` thirty times):
+  it stops at 1,000 spellings as the brace expansion does, and the value's glob sends it to the decider.
 
 ## Review 7: closed before its first round (main 9b29418)
 

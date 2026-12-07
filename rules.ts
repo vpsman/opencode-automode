@@ -7374,6 +7374,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       if (takesNext.test(args[k - 1] ?? "") && !(makeLike && MAKE_LONG_ALONE.test(args[k - 1] ?? ""))) return classify(`${name} ${a} may be the value of ${args[k - 1]}, which leaves where it moves unknown`);
       const at = sep ? k + 1 : k;
       if (value === undefined) break;
+      // (Review 8, round 13, Opus: a separate value that is itself an option word, `ctest -E --test-dir --test-dir ../x`,
+      // where `-E` takes the first `--test-dir` and the second moves: the decider's, for every tool here.)
+      if (sep && value.startsWith("-")) return classify(`${name} ${a} is given ${value}, an option word, which leaves where it moves unknown`);
       // (Round 84, Sol: ctest and ninja keep the last directory, read from where the call stands;
       // only make moves once per option. A second one elsewhere is the decider's.)
       if (!makeLike && moves++ > 0) return classify(`${name} names its directory twice`);
@@ -7707,11 +7710,25 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 11, Opus: and an extglob or a `(a|b)` group, `"@(.env)$U"`, `"(.en|x)v$U"`: each alternative of the
       // innermost groups too.)
       // (Round 12, Opus: `*(...)` and `?(...)` match nothing too.)
-      const groupAlts = (v: string): string[] => {
+      // (Round 13, Sol: with a budget, as the brace expansion has, `@(a|b)@(a|b)...`; past it the value is not read
+      // here, and its glob sends it to the decider below.)
+      const groupAlts = (v: string, budget = { n: 0 }): string[] | undefined => {
         const m = /([@+!*?]?)\(([^()]*)\)/.exec(v);
-        return m ? [...m[2].split("|"), ...(/[*?]/.test(m[1]) ? [""] : [])].flatMap((alt) => groupAlts(v.slice(0, m.index) + alt + v.slice(m.index + m[0].length))) : [v];
+        if (!m) return ++budget.n > 1000 ? undefined : [v];
+        const out: string[] = [];
+        for (const alt of [...m[2].split("|"), ...(/[*?]/.test(m[1]) ? [""] : [])]) {
+          const more = groupAlts(v.slice(0, m.index) + alt + v.slice(m.index + m[0].length), budget);
+          if (!more) return undefined;
+          out.push(...more);
+        }
+        return out;
       };
-      const spellings = value && /[{(]/.test(value) ? [...new Set(groupAlts(value).flatMap((g) => (/[{]/.test(g) ? toolGlobSpellings(g) ?? [] : [g])))] : [];
+      const spellingsOf = (v: string): string[] => {
+        const out = new Set<string>();
+        for (const g of groupAlts(v) ?? []) for (const s of /[{]/.test(g) ? toolGlobSpellings(g) ?? [] : [g]) if (out.add(s).size > 1000) return [];
+        return [...out];
+      };
+      const spellings = value && /[{(]/.test(value) ? spellingsOf(value) : [];
       const braceSecret = spellings.flatMap((alt) => alt.split(/[\s,;]+/)).map((part) => (part ? secretIn(part, scope) ?? shortTailSecret(part, scope) ?? globSecret(part, scope) : undefined)).find(Boolean);
       if (braceSecret) return criticalAsk(`${name} reads a credential file: ${braceSecret}`);
       if (value === undefined) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time whose value the check cannot read`);
