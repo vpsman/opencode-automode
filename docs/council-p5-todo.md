@@ -147,6 +147,12 @@ one more spelling.
   (all reproduced with gcc 14), and shred's option built at run time, `opt=--random-source=.env; shred "$opt" a.txt`:
   any `-Wp,` or `-Xpreprocessor` word, a `-W?,` word naming an include or a response file, and any shred word built at
   run time are the decider's. Note left: `shuf --random-source=.env` shows a few bits of the file in its order.
+- Round 27 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10): clang's joined `-Xclang=` spelling,
+  `clang -Isub/a/b -Xclang=-include -Xclang=k/config -E main.c`, and `-Xclang=-load` (a plugin; main 9b29418 too),
+  and gcc's `--for-linker=@opts`. Closed bluntly as the compiler's pass-through spellings kept circling (rounds 25-27):
+  any `-X…` word, any `-Wp,` word, a `-W?,` or `--for-linker`/`--for-assembler` word naming an include, and any word
+  holding `@` are the decider's (accepted over-ask: `-Xlinker -O1`); a plain linker flag, `-Wl,-z,relro`, keeps its
+  reading. shred's run-time reason now says the word may be `--random-source` (Sol 6.2).
 
 ## Review 7: closed before its first round (main 9b29418)
 

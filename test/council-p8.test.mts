@@ -386,5 +386,10 @@ test("review 8, round 25 (Mythos): a compiler's forced include, which it looks u
 
 test("review 8, round 26 (Opus, Sol): -Wp, spellings of a forced include or a response file; shred's option built at run time", async () => {
   for (const c of ["gcc -Isub/a/b -Wp,--include=k/known -E main.c", "gcc -Isub/a/b -Wp,--include,k/known -E main.c", "clang -Isub/a/b -Wp,--include=k/known -E main.c", "gcc -Wp,@opts -E main.c", "ccache gcc -Wp,@opts -fsyntax-only main.c", "gcc -Wp,-MD,x.d -c main.c", "gcc -Xpreprocessor -foo -c main.c", "opt=--random-source=.env; shred \"$opt\" -x -n1 -s8 a.txt", "opt=--random-source; shred \"$opt\" .env -x -n1 -s8 a.txt"]) assert.notEqual(await decide(c), "allow", c);
-  for (const c of ["gcc -Wall -Wextra -c main.c", "gcc -Wl,-O1 -o app main.c"]) assert.equal(await decide(c), "allow", c);
+  for (const c of ["gcc -Wall -Wextra -c main.c"]) assert.equal(await decide(c), "allow", c);
+});
+
+test("review 8, round 27 (Opus): a compiler's pass-through words, clang's -Xclang= among them, closed bluntly", async () => {
+  for (const c of ["clang -Isub/a/b -Xclang=-include -Xclang=k/config -E main.c", "clang -Isub/a/b -Xclang=-imacros -Xclang=k/config -E main.c", "clang++ -Isub/a/b -Xclang=-include-pch -Xclang=k/config -c main.c", "ccache clang -Isub/a/b -Xclang=-include -Xclang=k/config -E main.c", "clang -Xclang=-load -Xclang=./p.so -c main.c", "gcc --for-linker=@opts -o app main.c", "gcc --for-assembler=@opts -c main.c", "gcc -Xlinker -O1 -o app main.c", "gcc -Wa,--include=k/config -c main.c"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["gcc -O2 -Wall -Werror -std=c11 -Isub/a/b -c main.c", "clang -g -o app main.c", "gcc -Wl,-O1 -o app main.c"]) assert.equal(await decide(c), "allow", c);
 });
