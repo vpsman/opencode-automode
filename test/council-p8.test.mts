@@ -259,3 +259,21 @@ test("review 8, round 11 (Sol, Opus): an option value that may swallow a directo
   }
   for (const c of ["make -j4 -C sub/build", "make -s -C sub/build", "tar -C sub -czf o.tgz a"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 12 (Opus, Sol): a make long option in any spelling that may take the directory option as its value", async () => {
+  const home = path.join(base, "home-r12");
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(home, "Makefile"), "all:\n\ttrue\n");
+  fs.symlinkSync(home, path.join(repo, "sub/a/b/lnk"));
+  try {
+    for (const c of ["make --old --directory=sub -C sub/a/b -f lnk/Makefile", "make --wh -C -C sub/a/b -f lnk/Makefile", "make --jobserver-auth --directory=sub -C sub/a/b -f lnk/Makefile", "make --old-f --directory=sub -C sub/a/b -f lnk/Makefile", "make --include-d --directory=sub -C sub/a/b -f lnk/Makefile"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "sub/a/b/lnk"), { force: true });
+  }
+  for (const c of ["make --no-print-directory -C sub/build", "make --silent -C sub/build", "make -j4 -C sub/build"]) assert.equal(await decide(c), "allow", c);
+  for (const c of ['pnpm run dev -- "*(x).env$U"', 'pnpm run dev -- "?(x).env$U"']) {
+    const d = await decideShell(guard, new SessionState(repo), repo, c);
+    assert.equal(d.effect, "ask", c);
+    assert.match(d.reason, /credential/, c);
+  }
+});

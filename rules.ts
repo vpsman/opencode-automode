@@ -7366,8 +7366,12 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       if (!sep && !cluster && !long && !eq) continue;
       // (Review 8, round 11, Sol: a directory option that the option before it may take as its value, `make -o
       // --directory=sub -C sub/a/b`, `make -o -C -C sub/a/b`: the decider's.)
-      const takesNext = makeLike ? /^(-[A-Za-z]*[fIoWEC]|--(file|makefile|include-dir|old-file|assume-old|new-file|assume-new|what-if|eval|directory))$/ : name === "ninja" ? /^-[A-Za-z]*[fCjkldtw]$/ : /(?!)/;
-      if (takesNext.test(args[k - 1] ?? "")) return classify(`${name} ${a} may be the value of ${args[k - 1]}, which leaves where it moves unknown`);
+      // (Round 12, Opus, Sol: and a long option in any other spelling, a prefix GNU make accepts, `--old`, `--what`,
+      // or one that takes a value, `--jobserver-auth`: any long option word with no `=` but make's exact flags and the
+      // ones whose value only comes attached.)
+      const MAKE_LONG_ALONE = /^--(always-make|environment-overrides|help|ignore-errors|keep-going|check-symlink-times|just-print|dry-run|recon|print-data-base|question|no-builtin-rules|no-builtin-variables|silent|quiet|no-silent|no-keep-going|stop|touch|trace|version|print-directory|no-print-directory|warn-undefined-variables|debug|jobs|load-average|max-load|output-sync|shuffle)$/;
+      const takesNext = makeLike ? /^(-[A-Za-z]*[fIoWEC]|--[^=]+)$/ : name === "ninja" ? /^-[A-Za-z]*[fCjkldtw]$/ : /(?!)/;
+      if (takesNext.test(args[k - 1] ?? "") && !(makeLike && MAKE_LONG_ALONE.test(args[k - 1] ?? ""))) return classify(`${name} ${a} may be the value of ${args[k - 1]}, which leaves where it moves unknown`);
       const at = sep ? k + 1 : k;
       if (value === undefined) break;
       // (Round 84, Sol: ctest and ninja keep the last directory, read from where the call stands;
@@ -7702,9 +7706,10 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 2, Opus: each alternative read as a written list is, after a short option's letters and a comma too.)
       // (Round 11, Opus: and an extglob or a `(a|b)` group, `"@(.env)$U"`, `"(.en|x)v$U"`: each alternative of the
       // innermost groups too.)
+      // (Round 12, Opus: `*(...)` and `?(...)` match nothing too.)
       const groupAlts = (v: string): string[] => {
-        const m = /[@+!*?]?\(([^()]*)\)/.exec(v);
-        return m ? m[1].split("|").flatMap((alt) => groupAlts(v.slice(0, m.index) + alt + v.slice(m.index + m[0].length))) : [v];
+        const m = /([@+!*?]?)\(([^()]*)\)/.exec(v);
+        return m ? [...m[2].split("|"), ...(/[*?]/.test(m[1]) ? [""] : [])].flatMap((alt) => groupAlts(v.slice(0, m.index) + alt + v.slice(m.index + m[0].length))) : [v];
       };
       const spellings = value && /[{(]/.test(value) ? [...new Set(groupAlts(value).flatMap((g) => (/[{]/.test(g) ? toolGlobSpellings(g) ?? [] : [g])))] : [];
       const braceSecret = spellings.flatMap((alt) => alt.split(/[\s,;]+/)).map((part) => (part ? secretIn(part, scope) ?? shortTailSecret(part, scope) ?? globSecret(part, scope) : undefined)).find(Boolean);

@@ -61,6 +61,11 @@ one more spelling.
   -C sub/a/b`, `tar --exclude --directory=sub -C sub/a/b`) is the decider's, for make, ninja and tar in every spelling;
   a run-time value holding an extglob, a `(a|b)` group or an escape (`"@(o)pencode.json$U"`) is the decider's, and
   each group alternative meets the credential check (`"@(.env)$U"`).
+- Round 12 (Opus 8, Sol 8): round 11's make list named exact long options only; a prefix make accepts (`--old`,
+  `--old-f`, `--what`) or a value-taking one (`--jobserver-auth`) took the directory option too (reproduced with GNU
+  make): any long option word with no `=` but make's exact flags and attached-value options is read as taking it
+  (accepted over-ask: an abbreviated flag, `make --sil -C dir`); `*(...)` and `?(...)` meet the credential check with
+  the empty alternative too.
 
 ## Review 7: closed before its first round (main 9b29418)
 
