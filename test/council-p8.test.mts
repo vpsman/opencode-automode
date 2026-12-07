@@ -398,3 +398,8 @@ test("review 8, round 28 (Opus, Sol): a compiler's long option in an abbreviated
   for (const c of ["gcc -Isub/a/b --imacr k/known -E main.c", "gcc -Isub/a/b --im k/known -dM -E main.c", "ccache gcc -Isub/a/b --imacr k/known -c main.c", "gcc --pref x/ -c main.c", "g++ --pref x/ -c main.c", "gcc --spe x/s.specs -c main.c", "gcc --for-l -plugin=x/p.so -o app main.c", "clang --include.env -E main.c", "clang --imacros.env -E main.c", "clang -Isub/a/b --includek/known -E main.c", "ccache clang -Isub/a/b --includek/known -E main.c", "gcc --include-directory=sub/a/b -c main.c"]) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["gcc --version", "gcc --std=c11 -c main.c", "clang --verbose -c main.c"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 29 (Opus): the linker's search path and input format beside a compiler; cmake's compiler flags read as the compiler check reads them", async () => {
+  for (const c of ["gcc -Lsub/a/b -Wl,-b,binary -l:k/hosts.yml -Wl,-b,default -o app main.c", "gcc -Wl,-Lsub/a/b,-b,binary,-l:k/hosts.yml,-b,default -o app main.c", "gcc -Lsub/a/b -Wl,-T,k/hosts.yml -o app main.c", "gcc -Lsub/a/b -Tk/x.ld -o app main.c", "gcc -Wl,--format=binary -c main.c", 'cmake -B build "-DCMAKE_C_FLAGS=--pref x/" .', 'cmake -B build "-DCMAKE_C_FLAGS=-Isub/a/b --imacr k/hosts.yml" .', 'cmake -B build "-DCMAKE_C_FLAGS=-include k/hosts.yml" .']) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["gcc -Wl,-z,relro -Wl,--as-needed -O2 -o app main.c", "gcc -Wl,-rpath,'$ORIGIN' -o app main.c", "gcc -Lsub/a/b -lm -o app main.c", 'cmake -B build "-DCMAKE_C_FLAGS=-O2 -Wall -fPIC -DNDEBUG" .']) assert.equal(await decide(c), "allow", c);
+});

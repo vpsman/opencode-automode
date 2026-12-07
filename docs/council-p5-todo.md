@@ -159,7 +159,16 @@ one more spelling.
   the linker (all reproduced with gcc 14; main 9b29418 too, against README's `-B`/`-specs`/`--prefix` line); clang
   takes a long option's value joined with no `=`, `clang --include.env -E main.c`. Closed bluntly: on a compiler,
   behind ccache too, any long option but `--version`, `--help`, `--verbose` and `--std=...` is the decider's
-  (accepted over-ask: `--include-directory=dir`).
+  (accepted over-ask: `--include-directory=dir`). (Opus's round 29 run saw gcc reject `--imacr k/known -E`; the
+  other prefixes, `--pref`, `--spe`, `--for-l`, reproduced.)
+- Round 29 (Opus 7, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10): the linker looks a file up along `-L`, `gcc -Lsub/a/b
+  -Wl,-b,binary -l:k/hosts.yml -Wl,-b,default -o app main.c` linked a linked credential's bytes into the program
+  (reproduced with gcc 14 and GNU ld; main 9b29418 too), and `-Wl,-T,k/x` a script: any `-l:` or `-T` word, and any
+  `-Wl,` word but a list of plain linker flags (`-z,...`, `-rpath,...`, `--as-needed`, `-O1`, `--gc-sections`, ...),
+  is the decider's. And guard.ts's `CMAKE_*FLAGS` check read only the exact spellings, `cmake -B build
+  "-DCMAKE_C_FLAGS=--pref x/" .` (main 9b29418 too): only plain compile flags (`-O`, `-g`, `-f...`, `-W...`, `-m...`,
+  `-std=`, `-D`, `-U`, `-I`, `-pthread`, `-pedantic`) pass there now. Note left: probes with `TMPDIR` covering the
+  fixture read links into it as the session's own.
 
 ## Review 7: closed before its first round (main 9b29418)
 

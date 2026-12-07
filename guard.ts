@@ -4737,6 +4737,7 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     if (args.some((a) => /^(-[a-zA-Z]*o|--set-config)/.test(a))) return "ccache -o sets ccache's config, which can name a program to run (compiler, prefix_command)";
   }
   if (name === "cmake") {
+    const CMAKE_PLAIN_FLAG = /^-(O[\w]*|g[\w]*|f[a-zA-Z0-9][a-zA-Z0-9-]*(=[\w.,+-]+)?|W[a-z0-9][a-z0-9=-]*|m[a-z0-9][\w-]*(=[\w.-]+)?|std=[\w+]+|D\w+(=[\w.+-]*)?|U\w+|I[\w.\/-]+|pthread|pedantic(-errors)?|w|DNDEBUG)$/;
     // (Project review 7, round 35, Neon: outside `cmake --build` (its first word) and script
     // mode, cmake ignores a `--` and reads the options after it, `cmake -B b -- -DCMAKE_C_COMPILER=sh`.)
     const own = args[0] === "--build" ? ownWords : args;
@@ -4756,7 +4757,9 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
       const def = /^-D/.test(a) ? (a === "-D" ? (own[i + 1] ?? "") : a.slice(2)) : "";
       const m = /^(CMAKE_\w+?)(:\w+)?=(.*)$/s.exec(def);
       if (!m) return false;
-      if (/FLAGS\w*$|_STANDARD_LIBRARIES$/.test(m[1])) return !!buildToolProblem("gcc", m[3].replace(/["']/g, "").split(/[\s;]+/)) || /-wrapper|plugin|ext(ld|ar)|module-mapper/.test(m[3]);
+      // (Review 8, round 29, Opus: the rules' compiler check never reads these, `-DCMAKE_C_FLAGS=--pref x/`, `--imacr
+      // k/hosts.yml`, `-include`: only plain compile flags pass, read word by word.)
+      if (/FLAGS\w*$|_STANDARD_LIBRARIES$/.test(m[1])) return !!buildToolProblem("gcc", m[3].replace(/["']/g, "").split(/[\s;]+/)) || /-wrapper|plugin|ext(ld|ar)|module-mapper/.test(m[3]) || m[3].replace(/["']/g, "").split(/[\s;]+/).filter(Boolean).some((w) => !CMAKE_PLAIN_FLAG.test(w));
       return !CMAKE_SAFE.test(m[1]);
     }) ?? own.find((a, i) => {
       // (Round 5, Opus: a find module's program or a package's config directory, `-DGIT_EXECUTABLE=`,

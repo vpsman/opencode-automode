@@ -5036,8 +5036,12 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // value joined with no `=`, `--includek/known`: any long option but these plain ones is the decider's (accepted
   // over-ask: `--include-directory=dir`).)
   const COMPILER_LONG_PLAIN = /^--(version|help|verbose|std=[\w+]+)$/;
+  // (Round 29, Opus: and the linker looks a file up along `-L`, `gcc -Lsub/a/b -Wl,-b,binary -l:k/hosts.yml` linked a
+  // linked credential's bytes into the program (reproduced with gcc 14 and GNU ld), `-Wl,-T,k/x` a script: any `-l:`
+  // or `-T` word, and any `-Wl,` word but these plain linker flags, is the decider's.)
+  const WL_PLAIN = /^-Wl(,(-z,[\w=-]+|-z[\w=-]+|-rpath[,=][^,]*|--as-needed|--no-as-needed|-O\d|--gc-sections|-s|--strip-all|--strip-debug|--export-dynamic|-E|-Bstatic|-Bdynamic|--build-id(=\w+)?|-soname[,=][\w.+-]+|--no-undefined|--start-group|--end-group|--enable-new-dtags|--disable-new-dtags|-pie|--hash-style=\w+))+$/;
   const compiler = /^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+)(-\d+(\.\d+)*)?$/;
-  if ((compiler.test(name) || (name === "ccache" && compiler.test(path.basename(args.find((a) => !a.startsWith("-")) ?? "")))) && args.some((a) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || /^-X|^-Wp,/.test(a) || (/^-W[a-z],|^--for-(linker|assembler)/.test(a) && /include|imacros/.test(a)) || a.includes("@") || (a.startsWith("--") && !COMPILER_LONG_PLAIN.test(a)))) verdict = worst(verdict, classify(`${name} is given a forced include, a response file or a word it hands to another stage, which the check does not read as that stage does`));
+  if ((compiler.test(name) || (name === "ccache" && compiler.test(path.basename(args.find((a) => !a.startsWith("-")) ?? "")))) && args.some((a) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || /^-X|^-Wp,/.test(a) || (/^-W[a-z],|^--for-(linker|assembler)/.test(a) && /include|imacros/.test(a)) || a.includes("@") || (a.startsWith("--") && !COMPILER_LONG_PLAIN.test(a)) || /^-l:|^-T/.test(a) || (/^-Wl,/.test(a) && !WL_PLAIN.test(a)))) verdict = worst(verdict, classify(`${name} is given a forced include, a response file or a word it hands to another stage, which the check does not read as that stage does`));
   // (Round 25, Mythos's note: shred copies its `--random-source` file's bytes into its target, a names-only tool
   // otherwise: the decider's.)
   // (Round 26, Opus, Sol: and `-Wp,--include=k/known`, `-Wp,@opts`, reproduced with gcc 14: any `-Wp,` or
