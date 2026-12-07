@@ -7370,8 +7370,15 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // or one that takes a value, `--jobserver-auth`: any long option word with no `=` but make's exact flags and the
       // ones whose value only comes attached.)
       const MAKE_LONG_ALONE = /^--(always-make|environment-overrides|help|ignore-errors|keep-going|check-symlink-times|just-print|dry-run|recon|print-data-base|question|no-builtin-rules|no-builtin-variables|silent|quiet|no-silent|no-keep-going|stop|touch|trace|version|print-directory|no-print-directory|warn-undefined-variables|debug|jobs|load-average|max-load|output-sync|shuffle)$/;
-      const takesNext = makeLike ? /^(-[A-Za-z]*[fIoWEC]|--[^=]+)$/ : name === "ninja" ? /^-[A-Za-z]*[fCjkldtw]$/ : /(?!)/;
-      if (takesNext.test(args[k - 1] ?? "") && !(makeLike && MAKE_LONG_ALONE.test(args[k - 1] ?? ""))) return classify(`${name} ${a} may be the value of ${args[k - 1]}, which leaves where it moves unknown`);
+      // (Round 14, Opus, Sol: and for go, cargo and ctest too, attached spellings included, `ctest -E --test-dir=sub
+      // --output-log ../r.log`, `go test -run -C=sub/a -overlay ../o.json .`: any option word with no `=` before it but
+      // ctest's plain flags; go reads `-C` only as the first word after `go` or after its subcommand, so one anywhere
+      // else is the decider's.)
+      const CTEST_ALONE = /^(-V|-VV|--verbose|--extra-verbose|-N|--show-only|--output-on-failure|-Q|--quiet|--progress|--rerun-failed|--stop-on-failure|--schedule-random|--print-labels|--debug)$/;
+      const takesNext = makeLike ? /^(-[A-Za-z]*[fIoWEC]|--[^=]+)$/ : name === "ninja" ? /^-[A-Za-z]*[fCjkldtw]$/ : /^-[^=]*$/;
+      const before = args[k - 1] ?? "";
+      if (takesNext.test(before) && !(makeLike && MAKE_LONG_ALONE.test(before)) && !(name === "ctest" && CTEST_ALONE.test(before))) return classify(`${name} ${a} may be the value of ${before}, which leaves where it moves unknown`);
+      if (name === "go" && !(k === 0 || (k === 1 && !args[0].startsWith("-")))) return classify(`go reads ${a} as a directory only as its first word or its subcommand's, which leaves where it moves unknown`);
       const at = sep ? k + 1 : k;
       if (value === undefined) break;
       // (Review 8, round 13, Opus: a separate value that is itself an option word, `ctest -E --test-dir --test-dir ../x`,
@@ -7714,7 +7721,9 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // here, and its glob sends it to the decider below.)
       const groupAlts = (v: string, budget = { n: 0 }): string[] | undefined => {
         const m = /([@+!*?]?)\(([^()]*)\)/.exec(v);
-        if (!m) return ++budget.n > 1000 ? undefined : [v];
+        // (Round 14, Sol: every step counts, so a long run of one-alternative groups stops too.)
+        if (++budget.n > 1000) return undefined;
+        if (!m) return [v];
         const out: string[] = [];
         for (const alt of [...m[2].split("|"), ...(/[*?]/.test(m[1]) ? [""] : [])]) {
           const more = groupAlts(v.slice(0, m.index) + alt + v.slice(m.index + m[0].length), budget);

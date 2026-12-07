@@ -289,3 +289,10 @@ test("review 8, round 13 (Opus, Sol): a directory option's separate value that i
   assert.equal(d.effect, "ask");
   assert.match(d.reason, /credential/);
 });
+
+test("review 8, round 14 (Opus, Sol): a go, cargo or ctest directory option another option may take, attached too; go's -C only first", async () => {
+  for (const c of ["ctest -E --test-dir=sub --output-log ../report.log", "ctest -R --test-dir=sub/a --resource-spec-file ../O/x.json", "go test -run -C=sub/a -overlay ../O/ov.json .", "go test -run -Csub/a -overlay ../O/ov.json ./...", "go vet -tags -C sub/a -overlay ../O/ov.json .", "go build -tags -C=sub/a ../O", "go test -v -C sub/a ."]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["go test -C sub/a ./...", "go -C sub/a test ./...", "go build -C=sub/a .", "ctest --test-dir sub/build -j4", "ctest -V --test-dir sub/build", "ctest --output-on-failure --test-dir sub/build", "make -j4 -C sub/build"]) assert.equal(await decide(c), "allow", c);
+  const deep = `pnpm run dev -- "${"@(a)".repeat(5000)}.env$U"`;
+  assert.notEqual(await decide(deep), "allow", "a long run of one-alternative groups stops at the budget");
+});

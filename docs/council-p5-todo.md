@@ -71,6 +71,13 @@ one more spelling.
   second): a separate directory-option value that starts with `-` is the decider's for every tool in the loop
   (accepted over-ask: `make -C -C dir`); Sol's note, the extglob group expansion had no budget (`@(a|b)` thirty times):
   it stops at 1,000 spellings as the brace expansion does, and the value's glob sends it to the decider.
+- Round 14 (Opus 8, GPT-6.1 Sol 8, GPT-6.2 Sol 10 on a narrowed pass): round 11's "the option before may take it"
+  read make and ninja only; go, cargo and ctest kept an attached directory option that is another option's value,
+  `ctest -E --test-dir=sub --output-log ../r.log`, `go test -run -C=sub/a -overlay ../o.json .` (main 9b29418 asks
+  on both): for them, any option word with no `=` before it but ctest's plain flags, and go's `-C` anywhere but first
+  after `go` or its subcommand, is the decider's (accepted over-ask: `ctest -j4 --test-dir b`); the group expansion
+  counts every step, not only finished spellings. Note left: past either budget a hidden `.env` is the decider's
+  plain ask, not a credential ask.
 
 ## Review 7: closed before its first round (main 9b29418)
 
