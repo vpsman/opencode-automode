@@ -188,6 +188,15 @@ one more spelling.
   had circled rounds 25-32: on a compiler, behind ccache too, and on rustc, any `-L` word, any `-l` value holding `/`
   or starting with `=`, and a rustc `@file` are the decider's (accepted over-ask: `gcc -Llibs -lfoo`; round 31's
   directory read is dropped as this covers it).
+- Round 33 (Opus 6, GPT-6.1 Sol 8; GPT-6.2 Sol advisory, 9): the compiler closes held only for the compiler's own
+  words: a make variable, `make main.o CPPFLAGS=-Isub CFLAGS=-includek` (reproduced with make and gcc 14; also
+  `LDFLAGS=-Lsub`, `-T`, `-l:`, `-Wl,-b,binary`), and `go tool cgo -- -Xclang=-load -Xclang=./p.so` / `-include`
+  (Sol) hand gcc words the older guard.ts check did not read. The rules' compiler-word test is now one exported
+  function, `compilerWordUnread`, used by `commandRead` and by guard.ts for `go tool cgo --`; a make variable's value
+  word starting with `-` must be a plain compile flag (`PLAIN_COMPILE_FLAG`, cmake's list plus `-lNAME`). And rustc:
+  `--sysroot` ran the sysroot's `ld.lld` (reproduced), `-C linker-plugin-lto=sub/x.so` loaded a plugin through GNU ld
+  (reproduced; main 9b29418 too): `--sysroot` and any `-C` key but plain codegen settings (`RUSTC_C_PLAIN`) are the
+  decider's. Sol 6.2: the round 8 test now sets `USER` and `LANG` itself.
 
 ## Review 7: closed before its first round (main 9b29418)
 

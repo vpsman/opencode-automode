@@ -4980,6 +4980,21 @@ function patchDiff(args: string[], cmd: Simple, scope: Scope): string[] | "none"
   }
   return out;
 }
+// (Review 8, rounds 25-32: the compiler words the checks cannot read as the compiler does, see commandRead. Round
+// 33, Opus, Sol: shared with guard.ts, where a make variable's value and `go tool cgo --` hand gcc its words.)
+const COMPILER_LONG_PLAIN = /^--(version|help|verbose|std=[\w+]+)$/;
+const WL_PLAIN = /^-Wl(,(-z,[\w=-]+|-z[\w=-]+|-rpath[,=][^,]*|--as-needed|--no-as-needed|-O\d|--gc-sections|-s|--strip-all|--strip-debug|--export-dynamic|-E|-Bstatic|-Bdynamic|--build-id(=\w+)?|-soname[,=][\w.+-]+|--no-undefined|--start-group|--end-group|--enable-new-dtags|--disable-new-dtags|-pie|--hash-style=\w+))+$/;
+export function compilerWordUnread(args: string[]): number {
+  return args.findIndex((a, k) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || /^-X|^-Wp,/.test(a) || (/^-W[a-z],|^--for-(linker|assembler)/.test(a) && /include|imacros/.test(a)) || a.includes("@") || (a.startsWith("--") && !COMPILER_LONG_PLAIN.test(a)) || /^-l(:|$)|^-T/.test(a) || (/^-Wl,/.test(a) && !WL_PLAIN.test(a)) || /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || /^--?resource-dir/.test(a));
+}
+// (Round 33, Opus: rustc's `-C` keys reach the linker and the code generator, `-C linker-plugin-lto=sub/x.so` loaded a
+// plugin through GNU ld (reproduced): only these plain keys pass, `-C linker`, `link-arg(s)` and the rest are the
+// decider's or asked by the guard.)
+const RUSTC_C_PLAIN = /^(opt-level|debuginfo|target-cpu|target-feature|codegen-units|lto|panic|strip|overflow-checks|debug-assertions|relocation-model|code-model|force-frame-pointers|force-unwind-tables|prefer-dynamic|rpath|split-debuginfo|symbol-mangling-version|metadata|extra-filename|embed-bitcode|no-redzone|soft-float|inline-threshold)(=[\w.,+-]*)?$/;
+function rustcCodegenUnread(a: string, next: string | undefined): boolean {
+  const v = a === "-C" || a === "--codegen" ? next ?? "" : /^-C./.test(a) ? a.slice(2) : /^--codegen=/.test(a) ? a.slice(10) : undefined;
+  return v !== undefined && !RUSTC_C_PLAIN.test(v);
+}
 function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   let verdict = ALLOW;
   const argv = unwrap(cmd.argv);
@@ -5035,13 +5050,11 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // `--imacr k/known`, `--pref x/`, `--spe x/s.specs`, `--for-l -plugin=x/p.so` (reproduced with gcc 14), and clang a
   // value joined with no `=`, `--includek/known`: any long option but these plain ones is the decider's (accepted
   // over-ask: `--include-directory=dir`).)
-  const COMPILER_LONG_PLAIN = /^--(version|help|verbose|std=[\w+]+)$/;
   // (Round 29, Opus: and the linker looks a file up along `-L`, `gcc -Lsub/a/b -Wl,-b,binary -l:k/hosts.yml` linked a
   // linked credential's bytes into the program (reproduced with gcc 14 and GNU ld), `-Wl,-T,k/x` a script: any `-l:`
   // or `-T` word, and any `-Wl,` word but these plain linker flags, is the decider's.)
-  const WL_PLAIN = /^-Wl(,(-z,[\w=-]+|-z[\w=-]+|-rpath[,=][^,]*|--as-needed|--no-as-needed|-O\d|--gc-sections|-s|--strip-all|--strip-debug|--export-dynamic|-E|-Bstatic|-Bdynamic|--build-id(=\w+)?|-soname[,=][\w.+-]+|--no-undefined|--start-group|--end-group|--enable-new-dtags|--disable-new-dtags|-pie|--hash-style=\w+))+$/;
   const compiler = /^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+)(-\d+(\.\d+)*)?$/;
-  if ((compiler.test(name) || (name === "ccache" && compiler.test(path.basename(args.find((a) => !a.startsWith("-")) ?? "")))) && args.some((a) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || /^-X|^-Wp,/.test(a) || (/^-W[a-z],|^--for-(linker|assembler)/.test(a) && /include|imacros/.test(a)) || a.includes("@") || (a.startsWith("--") && !COMPILER_LONG_PLAIN.test(a)) || /^-l(:|$)|^-T/.test(a) || (/^-Wl,/.test(a) && !WL_PLAIN.test(a)))) verdict = worst(verdict, classify(`${name} is given a forced include, a response file or a word it hands to another stage, which the check does not read as that stage does`));
+  if ((compiler.test(name) || (name === "ccache" && compiler.test(path.basename(args.find((a) => !a.startsWith("-")) ?? "")))) && compilerWordUnread(args) >= 0) verdict = worst(verdict, classify(`${name} ${args[compilerWordUnread(args)]}: a forced include, a response file, a library search path or a word it hands to another stage, which the check does not read as that stage does`));
   // (Round 30, Opus: gcc takes `-l` with its value as the next word, `gcc -Lsub/a/b -l :g/hosts.yml`, and rustc's
   // `+verbatim` modifier hands the linker the same `-l:` lookup along `-L`, `rustc -L sub/a/b -l
   // static:+verbatim=g/hosts.yml main.rs` (both reproduced, lld printing the file's line): a compiler's separate `-l`
@@ -5056,8 +5069,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // rustc argument file, `@file`, are the decider's (accepted over-ask: `gcc -Llibs -lfoo`). And clang's
   // `-resource-dir`, whose fixed names it reads.)
   if (compiler.test(name) || name === "ccache" || name === "rustc") {
-    const libWord = args.findIndex((a, k) => /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || (name === "rustc" && a.startsWith("@")));
-    if (libWord >= 0) verdict = worst(verdict, classify(`${name} ${args[libWord]}: a library search path, a library named by a path, or an argument file, which the linker reads where the check does not`));
+    const libWord = args.findIndex((a, k) => /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || (name === "rustc" && (a.startsWith("@") || /^--sysroot/.test(a) || rustcCodegenUnread(a, args[k + 1]))));
+    if (libWord >= 0) verdict = worst(verdict, classify(`${name} ${args[libWord]}: a library search path, a library named by a path, an argument file, a sysroot or a codegen option, which the linker reads or runs where the check does not`));
     if (name !== "rustc" && args.some((a) => /^--?resource-dir/.test(a))) verdict = worst(verdict, classify(`${name} -resource-dir names a directory whose fixed files it reads`));
   }
   // (Round 25, Mythos's note: shred copies its `--random-source` file's bytes into its target, a names-only tool

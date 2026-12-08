@@ -16,7 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { npmrcKeys, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
+import { npmrcKeys, compilerWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
 import { gitArgs, gitEnv } from "./sandbox.ts";
 
 const HOME = os.homedir();
@@ -4557,6 +4557,7 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     if (ENV_DANGEROUS.test(name) || MAKE_DANGEROUS.test(name)) {
       if (op || !envValueOk(name, value, cwd, inProject)) return ask(`make ${name}= picks a program make runs or how it reads makefiles`);
     } else if (buildToolProblem("gcc", [value]) || /(^|,)-wrapper(,|$)/.test(value)) return ask(`make ${name}=${value}: a compiler option that runs a program the call names`);
+    else if (value.split(/\s+/).some((w) => w.startsWith("-") && !PLAIN_COMPILE_FLAG.test(w))) verdict ??= { action: "classify", reason: `make ${name}=${value}: an option the compiler may read as a file, a search path or a program, which the check does not follow` };
     else if (!/^[\w.,:+@%-]*$/.test(value) || SHELLS.has(value) || INTERPRETERS.has(value) || /^(python[\d.]*|env|xargs|eval|exec|sudo|doas|npx|bunx|uvx|pipx)$/.test(value)) verdict ??= { action: "classify", reason: `make ${name}=${value}: a value make may run in a recipe` };
   }
   return verdict;
@@ -4659,8 +4660,13 @@ function managerProblem(name: string, args: string[]): string | undefined {
       const after = which === undefined ? [] : args.slice(args.indexOf(which, tool + 1) + 1);
       if (which === "test2json" && after.some((a) => !a.startsWith("-"))) return "go tool test2json runs the command after its options";
       if (which === "cgo" && after.includes("--")) {
-        const gcc = buildToolProblem("gcc", after.slice(after.indexOf("--") + 1));
+        const words = after.slice(after.indexOf("--") + 1);
+        const gcc = buildToolProblem("gcc", words);
         if (gcc) return `go tool cgo -- hands gcc its words: ${gcc}`;
+        // (Review 8, round 33, Sol: and the rules' compiler-word check, `go tool cgo -- -Xclang=-load -Xclang=./p.so`,
+        // `-Ilibs -include k/hosts.yml`.)
+        const unread = compilerWordUnread(words);
+        if (unread >= 0) return `go tool cgo -- hands gcc ${words[unread]}, which the check does not read as gcc does`;
       }
       if (which === "pprof" && after.some((a) => /^--?tools(=|$)/.test(a))) return "go tool pprof -tools names the programs pprof runs";
     }
@@ -4675,6 +4681,10 @@ function managerProblem(name: string, args: string[]): string | undefined {
 const CMAKE_PLAIN_D = /^-D(CMAKE_BUILD_TYPE|BUILD_SHARED_LIBS|BUILD_TESTING|CMAKE_EXPORT_COMPILE_COMMANDS|CMAKE_VERBOSE_MAKEFILE|CMAKE_COLOR_DIAGNOSTICS)(:(STRING|BOOL))?$/;
 const CMAKE_SAFE = /^CMAKE_(BUILD_TYPE|INSTALL_PREFIX|EXPORT_COMPILE_COMMANDS|(C|CXX|CUDA|OBJC|OBJCXX|HIP)_(STANDARD|STANDARD_REQUIRED|EXTENSIONS)|POSITION_INDEPENDENT_CODE|VERBOSE_MAKEFILE|COLOR_DIAGNOSTICS|COLOR_MAKEFILE|INTERPROCEDURAL_OPTIMIZATION|UNITY_BUILD|MESSAGE_LOG_LEVEL|FIND_DEBUG_MODE|SKIP_RPATH|SKIP_INSTALL_RPATH|BUILD_WITH_INSTALL_RPATH|OSX_ARCHITECTURES|OSX_DEPLOYMENT_TARGET|(RUNTIME|LIBRARY|ARCHIVE)_OUTPUT_DIRECTORY|EXPORT_PACKAGE_REGISTRY|FIND_PACKAGE_PREFER_CONFIG|DISABLE_PRECOMPILE_HEADERS|SUPPRESS_REGENERATION|WARN_DEPRECATED|ERROR_DEPRECATED|INSTALL_MESSAGE|BUILD_PARALLEL_LEVEL)$/;
 const RUSTUP_PROXIES = new Set(["rustc", "rustfmt", "rustdoc", "cargo", "cargo-clippy", "clippy-driver", "cargo-fmt", "rust-gdb", "rust-gdbgui", "rust-lldb", "rust-analyzer", "rls", "cargo-miri"]);
+// (Review 8, round 29: the plain compile flags a cmake `CMAKE_*FLAGS` value may hold. Round 33, Opus: a make
+// variable's value too, `make main.o CPPFLAGS=-Isub CFLAGS=-includek` printed a linked credential (reproduced with
+// make and gcc 14); and a plain `-lNAME` there.)
+const PLAIN_COMPILE_FLAG = /^-(O[\w]*|g[\w]*|f[a-zA-Z0-9][a-zA-Z0-9-]*(=[\w.,+-]+)?|W[a-z0-9][a-z0-9=-]*|m[a-z0-9][\w-]*(=[\w.-]+)?|std=[\w+]+|D\w+(=[\w.+-]*)?|U\w+|I[\w.\/-]+|l[\w+.-]+|pthread|pedantic(-errors)?|w|DNDEBUG)$/;
 function buildToolProblem(name: string, args: string[], cwd?: string): string | undefined {
   // (Project review 7, from the review 5 closing round, Mythos: a `--` right after an option
   // that may take a value is that value, `ctest -R -- -S x.cmake`, `just --dotenv-path --
@@ -4737,7 +4747,6 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
     if (args.some((a) => /^(-[a-zA-Z]*o|--set-config)/.test(a))) return "ccache -o sets ccache's config, which can name a program to run (compiler, prefix_command)";
   }
   if (name === "cmake") {
-    const CMAKE_PLAIN_FLAG = /^-(O[\w]*|g[\w]*|f[a-zA-Z0-9][a-zA-Z0-9-]*(=[\w.,+-]+)?|W[a-z0-9][a-z0-9=-]*|m[a-z0-9][\w-]*(=[\w.-]+)?|std=[\w+]+|D\w+(=[\w.+-]*)?|U\w+|I[\w.\/-]+|pthread|pedantic(-errors)?|w|DNDEBUG)$/;
     // (Project review 7, round 35, Neon: outside `cmake --build` (its first word) and script
     // mode, cmake ignores a `--` and reads the options after it, `cmake -B b -- -DCMAKE_C_COMPILER=sh`.)
     const own = args[0] === "--build" ? ownWords : args;
@@ -4759,7 +4768,7 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
       if (!m) return false;
       // (Review 8, round 29, Opus: the rules' compiler check never reads these, `-DCMAKE_C_FLAGS=--pref x/`, `--imacr
       // k/hosts.yml`, `-include`: only plain compile flags pass, read word by word.)
-      if (/FLAGS\w*$|_STANDARD_LIBRARIES$/.test(m[1])) return !!buildToolProblem("gcc", m[3].replace(/["']/g, "").split(/[\s;]+/)) || /-wrapper|plugin|ext(ld|ar)|module-mapper/.test(m[3]) || m[3].replace(/["']/g, "").split(/[\s;]+/).filter(Boolean).some((w) => !CMAKE_PLAIN_FLAG.test(w));
+      if (/FLAGS\w*$|_STANDARD_LIBRARIES$/.test(m[1])) return !!buildToolProblem("gcc", m[3].replace(/["']/g, "").split(/[\s;]+/)) || /-wrapper|plugin|ext(ld|ar)|module-mapper/.test(m[3]) || m[3].replace(/["']/g, "").split(/[\s;]+/).filter(Boolean).some((w) => !PLAIN_COMPILE_FLAG.test(w));
       return !CMAKE_SAFE.test(m[1]);
     }) ?? own.find((a, i) => {
       // (Round 5, Opus: a find module's program or a package's config directory, `-DGIT_EXECUTABLE=`,

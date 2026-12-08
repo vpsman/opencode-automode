@@ -200,7 +200,15 @@ test("review 8, round 7 (Opus, Sol, closed bluntly): where tar adds files, only 
 });
 
 test("review 8, round 8 (Opus, Sol, closed bluntly): a literal `$` name in a project tool's word, or a python -m tool's, is the decider's", async () => {
-  for (const c of ["cargo run -- --config='k/$USER'", "cargo run -- 't/sub/$USER.test.ts'", "cargo run -- 't/sub/$LANG.test.ts'", "python3 -m pytest 't/sub/$HOME.py'", "nice python3 -m pytest 't/sub/$PWD.py'"]) assert.notEqual(await decide(c), "allow", c);
+  // (Round 33, Sol 6.2: the names must be in the environment for the checks to fill them in.)
+  const saved = { USER: process.env.USER, LANG: process.env.LANG };
+  process.env.USER ??= "qa";
+  process.env.LANG ??= "C.UTF-8";
+  try {
+    for (const c of ["cargo run -- --config='k/$USER'", "cargo run -- 't/sub/$USER.test.ts'", "cargo run -- 't/sub/$LANG.test.ts'", "python3 -m pytest 't/sub/$HOME.py'", "nice python3 -m pytest 't/sub/$PWD.py'"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k];
+  }
   for (const c of ["go test -run 'Test$' ./...", "npm test -- -t 'costs $5'", "bash -c 'echo $HOME'", "git commit -m 'x $y'", "gcc -Wl,-rpath,'$ORIGIN' a.c", "go build -ldflags '-X main.v=$v' .", "cargo run -- 'a$b'"]) assert.equal(await decide(c), "allow", c);
 });
 
@@ -426,4 +434,9 @@ test("review 8, round 31 (Opus, Sol): a plain -lNAME looks libNAME up along -L, 
 test("review 8, round 32 (Opus, Sol): any -L, a library named by a path, and a rustc argument file, closed bluntly by the maintainer's decision", async () => {
   for (const c of ["gcc -Lsub/a/b -o app main.c", "g++ -Lsub/a/b -o app main.c", "clang -Lsub/a/b -o app main.c", "ccache gcc -fuse-ld=lld -Llibs -shared -o app.so main.c", "rustc -L sub/a/b main.rs", "gcc -L=sub/a/b -lenv -o app main.c", "gcc -L =sub/a/b -o app main.c", "rustc -L =sub/a/b -l env main.rs", "gcc -Lsub -lfoo/bar -o app main.c", "gcc -lfoo/bar -o app main.c", "rustc -l foo/bar main.rs", "rustc @args.txt main.rs", "gcc -Llibs -lok -o app main.c"]) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["gcc -o app main.c", "gcc -O2 -c main.c", "rustc main.rs", "rustc -O -l static=ok main.rs", "gcc -lm -lpthread -o app main.c"]) assert.equal(await decide(c), "allow", c);
+});
+
+test("review 8, round 33 (Opus, Sol): compiler words reached through a make variable or go tool cgo; rustc's sysroot and codegen keys", async () => {
+  for (const c of ["make main.o CPPFLAGS=-Isub CFLAGS=-includek", "make main.o CFLAGS=-Isub CPPFLAGS=-includek", "make main.o TARGET_ARCH=-includek CPPFLAGS=-Isub", "make main.o CFLAGS+=-includek CPPFLAGS=-Isub", "make -k main.o CFLAGS=-includek CPPFLAGS=-Isub", "make main.o CFLAGS=-imacrosknown CPPFLAGS=-Isub", "make app LDFLAGS=-Lsub", "make app LDLIBS=-l:known LDFLAGS=-Lsub", "make app LDFLAGS=-Tknown", "make app LDFLAGS=-Wl,-T,known", "make app LDFLAGS=-Wl,-b,binary", "make app CFLAGS=--imacr", "CC=clang go tool cgo -- -Xclang=-load -Xclang=./plugin.so x.go", "go tool cgo -- --pref ./tools/ x.go", "go tool cgo -- -Ilibs -include k/hosts.yml x.go", "rustc --sysroot sr main.rs", "rustc --sysroot=sr main.rs", "rustc -C linker-features=-lld -C linker-plugin-lto=sub/x.so main.rs", "rustc -Clinker-features=-lld -Clinker-plugin-lto=sub/x.so main.rs", "rustc --codegen=linker-plugin-lto=sub/x.so main.rs"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["make CFLAGS=-O2", "make app LDLIBS=-lm", "make CPPFLAGS=-Iinclude", "rustc -C opt-level=3 -C debuginfo=2 main.rs", "rustc -Copt-level=2 main.rs", "go tool cgo -- -O2 x.go"]) assert.equal(await decide(c), "allow", c);
 });
