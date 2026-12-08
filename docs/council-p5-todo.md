@@ -311,7 +311,7 @@ one more spelling.
   the project, `make -p` printed every assignment, `cargo build`/`metadata` quoted the line in its TOML error and
   `npm test` the whole file in its JSON error (make 4.4.1, cargo, npm; main 3255fc8 and 9b29418 allow too). Closed
   bluntly: a project tool other than the compilers, run in a directory holding a link whose own name is not a
-  credential's but whose target is a credential or a guarded file, asks (rules.ts `disguisedCredentialIn` in
+  credential's but whose target is a credential, asks (rules.ts `disguisedCredentialIn` in
   `projectToolPlaces`). A link named as the credential it is (`.env -> real.env`) stays as before. Review 7's
   rounds 262 and 265 tests kept a decoy `alias.js -> .env` beside their npm allow controls; the decoy now goes first.
   In decide.test's r4 B5-4, `cargo build` and `go test` at a top holding `toplink -> .aws/credentials` now ask.
@@ -321,6 +321,18 @@ one more spelling.
   allows, as a flag variable whose every word passes the compiler's own word check. Left: `man -M sub ls` (a manual
   search path is not read as a place) and `cargo build --target sub/x.json` (cargo runs the project's build scripts
   anyway).
+- Round 50 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory). Opus and Sol: round 49 looked only in the directory a
+  tool runs in, but tools read default files up the tree (a root `package.json -> .env` for `cd sub && npm test`, a
+  workspace `Cargo.toml`, `tsconfig.json`, `go.mod`), below it (`.cargo/config.toml -> ../.env`) and in the sources
+  they build (`src/main.rs -> .env` quoted by rustc), npm 11 and cargo 1.99.1 printing the secret; Sol: the scan's
+  budget let `cargo build` allow beside 20,000 files. The maintainer's decision: the whole project is walked
+  (`disguisedCredentialIn`), passing over `.git` and the dependency and build directories a tool fills
+  (`node_modules`, `target`, `.venv`, `venv`, `__pycache__`; a disguised link inside one is left), and a walk past its
+  budget is the decider's. Opus's notes, left: `rustc --target name` loads `name.json` from where it runs, but a
+  custom target needs `-Zunstable-options`, which asks; `node --test` beside a disguised `package.json` prints only
+  its path. Older tests' shared projects kept decoy links to a credential (`src/zzz`, `cloud`, `toplink`) beside
+  their project-tool checks: those checks now run in a copy without the decoys (decide.test's B3c, B3d, B5, B7-B10;
+  review 8's round 10, review 7's rounds 215, 262 and 265, project review 5's round 5).
 
 ## Review 7: closed before its first round (main 9b29418)
 

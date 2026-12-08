@@ -2161,7 +2161,8 @@ test("project review 5, round 4 (Opus, Mythos): cargo's optional values, gh's to
 });
 
 test("project review 5, round 5 (Opus, Mythos): an unquoted expansion bash splits inside an option word, gh options before the action, flags that take no value, setfacl and loginctl words built at run time", async () => {
-  const repo9 = path.join(base, "repo9");
+  // (Review 8, round 50: a project of its own, as an earlier test left links to a credential in `repo9`.)
+  const repo9 = path.join(base, "repo9-p5r5");
   fs.mkdirSync(repo9, { recursive: true });
   for (const f of ["a", "f", "Makefile", "acl.txt"]) fs.writeFileSync(path.join(repo9, f), "x\n");
   execFileSync("git", ["init", "-q", "-b", "main", repo9]);

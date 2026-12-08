@@ -2859,6 +2859,8 @@ test("round 215 (Neon): a moved runner's path program word, cargo's -m, just's o
   fs.symlinkSync(path.join(outside, "secrets.env"), path.join(repo, "sub", "envlnk2"));
   try {
     for (const c of ["cd src && pnpm exec ./pytest", "cd src && hatch run ./pytest", "cargo test -m sub/Cargo.toml -- lnk2/config", "cargo test -qm sub/Cargo.toml -- lnk2/config", "just -f sub/justfile -E envlnk2", "just -f sub/justfile --dotenv-path envlnk2"]) assert.notEqual(await decide(c), "allow", c);
+    // (Review 8, round 50: a project tool beside a link to a credential asks, so the link goes before the allow controls.)
+    fs.rmSync(path.join(repo, "sub", "envlnk2"));
     for (const c of ["cd src && pnpm exec tsc", "cargo test -q", "just -n -f sub/justfile default"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "pyproject.toml", "src", "Cargo.toml", "sub", "justfile"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });

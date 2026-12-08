@@ -242,10 +242,12 @@ test("review 8, round 10 (Opus, Sol, closed bluntly): a tar -C another option ma
   fs.symlinkSync(path.join(home, "h.h"), path.join(repo, "header}"));
   try {
     for (const c of ["tar -cf - --exclude -C -C sub/a/b k/known", "tar -c --file - --exclude -C --directory sub/a/b k/known", "tar -cf - --exclude --directory --directory sub/a/b k/known", "tar -cf a.tar --exclude -C --directory=sub/a/b k/known", "make -f'{x}'", "make --file='{x}'", "make -f{x}", "gcc -include'header}' a.c", "gcc --include='{x}' a.c"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["tar -C sub -czf o.tgz a", "tar -czf o.tgz -C sub a", "gcc -Wl,-rpath,'$ORIGIN' a.c", 'go build -ldflags="-s -w" .']) assert.equal(await decide(c), "allow", c);
+    for (const c of ["tar -C sub -czf o.tgz a", "tar -czf o.tgz -C sub a", "gcc -Wl,-rpath,'$ORIGIN' a.c"]) assert.equal(await decide(c), "allow", c);
   } finally {
     for (const f of ["sub/a/b/k", "{x}", "header}"]) fs.rmSync(path.join(repo, f), { force: true });
   }
+  // (Round 50: a project tool beside `sub/a/b/k -> ~/.ssh` asks, so its allow control goes after the links.)
+  assert.equal(await decide('go build -ldflags="-s -w" .'), "allow");
 });
 
 test("review 8, round 11 (Sol, Opus): an option value that may swallow a directory option, and an extglob in a run-time value", async () => {
@@ -620,11 +622,50 @@ test("review 8, round 49 (Mythos): a tool's own default file that is a link to a
   fs.symlinkSync("real.env", path.join(repo, "dmon/.env"));
   try {
     for (const c of ["cd dm && make -p", "cd dm && make -qp", "make -C dm -pn", "cd dc && cargo build", "cd dc && cargo metadata", "cd dn && npm ls", "cd dn && npm test", "cd dn && npm run build"]) assert.notEqual(await decide(c), "allow", c);
+    // (Round 50: the whole project is walked, so the allow controls go after the disguised links.)
+    for (const d of ["dm", "dc", "dn"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
     for (const c of ["cd dmon && make", "make CFLAGS=-fsanitize=address main.o", "rustc --target x86_64-unknown-linux-gnu main.rs"]) assert.equal(await decide(c), "allow", c);
     for (const c of ["rustc --target sub/x.json main.rs", "rustc --target=x.json main.rs", "make CFLAGS='-O2 -B./x' main.o"]) assert.notEqual(await decide(c), "allow", c);
   } finally {
     for (const d of ["dm", "dc", "dn", "dmon"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
     fs.rmSync(path.join(outside, "dot-ssh"), { recursive: true, force: true });
+    fs.rmSync(path.join(outside, ".env"), { force: true });
+  }
+});
+
+test("review 8, round 50 (Opus, Sol; the maintainer's decision): a default file up the tree, a config below it, a source it builds, and a walk past its budget", async () => {
+  // (Its own project, as every file in it counts.)
+  const repo = path.join(base, "repo50");
+  const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
+  fs.mkdirSync(path.join(repo, "r50/a/b"), { recursive: true });
+  fs.writeFileSync(path.join(repo, ".env"), "API_KEY=x\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  fs.mkdirSync(path.join(repo, ".cargo"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "src50"), { recursive: true });
+  fs.writeFileSync(path.join(outside, ".env"), "API_KEY=x\n");
+  const one = async (link: string, to: string, commands: string[]) => {
+    fs.symlinkSync(to, path.join(repo, link));
+    try {
+      for (const c of commands) assert.notEqual(await decide(c), "allow", `${c} (${link} -> ${to})`);
+    } finally {
+      fs.rmSync(path.join(repo, link), { force: true });
+    }
+  };
+  try {
+    await one("package.json", ".env", ["cd r50 && npm run build", "cd r50/a/b && npm test", "cd r50 && pnpm test", "cd r50 && yarn test"]);
+    await one("tsconfig.json", ".env", ["cd r50 && tsc --noEmit"]);
+    await one("go.mod", path.join(outside, ".env"), ["cd r50 && go build", "cd r50 && go vet"]);
+    await one(".cargo/config.toml", "../.env", ["cargo build"]);
+    await one("src50/main.rs", path.join(outside, ".env"), ["cargo build", "cargo check", "cargo test"]);
+    // (A dependency or build directory a tool fills is passed over.)
+    fs.mkdirSync(path.join(repo, "target/debug"), { recursive: true });
+    fs.symlinkSync("../../.env", path.join(repo, "target/debug/cred"));
+    for (const c of ["cd r50 && cargo build", "cd r50 && make"]) assert.equal(await decide(c), "allow", c);
+    // (Sol: a walk past its budget is the decider's.)
+    for (let k = 0; k <= 20000; k++) fs.writeFileSync(path.join(repo, "r50", String(k).padStart(8, "0")), "");
+    assert.notEqual(await decide("cd r50/a && cargo build"), "allow", "a walk past its budget");
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(path.join(outside, ".env"), { force: true });
   }
 });

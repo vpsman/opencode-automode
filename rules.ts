@@ -7276,27 +7276,40 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
   return undefined;
 }
 
-function disguisedCredentialIn(dir: string | undefined): string | undefined {
-  if (dir === undefined) return undefined;
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return undefined;
-  }
+// (Review 8, round 49, Mythos; round 50, Opus, Sol, the maintainer's decision: a project tool reads default files by
+// fixed name up the tree from where it runs, `package.json`, `Cargo.toml`, `tsconfig.json`, `go.mod`, below it,
+// `.cargo/config.toml`, and the sources it builds, `src/main.rs`, and quotes them in an error. The project is walked
+// whole, but for the dependency and build directories a tool fills, `node_modules`, `target`, `.venv`, `venv`,
+// `__pycache__`: the first link whose own name is no credential's but which resolves to one, its path from the root;
+// "a tree too large to walk" past the budget.)
+const DISGUISE_WALK_SKIP = /^(\.git|node_modules|target|\.venv|venv|__pycache__)$/;
+function disguisedCredentialIn(scope: Scope): string | undefined {
+  const top = scope.root ?? scope.cwd;
+  if (top === undefined) return undefined;
   let budget = 20000;
-  for (const e of entries) {
-    if (--budget < 0) return undefined;
-    if (!e.isSymbolicLink()) continue;
-    const p = path.join(dir, e.name);
-    if (isSecretPath(p)) continue;
-    let real: string | undefined;
+  const stack = [top, ...scope.allowed.filter((d) => !within(d, top))];
+  while (stack.length) {
+    const dir = stack.pop()!;
+    let entries: fs.Dirent[];
     try {
-      real = fs.realpathSync(p);
+      entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch {
       continue;
     }
-    if (isSecretPath(real)) return e.name;
+    for (const e of entries) {
+      if (--budget < 0) return "a tree too large to walk";
+      const p = path.join(dir, e.name);
+      if (e.isSymbolicLink()) {
+        if (isSecretPath(p)) continue;
+        let real: string | undefined;
+        try {
+          real = fs.realpathSync(p);
+        } catch {
+          continue;
+        }
+        if (isSecretPath(real)) return path.relative(top, p) || e.name;
+      } else if (e.isDirectory() && !DISGUISE_WALK_SKIP.test(e.name)) stack.push(p);
+    }
   }
   return undefined;
 }
@@ -7633,11 +7646,12 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // (Review 8, round 49, Mythos: a tool reads its own default files by fixed name where it runs, and quotes them in an
   // error, `make -p` with `Makefile` a link to a credential printed every assignment, `cargo build` a linked
   // `Cargo.toml`'s line, `npm test` a linked `package.json` whole (reproduced with make 4.4.1, cargo 1.99.1 and npm;
-  // main 9b29418 too), where naming the file asks: in the directory a project tool runs in, a link whose own name is no
-  // credential's but which resolves to one is an ask.)
+  // main 9b29418 too), where naming the file asks: in the project a tool runs in, a link whose own name is no
+  // credential's but which resolves to one is an ask (round 50: the whole project, `disguisedCredentialIn`).)
   if (!/^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+|rustc|ccache|shellcheck|shfmt)$/.test(name)) {
-    const disguised = disguisedCredentialIn(scope.cwd);
-    if (disguised) return criticalAsk(`${name} reads its default files where it runs, and ${disguised} is a link to a credential`);
+    const disguised = disguisedCredentialIn(scope);
+    if (disguised === "a tree too large to walk") return classify(`${name} reads its default files across the project, ${disguised} for links to a credential`);
+    if (disguised) return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
   }
   // (The maintainer's decision, after round 283: a runner pointed at a temp directory outside the project, which
   // another program may have filled, is the decider's: its working directory there, `cd /tmp/x && npm test`, `make -C
