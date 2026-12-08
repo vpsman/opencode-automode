@@ -4997,13 +4997,27 @@ export function includeDirsUnread(args: string[], cwd: string | undefined): stri
   for (let k = 0; k < args.length; k++) {
     const a = args[k];
     if (/^-isysroot/.test(a)) return `${a}: a sysroot whose usr/include the compiler searches`;
-    const m = /^(-I|-isystem|-idirafter|-iprefix|-iwithprefix|-iwithprefixbefore)(.*)$/.exec(a);
-    if (!m) continue;
-    if (m[2] === "") dirs.push(args[++k] ?? "");
+    // (Round 35, Opus and Sol: `-iprefix pre/ -iwithprefixbefore x` searches `pre/x`, a directory neither word names,
+    // and clang's `-iwithsysroot`, `-isystem-after`, `-iframework` and `-cxx-isystem` add more: past these four plain
+    // spellings, any `-i` word is the decider's.)
+    if (/^-cxx-isystem/.test(a)) return `${a}: an include directory the check does not follow`;
+    const m = /^(-I|-isystem|-idirafter|-iquote)(.*)$/.exec(a);
+    if (!m) {
+      if (/^-i/.test(a)) return `${a}: an include directory the check does not follow`;
+      continue;
+    }
+    if (m[2] === "") {
+      const v = args[++k] ?? "";
+      if (v.startsWith("-")) return `${a} ${v}: an include directory the check does not follow`;
+      dirs.push(v);
+    } else if (m[2].startsWith("-")) return `${a}: an include directory the check does not follow`;
     else dirs.push(m[2].replace(/^=/, ""));
   }
   for (const d of dirs) {
     if (d === "" || /[$`*?[{~]/.test(d) || cwd === undefined) return `an include directory named at run time or by a pattern`;
+    // (Round 35, Opus and Sol: `gcc -Ilnk/.. -E main.c` searches the parent of where `lnk` points, but a path read by
+    // its spelling looks beside `lnk`: a directory that goes through a link or up with `..` is the decider's.)
+    if (d.split("/").includes("..") || walkCrossesLink(cwd, d) !== false) return `${d}: an include directory reached through a link or \`..\`, which the check does not follow`;
     try {
       fs.lstatSync(path.join(path.resolve(cwd, d), "stdc-predef.h"));
       return `${d} holds stdc-predef.h, which the compiler includes before every file`;

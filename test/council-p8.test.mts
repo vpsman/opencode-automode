@@ -454,3 +454,17 @@ test("review 8, round 34 (Opus, Sol): stdc-predef.h along the include chain, cla
     fs.rmSync(path.join(repo, "include"), { recursive: true, force: true });
   }
 });
+
+test("review 8, round 35 (Opus, Sol): an include directory through a link or `..`, prefix-joined ones, and make's --dir", async () => {
+  fs.mkdirSync(path.join(repo, "include"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "pre/x/y"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "clean"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "pre/x/stdc-predef.h"));
+  fs.symlinkSync("../pre/x/y", path.join(repo, "clean/link"));
+  try {
+    for (const c of ["gcc -Iclean/link/.. -E main.c", "ccache gcc -Iclean/link/.. -E main.c", "gcc -I clean/link/.. -E main.c", "gcc -Iclean/link -c main.c", "gcc -Iinclude/.. -c main.c", "gcc -iprefix pre/ -iwithprefixbefore x -E main.c", "gcc -iprefix pre/ -iwithprefix x -E main.c", "ccache gcc -iprefix pre/ -iwithprefixbefore x -E main.c", "clang -iwithsysroot /x -c main.c", "clang -isystem-after pre/x -c main.c", "clang -iframework pre/x -c main.c", "clang++ -cxx-isystem pre/x -c main.cc", "gcc -I -iprefix -c main.c", "make --dir=sub/a/b main.o CPPFLAGS=-I.", "make --di=sub/a/b main.o CPPFLAGS=-Iinclude", "make -sC sub main.o CPPFLAGS=-Iinclude", "make main.o CPPFLAGS=-Iclean/link/.."]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["gcc -Iinclude -c main.c", "gcc -iquote include -c main.c", "gcc -isystem include -c main.c", "make main.o CPPFLAGS=-Iinclude"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const d of ["include", "pre", "clean"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
+  }
+});

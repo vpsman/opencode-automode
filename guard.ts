@@ -4557,7 +4557,7 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     if (ENV_DANGEROUS.test(name) || MAKE_DANGEROUS.test(name)) {
       if (op || !envValueOk(name, value, cwd, inProject)) return ask(`make ${name}= picks a program make runs or how it reads makefiles`);
     } else if (buildToolProblem("gcc", [value]) || /(^|,)-wrapper(,|$)/.test(value)) return ask(`make ${name}=${value}: a compiler option that runs a program the call names`);
-    else if (value.split(/\s+/).some((w) => w.startsWith("-") && !PLAIN_COMPILE_FLAG.test(w) && !(/^-I[\w.\/-]+$/.test(w) && !args.some((x) => /^(-C|--directory|-[a-zA-Z]*C)/.test(x)) && !includeDirsUnread([w], cwd)))) verdict ??= { action: "classify", reason: `make ${name}=${value}: an option the compiler may read as a file, a search path or a program, which the check does not follow` };
+    else if (value.split(/\s+/).some((w) => w.startsWith("-") && !PLAIN_COMPILE_FLAG.test(w) && !(/^-I[\w.\/-]+$/.test(w) && !args.some((x) => /^--d|^-[^-]*C/.test(x)) && !includeDirsUnread([w], cwd)))) verdict ??= { action: "classify", reason: `make ${name}=${value}: an option the compiler may read as a file, a search path or a program, which the check does not follow` };
     else if (!/^[\w.,:+@%-]*$/.test(value) || SHELLS.has(value) || INTERPRETERS.has(value) || /^(python[\d.]*|env|xargs|eval|exec|sudo|doas|npx|bunx|uvx|pipx)$/.test(value)) verdict ??= { action: "classify", reason: `make ${name}=${value}: a value make may run in a recipe` };
   }
   return verdict;

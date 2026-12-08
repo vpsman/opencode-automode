@@ -207,6 +207,13 @@ one more spelling.
   decider's (compiles in the build directory, no place to read). clang's `-ivfsoverlay`/`-vfsoverlay` (a YAML map
   of any path to another; Opus, not reproduced, no clang here) are the decider's. And `cargo clippy|rustc|rustdoc --`
   hands rustc words the rules' rustc checks now read (`rustcWordUnread`, Sol: `--codegen=linker-plugin-lto=`).
+- Round 35 (Opus 7, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory): the round 34 check read an include directory by its
+  spelling, but gcc follows links: `gcc -Ilnk/.. -E main.c` searched the parent of the link's target (Opus and Sol,
+  reproduced with gcc 14). An include directory through a link or with a `..` is now the decider's.
+  `-iprefix pre/ -iwithprefixbefore x` searched `pre/x`, which neither word names. Past `-I`, `-isystem`,
+  `-idirafter` and `-iquote` with a real value, any `-i` word goes to the decider, and so does clang's `-cxx-isystem`
+  (`-iwithsysroot`, `-isystem-after`, `-iframework`: Opus's note). make's `-I` relief missed `--dir=`: any make
+  `--d…` word, or a `C` in a short cluster, now makes it the decider's.
 
 ## Review 7: closed before its first round (main 9b29418)
 
