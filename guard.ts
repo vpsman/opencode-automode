@@ -4626,7 +4626,9 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     }
     scan.add(path.resolve(dir, d));
   }
-  const anyName = got.operands.some(({ word }) => !word.includes("=") && /\.out$/.test(word));
+  // (Round 44, Opus, Sol: make remakes a makefile named by `-f` through `%.out: %` too, `make -f notes.out` copied a
+  // linked `notes`: a makefile name ending in `.out` sets the any-name scan as a target does.)
+  const anyName = got.operands.some(({ word }) => !word.includes("=") && /\.out$/.test(word)) || got.opts.some((o) => ["-f", "--file", "--makefile"].includes(o.name) && /\.out$/.test(o.value ?? ""));
   for (const at of scan) {
     const linked = makeInputLinked(at, anyName);
     if (linked) verdict ??= { action: "classify", reason: `make: ${linked}, an input make's built-in rules may take, is a link or cannot be read` };

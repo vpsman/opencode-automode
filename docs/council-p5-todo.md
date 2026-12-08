@@ -273,6 +273,12 @@ one more spelling.
   `make -f sub/Makefile` with a linked `sub/Makefile.c` (Sol, decision probe; main 9b29418 too). The directories of
   `-f`/`--file`/`--makefile` makefiles and of make's `-I` directories are now scanned too. From Opus's notes: a make
   call whose directory the check cannot place, and a `-C` through a link, are now the decider's.
+- Round 44 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory): make remakes a makefile named by `-f` through
+  `%.out: %` too. `make -f notes.out` copied a linked `notes` into an existing `notes.out` (both, reproduced by Opus
+  with make 4.4.1). A `-f`/`--file`/`--makefile` value ending in `.out` now sets the any-link scan, as a target does.
+  Opus's note: clang's `-fmodules` loads a module map beside a header. `module.modulemap`, `module.map` and
+  `module.private.modulemap` in an include directory are now read as `stdc-predef.h` is (not reproduced, no clang
+  here). Left: `make --temp-stdin=FILE` deletes FILE, no worse than `rm`.
 
 ## Review 7: closed before its first round (main 9b29418)
 

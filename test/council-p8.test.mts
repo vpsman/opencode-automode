@@ -574,3 +574,18 @@ test("review 8, round 43 (Opus, Sol): make's `%.out: %` takes a link of any name
     for (const d of ["mo", "mf", "molink"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
   }
 });
+
+test("review 8, round 44 (Opus, Sol): a makefile named by -f that ends in .out, and clang's module maps in an include directory", async () => {
+  fs.mkdirSync(path.join(repo, "mo/sub"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "mapinc"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "mo/notes"));
+  fs.writeFileSync(path.join(repo, "mo/notes.out"), "# x\n");
+  fs.symlinkSync(outside, path.join(repo, "mo/sub/Rules"));
+  fs.writeFileSync(path.join(repo, "mo/sub/Rules.out"), "# x\n");
+  fs.writeFileSync(path.join(repo, "mapinc/module.modulemap"), "module x {}\n");
+  try {
+    for (const c of ["cd mo && make -f notes.out; cat notes.out", "cd mo && make -f notes.out", "cd mo && make --file=notes.out all", "make -C mo -f notes.out all", "make -B -f mo/sub/Rules.out; cat mo/sub/Rules.out", "clang -fmodules -Imapinc -c main.c", "gcc -Imapinc -c main.c"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    for (const d of ["mo", "mapinc"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
+  }
+});

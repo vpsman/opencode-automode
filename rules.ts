@@ -5026,12 +5026,16 @@ export function includeDirsUnread(args: string[], cwd: string | undefined): stri
     // (Round 35, Opus and Sol: `gcc -Ilnk/.. -E main.c` searches the parent of where `lnk` points, but a path read by
     // its spelling looks beside `lnk`: a directory that goes through a link or up with `..` is the decider's.)
     if (d.split("/").includes("..") || walkCrossesLink(cwd, d) !== false) return `${d}: an include directory reached through a link or \`..\`, which the check does not follow`;
-    try {
-      fs.lstatSync(path.join(path.resolve(cwd, d), "stdc-predef.h"));
-      return `${d} holds stdc-predef.h, which the compiler includes before every file`;
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT" && code !== "ENOTDIR") return `${d}: an include directory the check cannot read`;
+    // (Round 44, Opus's note: clang's `-fmodules` loads a module map it finds beside a header, and quotes its lines in a
+    // parse error: those fixed names are read as `stdc-predef.h` is.)
+    for (const name of ["stdc-predef.h", "module.modulemap", "module.map", "module.private.modulemap"]) {
+      try {
+        fs.lstatSync(path.join(path.resolve(cwd, d), name));
+        return `${d} holds ${name}, which the compiler may read without naming it`;
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ENOTDIR") return `${d}: an include directory the check cannot read`;
+      }
     }
   }
   return undefined;
