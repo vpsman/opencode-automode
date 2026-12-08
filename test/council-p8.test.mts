@@ -440,3 +440,17 @@ test("review 8, round 33 (Opus, Sol): compiler words reached through a make vari
   for (const c of ["make main.o CPPFLAGS=-Isub CFLAGS=-includek", "make main.o CFLAGS=-Isub CPPFLAGS=-includek", "make main.o TARGET_ARCH=-includek CPPFLAGS=-Isub", "make main.o CFLAGS+=-includek CPPFLAGS=-Isub", "make -k main.o CFLAGS=-includek CPPFLAGS=-Isub", "make main.o CFLAGS=-imacrosknown CPPFLAGS=-Isub", "make app LDFLAGS=-Lsub", "make app LDLIBS=-l:known LDFLAGS=-Lsub", "make app LDFLAGS=-Tknown", "make app LDFLAGS=-Wl,-T,known", "make app LDFLAGS=-Wl,-b,binary", "make app CFLAGS=--imacr", "CC=clang go tool cgo -- -Xclang=-load -Xclang=./plugin.so x.go", "go tool cgo -- --pref ./tools/ x.go", "go tool cgo -- -Ilibs -include k/hosts.yml x.go", "rustc --sysroot sr main.rs", "rustc --sysroot=sr main.rs", "rustc -C linker-features=-lld -C linker-plugin-lto=sub/x.so main.rs", "rustc -Clinker-features=-lld -Clinker-plugin-lto=sub/x.so main.rs", "rustc --codegen=linker-plugin-lto=sub/x.so main.rs"]) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["make CFLAGS=-O2", "make app LDLIBS=-lm", "make CPPFLAGS=-Iinclude", "rustc -C opt-level=3 -C debuginfo=2 main.rs", "rustc -Copt-level=2 main.rs", "go tool cgo -- -O2 x.go"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 34 (Opus, Sol): stdc-predef.h along the include chain, clang's vfs overlay, and rustc words cargo hands on", async () => {
+  fs.mkdirSync(path.join(repo, "include"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "include/x.h"), "\n");
+  fs.symlinkSync(outside, path.join(repo, "stdc-predef.h"));
+  fs.symlinkSync(outside, path.join(repo, "sub/a/b/stdc-predef.h"));
+  try {
+    for (const c of ["gcc -I. -E main.c", "gcc -I. -c main.c", "gcc -I . -o app main.c", "gcc -Isub/a/b -E main.c", "gcc -isystem sub/a/b -c main.c", "g++ -Isub/a/b -fsyntax-only main.c", "cc -Isub/a/b -c main.c", "ccache gcc -Isub/a/b -c main.c", "gcc -isysroot sr -E main.c", "gcc -idirafter sub/a/b -c main.c", 'gcc -I"$D" -c main.c', "make main.o CPPFLAGS=-I.", "make -C sub main.o CPPFLAGS=-Iinclude", "cmake -B b -DCMAKE_C_FLAGS=-I. .", "go tool cgo -- -I. x.go", "clang -ivfsoverlay o.yaml -E main.c", "clang -ivfsoverlay=o.yaml -E main.c", "clang -E main.c -ivfsoverlayo.yaml", "ccache clang -ivfsoverlay o.yaml -E main.c", "clang -vfsoverlay o.yaml -E main.c", "cargo clippy -- --emit=link --codegen=linker-features=-lld --codegen=linker-plugin-lto=sub/x.so", "cargo clippy -- -L sub/a/b", "cargo clippy -- --sysroot sr", "cargo clippy -- -C linker-plugin-lto=sub/x.so"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["gcc -Iinclude -c main.c", "gcc -I include -O2 -o app main.c", "make main.o CPPFLAGS=-Iinclude", "cargo clippy -- -D warnings"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const f of ["stdc-predef.h", "sub/a/b/stdc-predef.h"]) fs.rmSync(path.join(repo, f), { force: true });
+    fs.rmSync(path.join(repo, "include"), { recursive: true, force: true });
+  }
+});

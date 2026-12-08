@@ -197,6 +197,16 @@ one more spelling.
   `--sysroot` ran the sysroot's `ld.lld` (reproduced), `-C linker-plugin-lto=sub/x.so` loaded a plugin through GNU ld
   (reproduced; main 9b29418 too): `--sysroot` and any `-C` key but plain codegen settings (`RUSTC_C_PLAIN`) are the
   decider's. Sol 6.2: the round 8 test now sets `USER` and `LANG` itself.
+- Round 34 (Opus 7, GPT-6.1 Sol 8; GPT-6.2 Sol's run stopped by its provider's filter): gcc includes
+  `stdc-predef.h` before every file and looks it up along `-I`, `-isystem`, `-idirafter`, `-iprefix` and
+  `-isysroot`, `gcc -I. -E main.c` with `./stdc-predef.h` a link to a credential printed it (reproduced with gcc 14;
+  main 9b29418 too; also through make, cmake and cgo). The maintainer's decision, a fixed-name read as for a
+  library: rules.ts `includeDirsUnread`, where a compile names such a directory, sends one built at run time or by a
+  pattern, unreadable, or holding an entry named `stdc-predef.h`, and any `-isysroot`, to the decider; a make
+  value's `-I` is read where make runs (any make `-C` makes it the decider's); a cmake flag's `-I` and cgo's are the
+  decider's (compiles in the build directory, no place to read). clang's `-ivfsoverlay`/`-vfsoverlay` (a YAML map
+  of any path to another; Opus, not reproduced, no clang here) are the decider's. And `cargo clippy|rustc|rustdoc --`
+  hands rustc words the rules' rustc checks now read (`rustcWordUnread`, Sol: `--codegen=linker-plugin-lto=`).
 
 ## Review 7: closed before its first round (main 9b29418)
 

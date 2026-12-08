@@ -16,7 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { npmrcKeys, compilerWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
+import { npmrcKeys, compilerWordUnread, includeDirsUnread, rustcWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
 import { gitArgs, gitEnv } from "./sandbox.ts";
 
 const HOME = os.homedir();
@@ -4557,7 +4557,7 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     if (ENV_DANGEROUS.test(name) || MAKE_DANGEROUS.test(name)) {
       if (op || !envValueOk(name, value, cwd, inProject)) return ask(`make ${name}= picks a program make runs or how it reads makefiles`);
     } else if (buildToolProblem("gcc", [value]) || /(^|,)-wrapper(,|$)/.test(value)) return ask(`make ${name}=${value}: a compiler option that runs a program the call names`);
-    else if (value.split(/\s+/).some((w) => w.startsWith("-") && !PLAIN_COMPILE_FLAG.test(w))) verdict ??= { action: "classify", reason: `make ${name}=${value}: an option the compiler may read as a file, a search path or a program, which the check does not follow` };
+    else if (value.split(/\s+/).some((w) => w.startsWith("-") && !PLAIN_COMPILE_FLAG.test(w) && !(/^-I[\w.\/-]+$/.test(w) && !args.some((x) => /^(-C|--directory|-[a-zA-Z]*C)/.test(x)) && !includeDirsUnread([w], cwd)))) verdict ??= { action: "classify", reason: `make ${name}=${value}: an option the compiler may read as a file, a search path or a program, which the check does not follow` };
     else if (!/^[\w.,:+@%-]*$/.test(value) || SHELLS.has(value) || INTERPRETERS.has(value) || /^(python[\d.]*|env|xargs|eval|exec|sudo|doas|npx|bunx|uvx|pipx)$/.test(value)) verdict ??= { action: "classify", reason: `make ${name}=${value}: a value make may run in a recipe` };
   }
   return verdict;
@@ -4630,6 +4630,9 @@ function managerProblem(name: string, args: string[]): string | undefined {
     if (end >= 0 && sub) {
       const rustc = buildToolProblem("rustc", args.slice(end + 1));
       if (rustc) return `cargo ${sub} -- hands rustc its words: ${rustc}`;
+      // (Review 8, round 34, Sol: and the rules' rustc checks, `cargo clippy -- --codegen=linker-plugin-lto=sub/x.so`.)
+      const unread = rustcWordUnread(args.slice(end + 1));
+      if (unread >= 0) return `cargo ${sub} -- hands rustc ${args[end + 1 + unread]}, which the check does not read as rustc does`;
     }
   }
   if (name === "go") {
@@ -4665,7 +4668,7 @@ function managerProblem(name: string, args: string[]): string | undefined {
         if (gcc) return `go tool cgo -- hands gcc its words: ${gcc}`;
         // (Review 8, round 33, Sol: and the rules' compiler-word check, `go tool cgo -- -Xclang=-load -Xclang=./p.so`,
         // `-Ilibs -include k/hosts.yml`.)
-        const unread = compilerWordUnread(words);
+        const unread = words.findIndex((w, k) => compilerWordUnread([w, words[k + 1] ?? ""]) === 0 || /^-(I|isystem|idirafter|iprefix|iwithprefix|isysroot)/.test(w));
         if (unread >= 0) return `go tool cgo -- hands gcc ${words[unread]}, which the check does not read as gcc does`;
       }
       if (which === "pprof" && after.some((a) => /^--?tools(=|$)/.test(a))) return "go tool pprof -tools names the programs pprof runs";
@@ -4684,7 +4687,9 @@ const RUSTUP_PROXIES = new Set(["rustc", "rustfmt", "rustdoc", "cargo", "cargo-c
 // (Review 8, round 29: the plain compile flags a cmake `CMAKE_*FLAGS` value may hold. Round 33, Opus: a make
 // variable's value too, `make main.o CPPFLAGS=-Isub CFLAGS=-includek` printed a linked credential (reproduced with
 // make and gcc 14); and a plain `-lNAME` there.)
-const PLAIN_COMPILE_FLAG = /^-(O[\w]*|g[\w]*|f[a-zA-Z0-9][a-zA-Z0-9-]*(=[\w.,+-]+)?|W[a-z0-9][a-z0-9=-]*|m[a-z0-9][\w-]*(=[\w.-]+)?|std=[\w+]+|D\w+(=[\w.+-]*)?|U\w+|I[\w.\/-]+|l[\w+.-]+|pthread|pedantic(-errors)?|w|DNDEBUG)$/;
+// (Round 34, Opus: no `-I`, whose directory the compiler searches for `stdc-predef.h`: a make value's is read where
+// make runs, below; a cmake flag's compiles run in the build directory, where the check cannot place it.)
+const PLAIN_COMPILE_FLAG = /^-(O[\w]*|g[\w]*|f[a-zA-Z0-9][a-zA-Z0-9-]*(=[\w.,+-]+)?|W[a-z0-9][a-z0-9=-]*|m[a-z0-9][\w-]*(=[\w.-]+)?|std=[\w+]+|D\w+(=[\w.+-]*)?|U\w+|l[\w+.-]+|pthread|pedantic(-errors)?|w|DNDEBUG)$/;
 function buildToolProblem(name: string, args: string[], cwd?: string): string | undefined {
   // (Project review 7, from the review 5 closing round, Mythos: a `--` right after an option
   // that may take a value is that value, `ctest -R -- -S x.cmake`, `just --dotenv-path --

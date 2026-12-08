@@ -4985,7 +4985,38 @@ function patchDiff(args: string[], cmd: Simple, scope: Scope): string[] | "none"
 const COMPILER_LONG_PLAIN = /^--(version|help|verbose|std=[\w+]+)$/;
 const WL_PLAIN = /^-Wl(,(-z,[\w=-]+|-z[\w=-]+|-rpath[,=][^,]*|--as-needed|--no-as-needed|-O\d|--gc-sections|-s|--strip-all|--strip-debug|--export-dynamic|-E|-Bstatic|-Bdynamic|--build-id(=\w+)?|-soname[,=][\w.+-]+|--no-undefined|--start-group|--end-group|--enable-new-dtags|--disable-new-dtags|-pie|--hash-style=\w+))+$/;
 export function compilerWordUnread(args: string[]): number {
-  return args.findIndex((a, k) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || /^-X|^-Wp,/.test(a) || (/^-W[a-z],|^--for-(linker|assembler)/.test(a) && /include|imacros/.test(a)) || a.includes("@") || (a.startsWith("--") && !COMPILER_LONG_PLAIN.test(a)) || /^-l(:|$)|^-T/.test(a) || (/^-Wl,/.test(a) && !WL_PLAIN.test(a)) || /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || /^--?resource-dir/.test(a));
+  return args.findIndex((a, k) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || /^-X|^-Wp,/.test(a) || (/^-W[a-z],|^--for-(linker|assembler)/.test(a) && /include|imacros/.test(a)) || a.includes("@") || (a.startsWith("--") && !COMPILER_LONG_PLAIN.test(a)) || /^-l(:|$)|^-T/.test(a) || (/^-Wl,/.test(a) && !WL_PLAIN.test(a)) || /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || /^--?resource-dir/.test(a) || /^--?i?vfsoverlay/.test(a));
+}
+// (Round 34, Opus: gcc includes `stdc-predef.h` before every file and looks it up along the bracket chain, `-I`,
+// `-isystem`, `-idirafter`, `-iprefix` and `-isysroot`'s `usr/include`: `gcc -I. -E main.c` with `./stdc-predef.h` a
+// link to a credential printed it (reproduced with gcc 14). The maintainer's decision: a fixed-name read, as for a
+// library. Where a compile names such a directory, one built at run time or by a pattern, unreadable, or holding an
+// entry named `stdc-predef.h` is the decider's, and so is any `-isysroot`. Returns the reason, or undefined.)
+export function includeDirsUnread(args: string[], cwd: string | undefined): string | undefined {
+  const dirs: string[] = [];
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (/^-isysroot/.test(a)) return `${a}: a sysroot whose usr/include the compiler searches`;
+    const m = /^(-I|-isystem|-idirafter|-iprefix|-iwithprefix|-iwithprefixbefore)(.*)$/.exec(a);
+    if (!m) continue;
+    if (m[2] === "") dirs.push(args[++k] ?? "");
+    else dirs.push(m[2].replace(/^=/, ""));
+  }
+  for (const d of dirs) {
+    if (d === "" || /[$`*?[{~]/.test(d) || cwd === undefined) return `an include directory named at run time or by a pattern`;
+    try {
+      fs.lstatSync(path.join(path.resolve(cwd, d), "stdc-predef.h"));
+      return `${d} holds stdc-predef.h, which the compiler includes before every file`;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") return `${d}: an include directory the check cannot read`;
+    }
+  }
+  return undefined;
+}
+// (Round 34, Sol: cargo clippy, rustc and rustdoc hand rustc the words after `--`: the rustc checks below, shared.)
+export function rustcWordUnread(args: string[]): number {
+  return args.findIndex((a, k) => /^-L/.test(a) || (a === "-l" && /[\/:+]|^=/.test(args[k + 1] ?? "")) || (/^-l./.test(a) && /[\/:+]|^=/.test(a.slice(2))) || a.startsWith("@") || /^--sysroot/.test(a) || rustcCodegenUnread(a, args[k + 1]));
 }
 // (Round 33, Opus: rustc's `-C` keys reach the linker and the code generator, `-C linker-plugin-lto=sub/x.so` loaded a
 // plugin through GNU ld (reproduced): only these plain keys pass, `-C linker`, `link-arg(s)` and the rest are the
@@ -5070,6 +5101,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // `-resource-dir`, whose fixed names it reads.)
   if (compiler.test(name) || name === "ccache" || name === "rustc") {
     const libWord = args.findIndex((a, k) => /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || (name === "rustc" && (a.startsWith("@") || /^--sysroot/.test(a) || rustcCodegenUnread(a, args[k + 1]))));
+    const includes = name === "rustc" ? undefined : includeDirsUnread(name === "ccache" ? args.slice(1) : args, scope.cwd);
+    if (includes) verdict = worst(verdict, classify(`${name} ${includes}`));
     if (libWord >= 0) verdict = worst(verdict, classify(`${name} ${args[libWord]}: a library search path, a library named by a path, an argument file, a sysroot or a codegen option, which the linker reads or runs where the check does not`));
     if (name !== "rustc" && args.some((a) => /^--?resource-dir/.test(a))) verdict = worst(verdict, classify(`${name} -resource-dir names a directory whose fixed files it reads`));
   }
