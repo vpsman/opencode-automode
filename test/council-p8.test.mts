@@ -760,3 +760,52 @@ test("review 8, round 52 (Opus, Sol): a link through another process's place in 
     fs.rmSync(o, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 53 (Opus): a link into /proc in any spelling, a loop that passes through it, and a directory link through it", async () => {
+  const repo = path.join(base, "repo53");
+  const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
+  fs.mkdirSync(path.join(repo, "sub/target"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "target"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "target/k"), "x\n");
+  fs.writeFileSync(path.join(repo, "Makefile"), "all:\n\ttrue\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const up = "../".repeat(repo.split("/").length + 2);
+  // (The deciding process stands in the project, as opencode's does: from there `/proc/self/cwd/target/k` is a plain
+  // file, from cargo's place in `sub` the credential.)
+  const was = process.cwd();
+  process.chdir(repo);
+  fs.mkdirSync(path.join(base, "o53/.aws"), { recursive: true });
+  fs.writeFileSync(path.join(base, "o53/.aws/credentials"), "[default]\n");
+  fs.symlinkSync(path.join(base, "o53/.aws/credentials"), path.join(repo, "sub/target/k"));
+  try {
+    for (const to of ["//proc/self/cwd/target/k", "/./proc/self/cwd/target/k", "/proc/./self/cwd/target/k", `${up}proc/self/cwd/target/k`, "/proc/net/../self/cwd/target/k"]) {
+      fs.symlinkSync(to, path.join(repo, "sub/Cargo.toml"));
+      try {
+        for (const c of ["cd sub && cargo build", "make"]) assert.notEqual(await decide(c), "allow", `${c} (sub/Cargo.toml -> ${to})`);
+      } finally {
+        fs.rmSync(path.join(repo, "sub/Cargo.toml"), { force: true });
+      }
+    }
+    // (The loop form: from the plugin's place the chain loops back to itself.)
+    fs.rmSync(path.join(repo, "target/k"));
+    fs.symlinkSync("../sub/Cargo.toml", path.join(repo, "target/k"));
+    fs.symlinkSync("/proc/./self/cwd/target/k", path.join(repo, "sub/Cargo.toml"));
+    for (const c of ["cd sub && cargo build", "make"]) assert.notEqual(await decide(c), "allow", `${c} (a loop through /proc)`);
+    fs.rmSync(path.join(repo, "sub/Cargo.toml"));
+    fs.rmSync(path.join(repo, "target/k"));
+    // (The directory-link form.)
+    fs.symlinkSync("/proc/./self/cwd/target/s", path.join(repo, "sub/src"));
+    assert.notEqual(await decide("cd sub && cargo build"), "allow", "sub/src -> /proc/./self/cwd/target/s");
+    fs.rmSync(path.join(repo, "sub/src"));
+    // (A descriptor in any spelling, and /proc itself, are no matter.)
+    for (const [l, to] of [["in1", "//proc/self/fd/0"], ["in2", "/./dev/stdin"], ["fds", "/proc/./self/fd"], ["pr", "//proc"]]) fs.symlinkSync(to, path.join(repo, l));
+    for (const c of ["make", "cd sub && cargo build"]) {
+      const d = await decideShell(guard, new SessionState(repo), repo, c);
+      assert.equal(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+  } finally {
+    process.chdir(was);
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(path.join(base, "o53"), { recursive: true, force: true });
+  }
+});

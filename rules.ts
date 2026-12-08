@@ -7303,6 +7303,14 @@ function linkWalksProc(start: string): "proc" | "descriptor" | "loop" | undefine
       continue;
     }
     const next = path.join(cur, part);
+    // (Round 53, Opus: whatever the spelling, `//proc/self`, `/proc/./self`, `../../proc/self`, the walk is judged where
+    // it enters /proc, before any loop is counted; but /proc itself, and a lone descriptor or the descriptor
+    // directory.)
+    if (next === "/proc") {
+      const rest = parts.filter((p) => p !== ".");
+      if (rest.length === 0) return undefined;
+      return /^(self|thread-self|\d+)$/.test(rest[0]) && rest[1] === "fd" && (rest.length === 2 || (rest.length === 3 && /^\d+$/.test(rest[2]))) ? "descriptor" : "proc";
+    }
     let link = false;
     try {
       link = fs.lstatSync(next).isSymbolicLink();
@@ -7320,12 +7328,6 @@ function linkWalksProc(start: string): "proc" | "descriptor" | "loop" | undefine
       to = fs.readlinkSync(next);
     } catch {
       return "proc";
-    }
-    const proc = /^\/proc\/(self|thread-self|\d+)(\/.*)?$/.exec(to);
-    if (proc) {
-      const rest = [...(proc[2] ?? "").split("/").filter(Boolean), ...parts];
-      // (and the descriptor directory itself, `/dev/fd`, which holds numbers only.)
-      return rest[0] === "fd" && (rest.length === 1 || (rest.length === 2 && /^\d+$/.test(rest[1]))) ? "descriptor" : "proc";
     }
     parts = [...to.split("/").filter(Boolean), ...parts];
     if (to.startsWith("/")) cur = "/";

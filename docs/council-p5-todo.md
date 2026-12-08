@@ -356,6 +356,12 @@ one more spelling.
   Opus's note, left as the README says: the names passed over match at any depth, so a source directory named `build`
   (`src/build/mod.rs`) is not walked; matching the build outputs only at the top would cost the budget relief in
   monorepos.
+- Round 53 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol filtered, advisory). Opus: round 52 read the link's text for
+  `/proc/self`, so another spelling, `//proc/self`, `/./proc/self`, `/proc/./self` or `../../proc/self`, was walked
+  from the plugin's place (`sub/Cargo.toml -> /proc/./self/cwd/target/k`, the credential from cargo's place in `sub`,
+  printed by `cargo build --offline`, reproduced), and a loop through it was passed over as a loop. `linkWalksProc` now
+  judges the step where the walk enters /proc, whatever the spelling and before any loop is counted; /proc itself, a
+  lone descriptor and the descriptor directory stay no matter.
 
 ## Review 7: closed before its first round (main 9b29418)
 
