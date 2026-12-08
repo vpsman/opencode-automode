@@ -251,6 +251,13 @@ one more spelling.
   read through `-C`. So does a target through a link, with `..`, absolute, or built at run time. Opus's note: a make
   value word naming an existing link is also the decider's, whatever its suffix. Left: clang's `-f…=file` options in
   a cmake flag (CMake's checks compile in scratch directories, so not reachable as a relative name).
+- Round 41 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol's run stopped by its provider's filter): two holes in round 40's
+  close, found by both and reproduced by Opus with make 4.4.1 and gcc 14 (main 9b29418 too). A command-line `VPATH`
+  sends make to another directory for the built-in inputs: `make VPATH=src k.o` compiled a linked `src/k.c`. A
+  `VPATH` or `GPATH` set on make's command line is now the decider's. An archive member, `make 'lib.a(k.o)'`, is built
+  from `k.c`, a name the stems did not take: a make target holding a parenthesis is now the decider's. Opus's notes:
+  an SCCS file beside the target (`s.m.c`) is now read too. The `-j`/`-l` skip now covers only a command
+  substitution (`make -j "$(nproc)"`); a variable there (`make -j "$T"`) may be a target and goes to the decider.
 
 ## Review 7: closed before its first round (main 9b29418)
 

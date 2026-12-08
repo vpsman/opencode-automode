@@ -512,3 +512,20 @@ test("review 8, round 40 (Opus): a make target whose built-in input is a link", 
     fs.rmSync(path.join(repo, "mk"), { recursive: true, force: true });
   }
 });
+
+test("review 8, round 41 (Opus, Sol): make's VPATH, an archive-member target, and an SCCS file beside the target", async () => {
+  fs.mkdirSync(path.join(repo, "mv/src"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "mv/plain.c"), "int main(){}\n");
+  fs.symlinkSync(outside, path.join(repo, "mv/src/k.c"));
+  fs.symlinkSync(outside, path.join(repo, "mv/src/tool.sh"));
+  fs.symlinkSync(outside, path.join(repo, "mv/key.sh"));
+  fs.symlinkSync(outside, path.join(repo, "mv/s.m.c"));
+  try {
+    const at = (c: string) => `cd mv && ${c}`;
+    for (const c of ["make VPATH=src k.o", "make VPATH=src k", "make VPATH=src tool && cat tool", "make GPATH=src k.o", "make 'lib.a(key.sh)' && cat lib.a", "make 'lib.a(k.o)'", "make 'lib.a(plain.o)'", "make m.c", 'make -j "$T"']) assert.notEqual(await decide(at(c)), "allow", c);
+    for (const c of ["make -C mv 'lib.a(k.o)'", 'make "mv/lib.a(k.o)"']) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["make plain.o", 'make -j "$(nproc)" plain']) assert.equal(await decide(at(c)), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "mv"), { recursive: true, force: true });
+  }
+});

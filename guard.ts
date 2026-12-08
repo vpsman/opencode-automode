@@ -4556,6 +4556,12 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     const [, name, op, value] = m;
     if (op === "!") return ask(`make ${name}!= runs a shell command to set the variable`);
     if (/\$[({]/.test(value)) return ask(`make ${name}=: the value calls a make function or names a variable, which make expands`);
+    // (Round 41, Opus, Sol: `make VPATH=src k.o` compiled a linked `src/k.c`, where the target check reads make's own
+    // directory: a search path set on the command line is the decider's.)
+    if (/^[VG]PATH$/.test(name)) {
+      verdict ??= { action: "classify", reason: `make ${name}=${value}: a search path for the inputs make's rules take, which the check does not follow` };
+      continue;
+    }
     if (ENV_DANGEROUS.test(name) || MAKE_DANGEROUS.test(name)) {
       if (op || !envValueOk(name, value, cwd, inProject)) return ask(`make ${name}= picks a program make runs or how it reads makefiles`);
     } else if (buildToolProblem("gcc", [value]) || /(^|,)-wrapper(,|$)/.test(value)) return ask(`make ${name}=${value}: a compiler option that runs a program the call names`);
@@ -4583,9 +4589,12 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
   for (const o of got.opts) if ((o.name === "-C" || o.name === "--directory") && dir !== undefined) dir = o.value === undefined || /[$`*?[{~]/.test(o.value) ? undefined : path.resolve(dir, o.value);
   for (const { word: t, at: k } of got.operands) {
     if (t.includes("=")) continue;
-    // (A word built at run time after `-j`/`-l`, `make -j "$(nproc)" all`, is the count make takes, not a target.)
-    if (/^(-j|-l|--jobs|--load-average|--max-load)$/.test(args[k - 1] ?? "") && /^"?\$/.test(t)) continue;
-    if (dir === undefined || t === "" || /[$`*?[{~\\]/.test(t) || t.startsWith("/") || t.split("/").includes("..")) {
+    // (A command substitution after `-j`/`-l`, `make -j "$(nproc)" all`, is the count make takes, not a target; round
+    // 41, Opus's note: a variable there, `make -j "$T"`, may be a target, and stays the decider's.)
+    if (/^(-j|-l|--jobs|--load-average|--max-load)$/.test(args[k - 1] ?? "") && t === "$()") continue;
+    // (Round 41, Opus, Sol: an archive member, `make 'lib.a(k.o)'`, is built from `k.c` by make's `(%): %` rule, a
+    // name the stems below do not take: a target holding a parenthesis is the decider's.)
+    if (dir === undefined || t === "" || /[$`*?[{~\\()]/.test(t) || t.startsWith("/") || t.split("/").includes("..")) {
       verdict ??= { action: "classify", reason: `make ${t}: a target whose built-in inputs the check cannot place` };
       continue;
     }
@@ -4596,7 +4605,7 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     }
     const at = path.resolve(dir, d);
     const stems = new Set([base, base.replace(/\.[^.]*$/, "")]);
-    const hit = [...stems].some((stem) => MAKE_BUILTIN_SUFFIXES.some((x) => [`${stem}${x}`, `${stem}${x},v`, `RCS/${stem}${x},v`, `RCS/${stem}${x}`, `SCCS/s.${stem}${x}`].some((f) => entryLinkedOrUnread(path.join(at, f)))));
+    const hit = [...stems].some((stem) => MAKE_BUILTIN_SUFFIXES.some((x) => [`${stem}${x}`, `${stem}${x},v`, `RCS/${stem}${x},v`, `RCS/${stem}${x}`, `SCCS/s.${stem}${x}`, `s.${stem}${x}`].some((f) => entryLinkedOrUnread(path.join(at, f)))));
     if (hit) verdict ??= { action: "classify", reason: `make ${t}: an input make's built-in rules may take for it is a link, which the check does not follow` };
   }
   return verdict;
