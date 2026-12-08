@@ -401,12 +401,12 @@ test("review 8, round 28 (Opus, Sol): a compiler's long option in an abbreviated
 
 test("review 8, round 29 (Opus): the linker's search path and input format beside a compiler; cmake's compiler flags read as the compiler check reads them", async () => {
   for (const c of ["gcc -Lsub/a/b -Wl,-b,binary -l:k/hosts.yml -Wl,-b,default -o app main.c", "gcc -Wl,-Lsub/a/b,-b,binary,-l:k/hosts.yml,-b,default -o app main.c", "gcc -Lsub/a/b -Wl,-T,k/hosts.yml -o app main.c", "gcc -Lsub/a/b -Tk/x.ld -o app main.c", "gcc -Wl,--format=binary -c main.c", 'cmake -B build "-DCMAKE_C_FLAGS=--pref x/" .', 'cmake -B build "-DCMAKE_C_FLAGS=-Isub/a/b --imacr k/hosts.yml" .', 'cmake -B build "-DCMAKE_C_FLAGS=-include k/hosts.yml" .']) assert.notEqual(await decide(c), "allow", c);
-  for (const c of ["gcc -Wl,-z,relro -Wl,--as-needed -O2 -o app main.c", "gcc -Wl,-rpath,'$ORIGIN' -o app main.c", "gcc -Lsub/a/b -lm -o app main.c", 'cmake -B build "-DCMAKE_C_FLAGS=-O2 -Wall -fPIC -DNDEBUG" .']) assert.equal(await decide(c), "allow", c);
+  for (const c of ["gcc -Wl,-z,relro -Wl,--as-needed -O2 -o app main.c", "gcc -Wl,-rpath,'$ORIGIN' -o app main.c", 'cmake -B build "-DCMAKE_C_FLAGS=-O2 -Wall -fPIC -DNDEBUG" .']) assert.equal(await decide(c), "allow", c);
 });
 
 test("review 8, round 30 (Opus): gcc's separate -l and rustc's -l modifiers, which hand the linker a file it looks up along -L", async () => {
   for (const c of ["gcc -fuse-ld=lld -Lsub/a/b -l :g/hosts.yml -o app main.c", "gcc -Lsub/a/b -l :g/hosts.yml -o app main.c", "clang -Lsub/a/b -l :g/hosts.yml -o app main.c", "g++ -L sub/a/b -l :s/known -o app main.c", "rustc -L sub/a/b -l static:+verbatim=g/hosts.yml main.rs", "rustc -L sub/a/b -l dylib:+verbatim=g/hosts.yml main.rs", "rustc -L sub/a/b -lstatic:+verbatim=g/hosts.yml main.rs", "rustc -L sub/a/b -l+verbatim=g/hosts.yml main.rs"]) assert.notEqual(await decide(c), "allow", c);
-  for (const c of ["gcc -Lsub/a/b -lm -o app main.c", "rustc -L sub/a/b -l static=foo main.rs", "rustc -O main.rs"]) assert.equal(await decide(c), "allow", c);
+  for (const c of ["gcc -lm -o app main.c", "rustc -l static=foo main.rs", "rustc -O main.rs"]) assert.equal(await decide(c), "allow", c);
 });
 
 test("review 8, round 31 (Opus, Sol): a plain -lNAME looks libNAME up along -L, where a link may stand", async () => {
@@ -416,9 +416,14 @@ test("review 8, round 31 (Opus, Sol): a plain -lNAME looks libNAME up along -L, 
   fs.symlinkSync(outside, path.join(repo, "sub/a/b/libfoo.so"));
   try {
     for (const c of ["gcc -fuse-ld=lld -Lsub/a/b -lenv -o app main.c", "gcc -fuse-ld=lld -Lsub/a/b -lfoo -o app main.c", "clang -fuse-ld=lld -L sub/a/b -lenv -o app main.c", "gcc -Lsub/a/b -static -lbar -o app main.c", "ccache gcc -Lsub/a/b -lfoo -o app main.c", "rustc -L sub/a/b -l env main.rs", "rustc -L native=sub/a/b -l env main.rs", "rustc -L sub/a/b --extern foo main.rs", 'gcc -L"$D" -lfoo -o app main.c', "clang -resource-dir sub/a/b -fsanitize=address -o app main.c"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["gcc -Llibs -lok -o app main.c", "gcc -Lsub/a/b -o app main.c", "rustc -L libs -l static=ok main.rs", "gcc -lm -o app main.c"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["gcc -lm -o app main.c", "gcc -o app main.c"]) assert.equal(await decide(c), "allow", c);
   } finally {
     for (const f of ["sub/a/b/libenv.so", "sub/a/b/libfoo.so"]) fs.rmSync(path.join(repo, f), { force: true });
     fs.rmSync(path.join(repo, "libs"), { recursive: true, force: true });
   }
+});
+
+test("review 8, round 32 (Opus, Sol): any -L, a library named by a path, and a rustc argument file, closed bluntly by the maintainer's decision", async () => {
+  for (const c of ["gcc -Lsub/a/b -o app main.c", "g++ -Lsub/a/b -o app main.c", "clang -Lsub/a/b -o app main.c", "ccache gcc -fuse-ld=lld -Llibs -shared -o app.so main.c", "rustc -L sub/a/b main.rs", "gcc -L=sub/a/b -lenv -o app main.c", "gcc -L =sub/a/b -o app main.c", "rustc -L =sub/a/b -l env main.rs", "gcc -Lsub -lfoo/bar -o app main.c", "gcc -lfoo/bar -o app main.c", "rustc -l foo/bar main.rs", "rustc @args.txt main.rs", "gcc -Llibs -lok -o app main.c"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["gcc -o app main.c", "gcc -O2 -c main.c", "rustc main.rs", "rustc -O -l static=ok main.rs", "gcc -lm -lpthread -o app main.c"]) assert.equal(await decide(c), "allow", c);
 });

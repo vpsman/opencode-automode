@@ -5048,33 +5048,16 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // (above), and a rustc `-l` value holding a `:` or a `+`, are the decider's.)
   if (name === "rustc" && args.some((a, k) => (a === "-l" && /[:+]/.test(args[k + 1] ?? "")) || (/^-l./.test(a) && /[:+]/.test(a.slice(2))))) verdict = worst(verdict, classify(`rustc -l with a modifier, which hands the linker a file it looks up along -L, where the check does not read it`));
   // (Round 31, Opus, Sol: and a plain `-lNAME` looks `libNAME.so`/`.a` up along `-L` too, `gcc -fuse-ld=lld -Lsub/a/b
-  // -lenv` with `sub/a/b/libenv.so` a link to a `.env` printed it (reproduced with lld), and rustc's `-L dir -l env`:
-  // where a compiler or rustc names a library, each `-L` directory is read, and one built at run time, through a
-  // link, unreadable, or holding any entry that is a link or neither a file nor a directory, is the decider's. And
-  // clang's `-resource-dir`, whose fixed names it reads.)
+  // -lenv` with `sub/a/b/libenv.so` a link to a `.env` printed it (reproduced with lld), and rustc's `-L dir -l env`.)
+  // (Round 32, Opus, Sol: the driver links `-lc` and `-lgcc` with no `-l` named, `gcc -Lsub/a/b -o app main.c` with
+  // `sub/a/b/libc.so` a link; `-L=dir` is `dir` under an empty sysroot; `-lfoo/bar` is looked up below `-L`; and
+  // `rustc @args.txt` ran a linker (all reproduced). The maintainer's decision, closing the class bluntly: on a
+  // compiler, behind ccache too, and on rustc, any `-L` word, any `-l` value holding `/` or starting with `=`, and a
+  // rustc argument file, `@file`, are the decider's (accepted over-ask: `gcc -Llibs -lfoo`). And clang's
+  // `-resource-dir`, whose fixed names it reads.)
   if (compiler.test(name) || name === "ccache" || name === "rustc") {
-    const libDirs: string[] = [];
-    args.forEach((a, k) => {
-      if (a === "-L") libDirs.push(args[k + 1] ?? "");
-      else if (/^-L./.test(a)) libDirs.push(a.slice(2));
-    });
-    const namesLib = args.some((a) => /^-l/.test(a) || (name === "rustc" && /^--extern/.test(a)));
-    const unsafeDir = (d0: string): string | undefined => {
-      const d = name === "rustc" ? d0.replace(/^(dependency|crate|native|framework|all)=/, "") : d0;
-      if (d === "" || /[$`*?[{~]/.test(d) || scope.cwd === undefined) return "a library directory named at run time or by a pattern";
-      if (walkCrossesLink(scope.cwd, d) !== false) return "a library directory reached through a link";
-      let entries: fs.Dirent[];
-      try {
-        entries = fs.readdirSync(path.resolve(scope.cwd, d), { withFileTypes: true });
-      } catch (e) {
-        return (e as NodeJS.ErrnoException).code === "ENOENT" ? undefined : "a library directory the check cannot read";
-      }
-      if (entries.length > 5000) return "a library directory too large to read";
-      const odd = entries.find((e) => !e.isFile() && !e.isDirectory());
-      return odd ? `a library directory holding ${odd.name}, a link or a special file the linker may read` : undefined;
-    };
-    const problem = namesLib ? libDirs.map(unsafeDir).find(Boolean) : undefined;
-    if (problem) verdict = worst(verdict, classify(`${name} looks a library up along -L in ${problem}`));
+    const libWord = args.findIndex((a, k) => /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || (name === "rustc" && a.startsWith("@")));
+    if (libWord >= 0) verdict = worst(verdict, classify(`${name} ${args[libWord]}: a library search path, a library named by a path, or an argument file, which the linker reads where the check does not`));
     if (name !== "rustc" && args.some((a) => /^--?resource-dir/.test(a))) verdict = worst(verdict, classify(`${name} -resource-dir names a directory whose fixed files it reads`));
   }
   // (Round 25, Mythos's note: shred copies its `--random-source` file's bytes into its target, a names-only tool

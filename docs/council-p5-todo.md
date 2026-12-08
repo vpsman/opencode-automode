@@ -181,6 +181,13 @@ one more spelling.
   pattern, reached through a link, unreadable, too large, or holding any entry that is a link or neither a file nor
   a directory, is the decider's. And clang's `-resource-dir` (Opus's note: it reads fixed names under it). Search
   path variables (`LIBRARY_PATH`, `CPATH`) were already the decider's (not plain variables).
+- Round 32 (Opus 6, GPT-6.1 Sol 8; GPT-6.2 Sol advisory, 10): round 31's directory read ran only where the call
+  named a library, but the driver links `-lc` and `-lgcc` unasked (`gcc -Lsub/a/b -o app main.c`, `rustc -L sub/a/b
+  main.rs` with `sub/a/b/libc.so` a link); `-L=dir` is `dir` under an empty sysroot; `-lfoo/bar` is looked up below
+  `-L`; and `rustc @args.txt` ran a linker (all reproduced; main 9b29418 too). The maintainer's decision, as the class
+  had circled rounds 25-32: on a compiler, behind ccache too, and on rustc, any `-L` word, any `-l` value holding `/`
+  or starting with `=`, and a rustc `@file` are the decider's (accepted over-ask: `gcc -Llibs -lfoo`; round 31's
+  directory read is dropped as this covers it).
 
 ## Review 7: closed before its first round (main 9b29418)
 
