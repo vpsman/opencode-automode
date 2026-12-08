@@ -4532,6 +4532,7 @@ function shellScript(name: string, args: string[]): string | undefined {
 const MAKE_DANGEROUS = /^(SHELL|\.SHELLFLAGS|MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES|MAKE|MAKESHELL|MAKEOVERRIDES|\.RECIPEPREFIX|\.DEFAULT_GOAL|\.INCLUDE_DIRS|\.LOADED)$/;
 // (Round 39: a word a compiler takes as an input by its suffix.)
 const MAKE_COMPILER_INPUT = /\.(c|h|i|ii|s|S|sx|cc|cp|cxx|cpp|CPP|c\+\+|C|hh|H|hp|hxx|hpp|HPP|h\+\+|tcc|m|mi|mm|M|mii|f|for|ftn|F|FOR|fpp|FPP|FTN|f90|f95|f03|f08|F90|F95|F03|F08|r|p|o|a|so|lo|la|ld|lds|map|def|rs|go|d|ads|adb|pch|gch|pcm|cu|ll|bc)$/;
+const MAKE_PLAIN_NAME = /FLAGS$|_LDADD$|_LIBADD$|^(LDLIBS|LOADLIBES|TARGET_ARCH|TARGET_MACH|OUTPUT_OPTION|SCCS_OUTPUT_OPTION|LIBS|LDADD|LIBADD|V|VERBOSE|Q|QUIET|SILENT|DEBUG|RELEASE|NDEBUG|PREFIX|prefix|exec_prefix|DESTDIR|bindir|sbindir|libdir|libexecdir|includedir|datadir|datarootdir|mandir|docdir|infodir|sysconfdir|localstatedir|O|BUILD|BUILDDIR|BUILD_DIR|BUILD_TYPE|OUT|OUTDIR|OUT_DIR|OBJDIR|SRCDIR|TARGET|TARGETS|ARCH|PLATFORM|CONFIG|MODE|PROFILE|OPT|OPTIMIZE|STATIC|SHARED|J|JOBS|NAME|VERSION|PROGRAM|PROG|BIN|TEST|TESTS|ARGS|COVERAGE|SANITIZE|WERROR|STRICT|COLOR|NO_COLOR)$/;
 const MAKE_TOOL_ENV = /PATH$|_PREFIX$|^(GCC|CLANG|CCC|COMPILER|OBJC|DEPENDENCIES|SUNPRO|PKG_CONFIG|PYTEST|PYTHON|PIP|UV|NODE|NPM|npm_config|YARN|PNPM|BUN|DENO|CARGO|RUST|GO|CGO|LD_|DYLD_|JAVA|JDK|MAVEN|GRADLE|RUBY|GEM|BUNDLE|PERL|LUA|R_|CMAKE|CTEST|MAKEFLAGS|GNUMAKEFLAGS|MFLAGS|TMPDIR|HOME|XDG_|GIT_|SSH_|BASH|ENV$|SHELLOPTS|IFS$)/;
 function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: string) => boolean) | undefined): GuardVerdict | undefined {
   const ask = (reason: string): GuardVerdict => ({ action: "ask", reason });
@@ -4563,7 +4564,10 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     // `make COMPILER_PATH=tools` ran `tools/as` (reproduced with make 4.4.1 and gcc 14), where `CPATH=inc make` goes to
     // the decider: a name ending in PATH or _PREFIX, or of a compiler, linker or interpreter's family, is the
     // decider's, closed bluntly.)
-    if (MAKE_TOOL_ENV.test(name)) {
+    // (Round 46, the maintainer's decision: `make NAME=value` is judged as `NAME=value make` is, `make SDKROOT=sub`
+    // reached clang as its sysroot: a name outside the plain make variables, the compiler-flag ones (read word by word
+    // below) and the harmless environment is the decider's.)
+    if (MAKE_TOOL_ENV.test(name) || (!MAKE_PLAIN_NAME.test(name) && !ENV_HARMLESS.test(name) && !ENV_DANGEROUS.test(name) && !MAKE_DANGEROUS.test(name))) {
       verdict ??= { action: "classify", reason: `make ${name}=${value}: a search path for the inputs make's rules take, which the check does not follow` };
       continue;
     }
@@ -4573,7 +4577,7 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     // (Round 37, Opus: a recursive Makefile, `$(MAKE) -C sub`, compiles in another directory with the same `-I`
     // (reproduced with make 4.4.1 and gcc 14), so a make value's `-I` cannot be read where make runs: it is the
     // decider's, closed bluntly.)
-    else if (value.split(/\s+/).some((w) => w.startsWith("-") && !PLAIN_COMPILE_FLAG.test(w))) verdict ??= { action: "classify", reason: `make ${name}=${value}: an option the compiler may read as a file, a search path or a program, which the check does not follow` };
+    else if (value.split(/\s+/).some((w) => w.startsWith("-") && !plainCompileWord(w))) verdict ??= { action: "classify", reason: `make ${name}=${value}: an option the compiler may read as a file, a search path or a program, which the check does not follow` };
     // (Round 38, Opus: `make CFLAGS=@opts` handed gcc a response file that nothing read, and a recursive Makefile
     // reads it in another directory (reproduced with make 4.4.1 and gcc 14): any value word holding `@`, and any
     // word but an option in a compiler-flags variable, are the decider's.)
@@ -4808,6 +4812,9 @@ const RUSTUP_PROXIES = new Set(["rustc", "rustfmt", "rustdoc", "cargo", "cargo-c
 // make and gcc 14); and a plain `-lNAME` there.)
 // (Round 34, Opus: no `-I`, whose directory the compiler searches for `stdc-predef.h`: a make value's is read where
 // make runs, below; a cmake flag's compiles run in the build directory, where the check cannot place it.)
+// (Round 46, Opus, Sol: a build tool's flag word is plain only where the compiler's own word check passes it too, so
+// a close made for the compiler, clang's `-fmodules`, reaches make and cmake values.)
+const plainCompileWord = (w: string) => PLAIN_COMPILE_FLAG.test(w) && compilerWordUnread([w]) < 0;
 const PLAIN_COMPILE_FLAG = /^-(O[\w]*|g[\w]*|f[a-zA-Z0-9][a-zA-Z0-9-]*(=[\w.,+-]+)?|W[a-z0-9][a-z0-9=-]*|m[a-z0-9][\w-]*(=[\w.-]+)?|std=[\w+]+|D\w+(=[\w.+-]*)?|U\w+|l[\w+.-]+|pthread|pedantic(-errors)?|w|DNDEBUG)$/;
 function buildToolProblem(name: string, args: string[], cwd?: string): string | undefined {
   // (Project review 7, from the review 5 closing round, Mythos: a `--` right after an option
@@ -4892,7 +4899,7 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
       if (!m) return false;
       // (Review 8, round 29, Opus: the rules' compiler check never reads these, `-DCMAKE_C_FLAGS=--pref x/`, `--imacr
       // k/hosts.yml`, `-include`: only plain compile flags pass, read word by word.)
-      if (/FLAGS\w*$|_STANDARD_LIBRARIES$/.test(m[1])) return !!buildToolProblem("gcc", m[3].replace(/["']/g, "").split(/[\s;]+/)) || /-wrapper|plugin|ext(ld|ar)|module-mapper/.test(m[3]) || m[3].replace(/["']/g, "").split(/[\s;]+/).filter(Boolean).some((w) => !PLAIN_COMPILE_FLAG.test(w));
+      if (/FLAGS\w*$|_STANDARD_LIBRARIES$/.test(m[1])) return !!buildToolProblem("gcc", m[3].replace(/["']/g, "").split(/[\s;]+/)) || /-wrapper|plugin|ext(ld|ar)|module-mapper/.test(m[3]) || m[3].replace(/["']/g, "").split(/[\s;]+/).filter(Boolean).some((w) => !plainCompileWord(w));
       return !CMAKE_SAFE.test(m[1]);
     }) ?? own.find((a, i) => {
       // (Round 5, Opus: a find module's program or a package's config directory, `-DGIT_EXECUTABLE=`,

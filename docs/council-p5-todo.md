@@ -287,6 +287,14 @@ one more spelling.
   clang loads the module maps it finds beside any header, a named map's private sibling among them (Sol, decision
   probe; Opus from clang's source; no clang here). Any `-fmodule…` word, `-fimplicit-module-maps`, `-fcxx-modules` and
   `-fprebuilt-module-path` are now the decider's.
+- Round 46 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory): round 45's module close did not reach build-tool
+  flags. `make CFLAGS=-fmodules` and `cmake -DCMAKE_C_FLAGS=-fmodules` allowed, because `PLAIN_COMPILE_FLAG` takes any
+  `-f…` word (both, decision probes). A make or cmake flag word is now plain only where the compiler's own word check
+  (`compilerWordUnread`) passes it too (guard.ts `plainCompileWord`). Opus's note, the maintainer's decision: `make
+  NAME=value` is judged as `NAME=value make` is (`make SDKROOT=sub` reached clang as its sysroot). A name outside the
+  plain make variables (guard.ts `MAKE_PLAIN_NAME`: the compiler-flag ones, read word by word, V, VERBOSE, PREFIX,
+  DESTDIR, DEBUG, O, BUILD_TYPE and similar) and the harmless environment is now the decider's. Accepted over-ask: a
+  project's own variable, `make ENABLE_FOO=1`.
 
 ## Review 7: closed before its first round (main 9b29418)
 
