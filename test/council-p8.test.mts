@@ -605,3 +605,26 @@ test("review 8, round 47 (Opus's note): a call that redefines nproc or getconf, 
   // (Go's flag parser takes the next word whole as `-p`'s value, so a quoted one cannot become an option.)
   for (const c of ['make -j "$(nproc)" all', "make -j$(nproc)", "cargo build -j $(nproc)", 'nproc() { echo x; }; go build -p "$(nproc)" ./...']) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 49 (Mythos): a tool's own default file that is a link to a credential", async () => {
+  for (const d of ["dm", "dc", "dn", "dmon"]) fs.mkdirSync(path.join(repo, d), { recursive: true });
+  fs.mkdirSync(path.join(outside, "dot-ssh"), { recursive: true });
+  fs.writeFileSync(path.join(outside, "dot-ssh/known"), "x\n");
+  fs.writeFileSync(path.join(outside, ".env"), "API_KEY=x\n");
+  fs.symlinkSync(path.join(outside, ".env"), path.join(repo, "dm/Makefile"));
+  fs.symlinkSync(path.join(outside, ".env"), path.join(repo, "dc/Cargo.toml"));
+  fs.writeFileSync(path.join(repo, "dn/.env"), "API_KEY=x\n");
+  fs.symlinkSync(".env", path.join(repo, "dn/package.json"));
+  fs.writeFileSync(path.join(repo, "dmon/Makefile"), "all:\n\ttrue\n");
+  fs.writeFileSync(path.join(repo, "dmon/real.env"), "API_KEY=x\n");
+  fs.symlinkSync("real.env", path.join(repo, "dmon/.env"));
+  try {
+    for (const c of ["cd dm && make -p", "cd dm && make -qp", "make -C dm -pn", "cd dc && cargo build", "cd dc && cargo metadata", "cd dn && npm ls", "cd dn && npm test", "cd dn && npm run build"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cd dmon && make", "make CFLAGS=-fsanitize=address main.o", "rustc --target x86_64-unknown-linux-gnu main.rs"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["rustc --target sub/x.json main.rs", "rustc --target=x.json main.rs", "make CFLAGS='-O2 -B./x' main.o"]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    for (const d of ["dm", "dc", "dn", "dmon"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
+    fs.rmSync(path.join(outside, "dot-ssh"), { recursive: true, force: true });
+    fs.rmSync(path.join(outside, ".env"), { force: true });
+  }
+});

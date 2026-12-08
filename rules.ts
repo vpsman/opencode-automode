@@ -5044,8 +5044,12 @@ export function includeDirsUnread(args: string[], cwd: string | undefined): stri
   return undefined;
 }
 // (Round 34, Sol: cargo clippy, rustc and rustdoc hand rustc the words after `--`: the rustc checks below, shared.)
+// (Round 49, Mythos's note: a `--target` naming a JSON spec file, which can name the linker, is the decider's.)
+export function rustcTargetUnread(a: string, next: string | undefined): boolean {
+  return (a === "--target" && /[\/.]/.test(next ?? "")) || (/^--target=/.test(a) && /[\/.]/.test(a.slice(9)));
+}
 export function rustcWordUnread(args: string[]): number {
-  return args.findIndex((a, k) => /^-L/.test(a) || (a === "-l" && /[\/:+]|^=/.test(args[k + 1] ?? "")) || (/^-l./.test(a) && /[\/:+]|^=/.test(a.slice(2))) || a.startsWith("@") || /^--sysroot/.test(a) || rustcCodegenUnread(a, args[k + 1]));
+  return args.findIndex((a, k) => /^-L/.test(a) || (a === "-l" && /[\/:+]|^=/.test(args[k + 1] ?? "")) || (/^-l./.test(a) && /[\/:+]|^=/.test(a.slice(2))) || a.startsWith("@") || /^--sysroot/.test(a) || rustcTargetUnread(a, args[k + 1]) || rustcCodegenUnread(a, args[k + 1]));
 }
 // (Round 33, Opus: rustc's `-C` keys reach the linker and the code generator, `-C linker-plugin-lto=sub/x.so` loaded a
 // plugin through GNU ld (reproduced): only these plain keys pass, `-C linker`, `link-arg(s)` and the rest are the
@@ -5129,7 +5133,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // rustc argument file, `@file`, are the decider's (accepted over-ask: `gcc -Llibs -lfoo`). And clang's
   // `-resource-dir`, whose fixed names it reads.)
   if (compiler.test(name) || name === "ccache" || name === "rustc") {
-    const libWord = args.findIndex((a, k) => /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || (name === "rustc" && (a.startsWith("@") || /^--sysroot/.test(a) || rustcCodegenUnread(a, args[k + 1]))));
+    const libWord = args.findIndex((a, k) => /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || (name === "rustc" && (a.startsWith("@") || /^--sysroot/.test(a) || rustcTargetUnread(a, args[k + 1]) || rustcCodegenUnread(a, args[k + 1]))));
     const includes = name === "rustc" ? undefined : includeDirsUnread(name === "ccache" ? args.slice(1) : args, scope.cwd);
     if (includes) verdict = worst(verdict, classify(`${name} ${includes}`));
     if (libWord >= 0) verdict = worst(verdict, classify(`${name} ${args[libWord]}: a library search path, a library named by a path, an argument file, a sysroot or a codegen option, which the linker reads or runs where the check does not`));
@@ -7272,6 +7276,31 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
   return undefined;
 }
 
+function disguisedCredentialIn(dir: string | undefined): string | undefined {
+  if (dir === undefined) return undefined;
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return undefined;
+  }
+  let budget = 20000;
+  for (const e of entries) {
+    if (--budget < 0) return undefined;
+    if (!e.isSymbolicLink()) continue;
+    const p = path.join(dir, e.name);
+    if (isSecretPath(p)) continue;
+    let real: string | undefined;
+    try {
+      real = fs.realpathSync(p);
+    } catch {
+      continue;
+    }
+    if (isSecretPath(real)) return e.name;
+  }
+  return undefined;
+}
+
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
   // (Round 289, Opus: a session started from $HOME or above has no project root, so the link walk and the temp checks
   // below never run.)
@@ -7601,6 +7630,15 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // decider, whatever else it names.)
   if (/^(prettier|eslint)$/.test(name) && args.some((w) => /^--?(with-node-modules|no-ignore|ignore-path|ignore-pattern|no-ignore-pattern)(=|$)/.test(w))) return classify(`${name} with an option that changes what it ignores: what it reaches then is not walked`);
   if (scope.cwd !== undefined && !isLocal(scope.cwd, scope)) return classify(`${name} runs in ${scope.cwd}, outside the project, where it reads that directory's code and config`);
+  // (Review 8, round 49, Mythos: a tool reads its own default files by fixed name where it runs, and quotes them in an
+  // error, `make -p` with `Makefile` a link to a credential printed every assignment, `cargo build` a linked
+  // `Cargo.toml`'s line, `npm test` a linked `package.json` whole (reproduced with make 4.4.1, cargo 1.99.1 and npm;
+  // main 9b29418 too), where naming the file asks: in the directory a project tool runs in, a link whose own name is no
+  // credential's but which resolves to one is an ask.)
+  if (!/^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+|rustc|ccache|shellcheck|shfmt)$/.test(name)) {
+    const disguised = disguisedCredentialIn(scope.cwd);
+    if (disguised) return criticalAsk(`${name} reads its default files where it runs, and ${disguised} is a link to a credential`);
+  }
   // (The maintainer's decision, after round 283: a runner pointed at a temp directory outside the project, which
   // another program may have filled, is the decider's: its working directory there, `cd /tmp/x && npm test`, `make -C
   // /tmp/x`; a directory or manifest option there, `npm test --prefix /tmp/x`, `cargo test --manifest-path

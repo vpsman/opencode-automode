@@ -3630,6 +3630,8 @@ test("round 262 (Sol, Opus): a file: URL is placed where node's URL parser puts 
       "npm start -- -cfile:x",
       "npm start -- --a=b,file:x",
     ]) assert.notEqual(await decide(c), "allow", c);
+    // (Review 8, round 49: a project tool beside a link to a credential asks, so the decoy goes before the allow control.)
+    fs.rmSync(path.join(repo, "file:x"));
     for (const c of [`npm test -- --import file://${repo}/setup.mjs`]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", "file:x"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
@@ -3710,6 +3712,8 @@ test("round 265 (Opus): a %-escape a module loader decodes is the decider's, and
       "npm start -- --import=./%2eenv app.js",
       "npm start -- --import ./%61lias.js app.js",
     ]) assert.notEqual(await decide(c), "allow", c);
+    // (Review 8, round 49: a project tool beside a link to a credential asks, so the decoy goes before the allow control.)
+    fs.rmSync(path.join(repo, "alias.js"));
     for (const c of ["npm start -- --import ./setup.mjs app.js", "npm test -- -t '100% done'"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", "alias.js"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });

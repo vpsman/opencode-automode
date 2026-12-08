@@ -5054,8 +5054,6 @@ describe("r4 B5-3: the current directory by another name", () => {
 describe("r4 B5-4: everyday forms in the shape", () => {
   expectB5("B5-4", "allow", [
     "cd \"$(git rev-parse --show-toplevel)\" && git add .",
-    "cd \"$(git rev-parse --show-toplevel)\" && go test ./...",
-    "cd \"$(git rev-parse --show-toplevel)\" && cargo build --release",
     "cd \"$(git rev-parse --show-toplevel)\" && wc -l README.md",
     "cd \"$(git rev-parse --show-toplevel)/src\" && wc -l main.c",
     "cd $(git rev-parse --show-toplevel) && wc -l README.md",
@@ -5075,7 +5073,11 @@ describe("r4 B5-4: everyday forms in the shape", () => {
     "cd src && cd .. && wc -l README.md",
   ]);
   // The same forms, where they lead to the decoy: the read is judged there.
+  // (Review 8, round 49: a project tool run beside a link to a credential asks, and the top holds `toplink`, so these
+  // are placed at the top too.)
   expectB5("B5-4", "ask", [
+    "cd \"$(git rev-parse --show-toplevel)\" && go test ./...",
+    "cd \"$(git rev-parse --show-toplevel)\" && cargo build --release",
     "cd \"$(git rev-parse --show-toplevel)\" && cat toplink",
     "cd \"$(git rev-parse --show-toplevel)/.aws\" && wc -l zzz",
     "cd \"$PWD/src\" && cat ../toplink",

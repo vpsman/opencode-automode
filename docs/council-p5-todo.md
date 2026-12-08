@@ -303,6 +303,24 @@ one more spelling.
   `$(nproc)` as a count (guard.ts `COUNT_SHADOW` in `markExpansions`). Opus's other note: `PREFIX` and `DESTDIR` stay
   plain make names, though npm reads them as its global prefix. Any write in the session makes make ask, so it is
   not reachable now.
+- Round 48 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol filtered, advisory). Opus's notes, left: a `uv run` tool found
+  through `.venv/bin` ahead of PATH; guard.ts's `$()` skip after make's `-j`/`-l` relies on `markExpansions` spelling
+  a run-time word as `$()`; `COUNT_SHADOW`'s hash and alias branches are covered by its function branch.
+- Round 49 (Mythos 8, gate). F1 (b): a project tool's own default file that is a link to a credential is read and
+  printed with no ask. With `Makefile`, `Cargo.toml` or `package.json` a link to `~/.ssh/known` or a `.env` outside
+  the project, `make -p` printed every assignment, `cargo build`/`metadata` quoted the line in its TOML error and
+  `npm test` the whole file in its JSON error (make 4.4.1, cargo, npm; main 3255fc8 and 9b29418 allow too). Closed
+  bluntly: a project tool other than the compilers, run in a directory holding a link whose own name is not a
+  credential's but whose target is a credential or a guarded file, asks (rules.ts `disguisedCredentialIn` in
+  `projectToolPlaces`). A link named as the credential it is (`.env -> real.env`) stays as before. Review 7's
+  rounds 262 and 265 tests kept a decoy `alias.js -> .env` beside their npm allow controls; the decoy now goes first.
+  In decide.test's r4 B5-4, `cargo build` and `go test` at a top holding `toplink -> .aws/credentials` now ask.
+  Mythos's notes:
+  `rustc --target sub/x.json` (a target spec can name the linker) is now the decider's, by path or `.json` (rules.ts
+  `rustcTargetUnread`, in commandRead and cargo's pass-through); the over-ask `make CFLAGS=-fsanitize=address` now
+  allows, as a flag variable whose every word passes the compiler's own word check. Left: `man -M sub ls` (a manual
+  search path is not read as a place) and `cargo build --target sub/x.json` (cargo runs the project's build scripts
+  anyway).
 
 ## Review 7: closed before its first round (main 9b29418)
 
