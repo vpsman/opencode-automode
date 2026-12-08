@@ -2615,7 +2615,10 @@ test("project review 6, round 3 (Opus, Sol): a link out of the project reached f
     "mocha -r test/setup.js,../x.js",
     "git-credential-store get",
   ]) assert.notEqual(await decide16(command), "allow", command);
-  for (const command of ["cargo build --features a,b", "gcc -Wl,-z,relro a.c", "x=$(cd sub && pwd)", "(cd sub && make)", "(cd sub && npm test)"]) await allowOrLinkedIn(repo16, decide16, command);
+  for (const command of ["gcc -Wl,-z,relro a.c", "x=$(cd sub && pwd)", "(cd sub && npm test)"]) await allowOrLinkedIn(repo16, decide16, command);
+  // (Review 8, round 51: a project tool's walk for links to a credential follows `sub/up -> ../..` above the project,
+  // too large to walk: the decider's.)
+  for (const command of ["cargo build --features a,b", "(cd sub && make)"]) assert.notEqual(await decide16(command), "allow", command);
   // Round 4 (Opus, Sol): a comma list after a short option's letter, each part an option of its
   // own; a patch directory named by a number. (`-Wl,-rpath,/usr/lib` goes to the decider now,
   // as `-I/usr/include` does.)

@@ -333,6 +333,18 @@ one more spelling.
   its path. Older tests' shared projects kept decoy links to a credential (`src/zzz`, `cloud`, `toplink`) beside
   their project-tool checks: those checks now run in a copy without the decoys (decide.test's B3c, B3d, B5, B7-B10;
   review 8's round 10, review 7's rounds 215, 262 and 265, project review 5's round 5).
+- Round 51 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol unscored, advisory). Opus: the walk did not follow a link to a
+  directory it passes over or one outside the project, `src -> target/s` with `target/s/main.rs -> ../../.env` (cargo
+  printed the line), `web -> target/w` holding a linked `package.json` (npm 11.19.1 printed it), `sub2/src` out of the
+  project; the walk now follows a link to a directory into it, each directory once, but not into `/proc`, `/sys` or
+  `/dev` (sending every such link to the decider asked in 47 older tests' projects with a link out, `dev -> /dev`).
+  A link above the project (`sub/up -> ../..`, project review 6's round 3) runs the walk past its budget: the decider's. With no project root, npm's read-only builtins read the nearest
+  `package.json` up the tree (`npm view` printed a linked `~/.aws/credentials`' first line): one that is a link is the
+  decider's, an ask where it leads to a credential. The maintainer's decision, on Opus's note that a large build
+  output sent every project tool to the decider past the walk's budget: the walk also passes over `dist`, `build`,
+  `out`, `.next`, `.nuxt`, `.tox`, `.mypy_cache`, `.pytest_cache`, `.gradle` and `coverage` (not `vendor`, whose
+  sources go builds). GPT-6.2 Sol: the README now describes this walk. Left: cargo reads every `Cargo.toml` above the
+  project, which nothing walks; the walk skips a directory it cannot list (the layout check asks there).
 
 ## Review 7: closed before its first round (main 9b29418)
 

@@ -669,3 +669,56 @@ test("review 8, round 50 (Opus, Sol; the maintainer's decision): a default file 
     fs.rmSync(path.join(outside, ".env"), { force: true });
   }
 });
+
+test("review 8, round 51 (Opus; the maintainer's decision): a link to a directory the walk does not cover, a build output passed over, and npm with no project root", async () => {
+  const repo = path.join(base, "repo51");
+  const out51 = path.join(base, "out51");
+  const decide = async (command: string, at = repo) => (await decideShell(guard, new SessionState(at), at, command)).effect;
+  for (const d of ["target/s", "target/w", "node_modules/w", "sub2", "dist/big", "plain/x"]) fs.mkdirSync(path.join(repo, d), { recursive: true });
+  fs.mkdirSync(path.join(out51, "s"), { recursive: true });
+  fs.writeFileSync(path.join(repo, ".env"), "API_KEY=x\n");
+  fs.writeFileSync(path.join(repo, "Cargo.toml"), '[package]\nname = "c"\nversion = "0.1.0"\n');
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const one = async (links: [string, string][], commands: string[]) => {
+    for (const [l, to] of links) fs.symlinkSync(to, path.join(repo, l));
+    try {
+      for (const c of commands) assert.notEqual(await decide(c), "allow", `${c} (${links.map(([l, to]) => `${l} -> ${to}`).join(", ")})`);
+    } finally {
+      for (const [l] of links) fs.rmSync(path.join(repo, l), { force: true });
+    }
+  };
+  try {
+    await one([["target/s/main.rs", "../../.env"], ["src", "target/s"]], ["cargo build"]);
+    await one([["target/w/package.json", "../../.env"], ["web", "target/w"]], ["cd web && npm test", "cd web && npm run build"]);
+    await one([["node_modules/w/package.json", "../../.env"], ["web2", "node_modules/w"]], ["cd web2 && npm test"]);
+    fs.symlinkSync(path.join(repo, ".env"), path.join(out51, "s/main.rs"));
+    await one([["sub2/src", path.join(out51, "s")]], ["cd sub2 && cargo build"]);
+    // (A build output is passed over, and a link to a directory the walk covers is no matter.)
+    for (let k = 0; k <= 20000; k++) fs.writeFileSync(path.join(repo, "dist/big", String(k).padStart(8, "0")), "");
+    fs.symlinkSync("plain/x", path.join(repo, "px"));
+    for (const c of ["cargo build", "make"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(out51, { recursive: true, force: true });
+  }
+  // (No project root: npm's read-only builtins read the nearest package.json.)
+  const home = path.join(base, "home51");
+  fs.mkdirSync(path.join(home, ".aws"), { recursive: true });
+  fs.mkdirSync(path.join(home, "proj"), { recursive: true });
+  fs.mkdirSync(path.join(home, "plainproj"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".aws/credentials"), "[default]\n");
+  fs.symlinkSync("../.aws/credentials", path.join(home, "proj/package.json"));
+  fs.writeFileSync(path.join(home, "plainproj/package.json"), '{"name":"p"}\n');
+  const was = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    const at = path.join(home, "proj");
+    for (const c of ["npm view", "npm ls"]) assert.notEqual((await decideShell(guard, new SessionState(at), at, c)).effect, "allow", c);
+    const plain = path.join(home, "plainproj");
+    assert.equal((await decideShell(guard, new SessionState(plain), plain, "npm ls")).effect, "allow", "npm ls beside a plain package.json");
+  } finally {
+    if (was === undefined) delete process.env.HOME;
+    else process.env.HOME = was;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

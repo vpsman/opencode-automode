@@ -980,6 +980,17 @@ message), which is why pushes and ssh use deterministic rules instead.
   first snapshot was taken then, repositories that were there all along can pause auto-allow
   later, once a walk reaches them. The layout record holds one open descriptor per git
   directory for the length of the session.
+- **Project tools walk the project again.** A project tool (make, cargo, npm, go, tsc and the
+  rest, not the compilers) reads default files up and down the tree and quotes them in its
+  errors, so the rules walk the project for a link whose own name is not a credential's but
+  which leads to one (`Cargo.toml -> ~/other/.env`): that asks. The walk passes over `.git`,
+  dependency directories (`node_modules`, `target`, `.venv`, `venv`, `__pycache__`) and build
+  outputs (`dist`, `build`, `out`, `.next`, `.nuxt`, `.tox`, `.mypy_cache`, `.pytest_cache`,
+  `.gradle`, `coverage`); a disguised link inside one of those is not seen. It is a walk of its
+  own, and follows a link to a directory (one of those, or outside the project and
+  `allowedPaths`, but not `/proc`, `/sys` or `/dev`) into it, each directory once; past 20,000
+  entries the call goes to the model (a link to a directory above the project, say).
+  A test runner's call also walks the project for links out of it, with the same budget.
 - **Code bash evaluates from data.** bash evaluates a variable's value again in every
   arithmetic context (`$((x))`, `[[ $x -eq 1 ]]`, subscripts, `${s:x}`), so a value like
   `a[$(cmd)]` runs. In the command itself a variable passes there only when the call sets it

@@ -7280,14 +7280,24 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
 // fixed name up the tree from where it runs, `package.json`, `Cargo.toml`, `tsconfig.json`, `go.mod`, below it,
 // `.cargo/config.toml`, and the sources it builds, `src/main.rs`, and quotes them in an error. The project is walked
 // whole, but for the dependency and build directories a tool fills, `node_modules`, `target`, `.venv`, `venv`,
-// `__pycache__`: the first link whose own name is no credential's but which resolves to one, its path from the root;
-// "a tree too large to walk" past the budget.)
-const DISGUISE_WALK_SKIP = /^(\.git|node_modules|target|\.venv|venv|__pycache__)$/;
-function disguisedCredentialIn(scope: Scope): string | undefined {
+// `__pycache__` (round 51, the maintainer's decision: and the build outputs `dist`, `build`, `out`, `.next`, `.nuxt`,
+// `.tox`, `.mypy_cache`, `.pytest_cache`, `.gradle`, `coverage`; not `vendor`, whose sources go builds): the first link
+// whose own name is no credential's but which resolves to one, its path from the root; "unread" where the walk runs
+// past its budget. (Round 51, Opus: a tool reaches its default files through a link to a directory, one the walk passes
+// over or one outside the project, `src -> target/s` with `target/s/main.rs -> ../../.env` printed by `cargo build`
+// (reproduced): a link to a directory is walked too, each directory once.)
+const DISGUISE_WALK_SKIP = /^(\.git|node_modules|target|\.venv|venv|__pycache__|dist|build|out|\.next|\.nuxt|\.tox|\.mypy_cache|\.pytest_cache|\.gradle|coverage)$/;
+function disguisedCredentialIn(scope: Scope): string | { unread: string } | undefined {
   const top = scope.root ?? scope.cwd;
   if (top === undefined) return undefined;
   let budget = 20000;
   const stack = [top, ...scope.allowed.filter((d) => !within(d, top))];
+  const seen = new Set<string>();
+  for (const d of stack) {
+    try {
+      seen.add(fs.realpathSync(d));
+    } catch {}
+  }
   while (stack.length) {
     const dir = stack.pop()!;
     let entries: fs.Dirent[];
@@ -7297,10 +7307,14 @@ function disguisedCredentialIn(scope: Scope): string | undefined {
       continue;
     }
     for (const e of entries) {
-      if (--budget < 0) return "a tree too large to walk";
+      if (--budget < 0) return { unread: "a tree too large to walk" };
       const p = path.join(dir, e.name);
       if (e.isSymbolicLink()) {
         if (isSecretPath(p)) continue;
+        // (A link to the reading process's own directory, `/proc/self/cwd`, is the project to the tool.)
+        try {
+          if (/^\/proc\/(self|thread-self)\/cwd\/?$/.test(fs.readlinkSync(p))) continue;
+        } catch {}
         let real: string | undefined;
         try {
           real = fs.realpathSync(p);
@@ -7308,6 +7322,16 @@ function disguisedCredentialIn(scope: Scope): string | undefined {
           continue;
         }
         if (isSecretPath(real)) return path.relative(top, p) || e.name;
+        let isDir = false;
+        try {
+          isDir = fs.statSync(real).isDirectory();
+        } catch {}
+        // (A system tree, `/proc`, `/sys`, `/dev`, holds no file a tool reads by its default name, and `/proc` is too large
+        // to walk.)
+        if (isDir && !seen.has(real) && !/^\/(proc|sys|dev)(\/|$)/.test(real)) {
+          seen.add(real);
+          stack.push(real);
+        }
       } else if (e.isDirectory() && !DISGUISE_WALK_SKIP.test(e.name)) stack.push(p);
     }
   }
@@ -7332,7 +7356,29 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Round 297, Mythos: and pnpm's builtins none: decide.ts's re-check strips its global options, `pnpm -s view x`,
     // where pnpm, with an option first, runs the package's `view` script; its own commands read `.pnpmfile.cjs`.)
     const readOnly = /^(npm|pnpm)$/.test(name) && (k < 0 ? args.length > 0 && args.every((a) => /^(-v|--version)$/.test(a)) : name === "npm" && plainOptions && /^(ls|list|view|info|show|outdated|whoami|search|why|explain|bin|root|prefix)$/.test(args[k]));
-    return readOnly ? undefined : classify(`${name} runs in a session with no project root, where the check cannot read its project`);
+    if (!readOnly) return classify(`${name} runs in a session with no project root, where the check cannot read its project`);
+    // (Review 8, round 51, Opus: npm reads the nearest `package.json` up from where it runs, and quotes it in its parse
+    // error, `npm view` with `package.json -> ../.aws/credentials` printed the key's first line (npm 11.19.1): one that
+    // is a link is the decider's, and an ask where it leads to a credential.)
+    if (k >= 0 && scope.cwd !== undefined) {
+      for (let d = scope.cwd; ; d = path.dirname(d)) {
+        const manifest = path.join(d, "package.json");
+        let linked = false;
+        try {
+          linked = fs.lstatSync(manifest).isSymbolicLink();
+        } catch {}
+        if (linked) {
+          let real: string | undefined;
+          try {
+            real = fs.realpathSync(manifest);
+          } catch {}
+          if (real !== undefined && isSecretPath(real)) return criticalAsk(`npm reads ${manifest}, a link to a credential`);
+          return classify(`npm reads ${manifest}, a link`);
+        }
+        if (path.dirname(d) === d) break;
+      }
+    }
+    return undefined;
   }
   // (Round 269, Opus: a Python module name a test runner imports, `python3 -m unittest ld.evil`, `pytest -p ld.evil`,
   // `-W error::ld.evil.Warn`, reproduced with unittest: where a prefix of it, as a package directory or a `.py` file,
@@ -7650,7 +7696,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // credential's but which resolves to one is an ask (round 50: the whole project, `disguisedCredentialIn`).)
   if (!/^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+|rustc|ccache|shellcheck|shfmt)$/.test(name)) {
     const disguised = disguisedCredentialIn(scope);
-    if (disguised === "a tree too large to walk") return classify(`${name} reads its default files across the project, ${disguised} for links to a credential`);
+    if (typeof disguised === "object") return classify(`${name} reads its default files across the project, and the walk for links to a credential meets ${disguised.unread}`);
     if (disguised) return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
   }
   // (The maintainer's decision, after round 283: a runner pointed at a temp directory outside the project, which
