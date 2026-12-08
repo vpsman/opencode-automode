@@ -235,6 +235,14 @@ one more spelling.
   -fuse-ld=lld -Fsub -framework Foo` read `sub/Foo.framework/Foo`, a link to a credential (Sol, decision probe; main
   9b29418 too). Now the decider's (rules.ts `APPLE_LINK_WORD`): any `-F` word, the framework and `-weak-l`-style
   library forms, `-filelist`, `-sectcreate`/`-segcreate`, `-syslibroot`, and any option with an `_` in its name.
+- Round 39 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol's run stopped by its provider's filter): make's built-in rules put
+  `OUTPUT_OPTION` on the compile line, so `make OUTPUT_OPTION=k.c` compiled a linked `sub/k.c` in a sub-make and
+  printed its line (Opus, reproduced with make 4.4.1 and gcc 14; main 9b29418 too). Closed bluntly: that name,
+  `SCCS_OUTPUT_OPTION`, autoconf's `LIBS` and automake's `LDADD`/`_LDADD`/`_LIBADD` join the compiler-flags
+  variables. In any make variable, a word naming a compiler input by its suffix (guard.ts `MAKE_COMPILER_INPUT`) is
+  the decider's. Opus's note: the list of values make may run in a recipe gains `fish`, `tcsh`, `tclsh`, `expect`,
+  `pwsh`, `nu`, `pypy3`, `nodejs` and similar. Left, also from Opus's notes: ld64's `-sectorder` reads an order file,
+  but prints nothing of it.
 
 ## Review 7: closed before its first round (main 9b29418)
 

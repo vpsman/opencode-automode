@@ -4530,6 +4530,8 @@ function shellScript(name: string, args: string[]): string | undefined {
 }
 // Make variables that pick the shell or how make reads its makefiles, besides the environment's.
 const MAKE_DANGEROUS = /^(SHELL|\.SHELLFLAGS|MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES|MAKE|MAKESHELL|MAKEOVERRIDES|\.RECIPEPREFIX|\.DEFAULT_GOAL|\.INCLUDE_DIRS|\.LOADED)$/;
+// (Round 39: a word a compiler takes as an input by its suffix.)
+const MAKE_COMPILER_INPUT = /\.(c|h|i|ii|s|S|sx|cc|cp|cxx|cpp|CPP|c\+\+|C|hh|H|hp|hxx|hpp|HPP|h\+\+|tcc|m|mi|mm|M|mii|f|for|ftn|F|FOR|fpp|FPP|FTN|f90|f95|f03|f08|F90|F95|F03|F08|r|p|o|a|so|lo|la|ld|lds|map|def|rs|go|d|ads|adb|pch|gch|pcm|cu|ll|bc)$/;
 function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: string) => boolean) | undefined): GuardVerdict | undefined {
   const ask = (reason: string): GuardVerdict => ({ action: "ask", reason });
   if (getopt(args, MAKE_OPTIONS).opts.some((o) => o.name === "-E" || o.name === "--eval")) return ask("make --eval runs makefile text from the command line");
@@ -4564,8 +4566,11 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     // (Round 38, Opus: `make CFLAGS=@opts` handed gcc a response file that nothing read, and a recursive Makefile
     // reads it in another directory (reproduced with make 4.4.1 and gcc 14): any value word holding `@`, and any
     // word but an option in a compiler-flags variable, are the decider's.)
-    else if (value.split(/\s+/).some((w) => w.includes("@")) || (/FLAGS$|^(LDLIBS|LOADLIBES|TARGET_ARCH|TARGET_MACH)$/.test(name) && value.split(/\s+/).some((w) => w !== "" && !w.startsWith("-")))) verdict ??= { action: "classify", reason: `make ${name}=${value}: a word the compiler may read as a file, which the check does not follow` };
-    else if (!/^[\w.,:+@%-]*$/.test(value) || SHELLS.has(value) || INTERPRETERS.has(value) || /^(python[\d.]*|env|xargs|eval|exec|sudo|doas|npx|bunx|uvx|pipx)$/.test(value)) verdict ??= { action: "classify", reason: `make ${name}=${value}: a value make may run in a recipe` };
+    // (Round 39, Opus: make's built-in rules put `OUTPUT_OPTION` on the compile line too, `make OUTPUT_OPTION=k.c`
+    // compiled a linked `sub/k.c` in the sub-make: that name, autoconf's `LIBS` and automake's `_LDADD`/`_LIBADD`
+    // join the list, and in any variable a word naming a compiler input by its suffix is the decider's.)
+    else if (value.split(/\s+/).some((w) => w.includes("@") || (!w.startsWith("-") && MAKE_COMPILER_INPUT.test(w))) || (/FLAGS$|_LDADD$|_LIBADD$|^(LDLIBS|LOADLIBES|TARGET_ARCH|TARGET_MACH|OUTPUT_OPTION|SCCS_OUTPUT_OPTION|LIBS|LDADD|LIBADD)$/.test(name) && value.split(/\s+/).some((w) => w !== "" && !w.startsWith("-")))) verdict ??= { action: "classify", reason: `make ${name}=${value}: a word the compiler may read as a file, which the check does not follow` };
+    else if (!/^[\w.,:+@%-]*$/.test(value) || SHELLS.has(value) || INTERPRETERS.has(value) || /^(python[\d.]*|pypy[\d.]*|env|xargs|eval|exec|sudo|doas|npx|bunx|uvx|pipx|fish|tcsh|csh|tclsh[\d.]*|wish[\d.]*|expect|pwsh|nu|xonsh|elvish|Rscript|R|dc|bc|nodejs|deno|bun|php[\d.]*|lua[\d.]*|luajit|guile|racket|scheme|osascript)$/.test(value)) verdict ??= { action: "classify", reason: `make ${name}=${value}: a value make may run in a recipe` };
   }
   return verdict;
 }
