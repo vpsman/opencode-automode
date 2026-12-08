@@ -220,6 +220,13 @@ one more spelling.
   starting with `=`, attached or separate, is now the decider's. Opus's note: a make value is handed to the
   "runs a program" check as one word, so `CFLAGS="-O2 -B./x"` gets the decider's verdict, not the firm ask. It is
   stopped either way.
+- Round 37 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol 8, advisory): make hands command-line variables to sub-makes, so a
+  recursive Makefile (`$(MAKE) -C sub`) compiled `make CPPFLAGS=-Iinc` in `sub/` and read `sub/inc/stdc-predef.h`,
+  while the check read `./inc` (Opus, reproduced with make 4.4.1 and gcc 14). Closed bluntly: any `-I` in a make
+  value is the decider's, and `make CPPFLAGS=-Iinclude` is an accepted over-ask. `go tool cgo --` read only the
+  older include options, so `CC=clang go tool cgo -- -iwithsysroot inc` allowed (Sol 6.2). Any `-I`, `-i` or
+  `-cxx-isystem` word there now goes to the decider. Opus's note: `cpp`, `c99`, `sccache`, cross gccs and `tcc` are
+  unknown programs, so they fail closed. If one is ever allowed, the compiler checks must apply to it too.
 
 ## Review 7: closed before its first round (main 9b29418)
 

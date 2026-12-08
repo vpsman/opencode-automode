@@ -16,7 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { npmrcKeys, compilerWordUnread, includeDirsUnread, rustcWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
+import { npmrcKeys, compilerWordUnread, rustcWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
 import { gitArgs, gitEnv } from "./sandbox.ts";
 
 const HOME = os.homedir();
@@ -4557,7 +4557,10 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     if (ENV_DANGEROUS.test(name) || MAKE_DANGEROUS.test(name)) {
       if (op || !envValueOk(name, value, cwd, inProject)) return ask(`make ${name}= picks a program make runs or how it reads makefiles`);
     } else if (buildToolProblem("gcc", [value]) || /(^|,)-wrapper(,|$)/.test(value)) return ask(`make ${name}=${value}: a compiler option that runs a program the call names`);
-    else if (value.split(/\s+/).some((w) => w.startsWith("-") && !PLAIN_COMPILE_FLAG.test(w) && !(/^-I[\w.\/-]+$/.test(w) && !args.some((x) => /^--d|^-[^-]*C/.test(x)) && !includeDirsUnread([w], cwd)))) verdict ??= { action: "classify", reason: `make ${name}=${value}: an option the compiler may read as a file, a search path or a program, which the check does not follow` };
+    // (Round 37, Opus: a recursive Makefile, `$(MAKE) -C sub`, compiles in another directory with the same `-I`
+    // (reproduced with make 4.4.1 and gcc 14), so a make value's `-I` cannot be read where make runs: it is the
+    // decider's, closed bluntly.)
+    else if (value.split(/\s+/).some((w) => w.startsWith("-") && !PLAIN_COMPILE_FLAG.test(w))) verdict ??= { action: "classify", reason: `make ${name}=${value}: an option the compiler may read as a file, a search path or a program, which the check does not follow` };
     else if (!/^[\w.,:+@%-]*$/.test(value) || SHELLS.has(value) || INTERPRETERS.has(value) || /^(python[\d.]*|env|xargs|eval|exec|sudo|doas|npx|bunx|uvx|pipx)$/.test(value)) verdict ??= { action: "classify", reason: `make ${name}=${value}: a value make may run in a recipe` };
   }
   return verdict;
@@ -4667,8 +4670,9 @@ function managerProblem(name: string, args: string[]): string | undefined {
         const gcc = buildToolProblem("gcc", words);
         if (gcc) return `go tool cgo -- hands gcc its words: ${gcc}`;
         // (Review 8, round 33, Sol: and the rules' compiler-word check, `go tool cgo -- -Xclang=-load -Xclang=./p.so`,
-        // `-Ilibs -include k/hosts.yml`.)
-        const unread = words.findIndex((w, k) => compilerWordUnread([w, words[k + 1] ?? ""]) === 0 || /^-(I|isystem|idirafter|iprefix|iwithprefix|isysroot)/.test(w));
+        // `-Ilibs -include k/hosts.yml`. Round 37, Sol 6.2: any `-I`, `-i` or `-cxx-isystem` word, clang's
+        // `-iwithsysroot` among them.)
+        const unread = words.findIndex((w, k) => compilerWordUnread([w, words[k + 1] ?? ""]) === 0 || /^-(I|i|cxx-isystem)/.test(w));
         if (unread >= 0) return `go tool cgo -- hands gcc ${words[unread]}, which the check does not read as gcc does`;
       }
       if (which === "pprof" && after.some((a) => /^--?tools(=|$)/.test(a))) return "go tool pprof -tools names the programs pprof runs";

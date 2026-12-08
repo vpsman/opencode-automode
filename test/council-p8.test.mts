@@ -438,7 +438,7 @@ test("review 8, round 32 (Opus, Sol): any -L, a library named by a path, and a r
 
 test("review 8, round 33 (Opus, Sol): compiler words reached through a make variable or go tool cgo; rustc's sysroot and codegen keys", async () => {
   for (const c of ["make main.o CPPFLAGS=-Isub CFLAGS=-includek", "make main.o CFLAGS=-Isub CPPFLAGS=-includek", "make main.o TARGET_ARCH=-includek CPPFLAGS=-Isub", "make main.o CFLAGS+=-includek CPPFLAGS=-Isub", "make -k main.o CFLAGS=-includek CPPFLAGS=-Isub", "make main.o CFLAGS=-imacrosknown CPPFLAGS=-Isub", "make app LDFLAGS=-Lsub", "make app LDLIBS=-l:known LDFLAGS=-Lsub", "make app LDFLAGS=-Tknown", "make app LDFLAGS=-Wl,-T,known", "make app LDFLAGS=-Wl,-b,binary", "make app CFLAGS=--imacr", "CC=clang go tool cgo -- -Xclang=-load -Xclang=./plugin.so x.go", "go tool cgo -- --pref ./tools/ x.go", "go tool cgo -- -Ilibs -include k/hosts.yml x.go", "rustc --sysroot sr main.rs", "rustc --sysroot=sr main.rs", "rustc -C linker-features=-lld -C linker-plugin-lto=sub/x.so main.rs", "rustc -Clinker-features=-lld -Clinker-plugin-lto=sub/x.so main.rs", "rustc --codegen=linker-plugin-lto=sub/x.so main.rs"]) assert.notEqual(await decide(c), "allow", c);
-  for (const c of ["make CFLAGS=-O2", "make app LDLIBS=-lm", "make CPPFLAGS=-Iinclude", "rustc -C opt-level=3 -C debuginfo=2 main.rs", "rustc -Copt-level=2 main.rs", "go tool cgo -- -O2 x.go"]) assert.equal(await decide(c), "allow", c);
+  for (const c of ["make CFLAGS=-O2", "make app LDLIBS=-lm", "rustc -C opt-level=3 -C debuginfo=2 main.rs", "rustc -Copt-level=2 main.rs", "go tool cgo -- -O2 x.go"]) assert.equal(await decide(c), "allow", c);
 });
 
 test("review 8, round 34 (Opus, Sol): stdc-predef.h along the include chain, clang's vfs overlay, and rustc words cargo hands on", async () => {
@@ -448,7 +448,7 @@ test("review 8, round 34 (Opus, Sol): stdc-predef.h along the include chain, cla
   fs.symlinkSync(outside, path.join(repo, "sub/a/b/stdc-predef.h"));
   try {
     for (const c of ["gcc -I. -E main.c", "gcc -I. -c main.c", "gcc -I . -o app main.c", "gcc -Isub/a/b -E main.c", "gcc -isystem sub/a/b -c main.c", "g++ -Isub/a/b -fsyntax-only main.c", "cc -Isub/a/b -c main.c", "ccache gcc -Isub/a/b -c main.c", "gcc -isysroot sr -E main.c", "gcc -idirafter sub/a/b -c main.c", 'gcc -I"$D" -c main.c', "make main.o CPPFLAGS=-I.", "make -C sub main.o CPPFLAGS=-Iinclude", "cmake -B b -DCMAKE_C_FLAGS=-I. .", "go tool cgo -- -I. x.go", "clang -ivfsoverlay o.yaml -E main.c", "clang -ivfsoverlay=o.yaml -E main.c", "clang -E main.c -ivfsoverlayo.yaml", "ccache clang -ivfsoverlay o.yaml -E main.c", "clang -vfsoverlay o.yaml -E main.c", "cargo clippy -- --emit=link --codegen=linker-features=-lld --codegen=linker-plugin-lto=sub/x.so", "cargo clippy -- -L sub/a/b", "cargo clippy -- --sysroot sr", "cargo clippy -- -C linker-plugin-lto=sub/x.so"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["gcc -Iinclude -c main.c", "gcc -I include -O2 -o app main.c", "make main.o CPPFLAGS=-Iinclude", "cargo clippy -- -D warnings"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["gcc -Iinclude -c main.c", "gcc -I include -O2 -o app main.c", "cargo clippy -- -D warnings"]) assert.equal(await decide(c), "allow", c);
   } finally {
     for (const f of ["stdc-predef.h", "sub/a/b/stdc-predef.h"]) fs.rmSync(path.join(repo, f), { force: true });
     fs.rmSync(path.join(repo, "include"), { recursive: true, force: true });
@@ -463,7 +463,7 @@ test("review 8, round 35 (Opus, Sol): an include directory through a link or `..
   fs.symlinkSync("../pre/x/y", path.join(repo, "clean/link"));
   try {
     for (const c of ["gcc -Iclean/link/.. -E main.c", "ccache gcc -Iclean/link/.. -E main.c", "gcc -I clean/link/.. -E main.c", "gcc -Iclean/link -c main.c", "gcc -Iinclude/.. -c main.c", "gcc -iprefix pre/ -iwithprefixbefore x -E main.c", "gcc -iprefix pre/ -iwithprefix x -E main.c", "ccache gcc -iprefix pre/ -iwithprefixbefore x -E main.c", "clang -iwithsysroot /x -c main.c", "clang -isystem-after pre/x -c main.c", "clang -iframework pre/x -c main.c", "clang++ -cxx-isystem pre/x -c main.cc", "gcc -I -iprefix -c main.c", "make --dir=sub/a/b main.o CPPFLAGS=-I.", "make --di=sub/a/b main.o CPPFLAGS=-Iinclude", "make -sC sub main.o CPPFLAGS=-Iinclude", "make main.o CPPFLAGS=-Iclean/link/.."]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["gcc -Iinclude -c main.c", "gcc -iquote include -c main.c", "gcc -isystem include -c main.c", "make main.o CPPFLAGS=-Iinclude"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["gcc -Iinclude -c main.c", "gcc -iquote include -c main.c", "gcc -isystem include -c main.c"]) assert.equal(await decide(c), "allow", c);
   } finally {
     for (const d of ["include", "pre", "clean"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
   }
@@ -479,4 +479,9 @@ test("review 8, round 36 (Opus): an include directory spelled with a leading `=`
   } finally {
     for (const d of ["=inc", "inc"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
   }
+});
+
+test("review 8, round 37 (Opus, Sol 6.2): a make value's -I, which a recursive Makefile reads in another directory, and cgo's -i words", async () => {
+  for (const c of ["make CPPFLAGS=-Iinc", "make CPPFLAGS=-Iinclude", "make main.o CFLAGS=-Isub", "CC=clang go tool cgo -- -iwithsysroot inc main.go", "go tool cgo -- -iframework inc x.go", "go tool cgo -- -cxx-isystem inc x.go", "go tool cgo -- -iquote inc x.go"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["make CFLAGS=-O2", "make app LDLIBS=-lm", "go tool cgo -- -O2 x.go"]) assert.equal(await decide(c), "allow", c);
 });
