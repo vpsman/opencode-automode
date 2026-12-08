@@ -243,6 +243,14 @@ one more spelling.
   the decider's. Opus's note: the list of values make may run in a recipe gains `fish`, `tcsh`, `tclsh`, `expect`,
   `pwsh`, `nu`, `pypy3`, `nodejs` and similar. Left, also from Opus's notes: ld64's `-sectorder` reads an order file,
   but prints nothing of it.
+- Round 40 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol 10, advisory): with no rule for a target, make's built-in rules
+  pick its input by the target's name. `make k` compiled a linked `k.c`, and with `k.sh` copied it into `k`; both
+  printed or copied a credential (Opus, reproduced with make 4.4.1 and gcc 14; main 9b29418 too). Now a target
+  goes to the decider (guard.ts `makeProblem`) where any input the built-in rules may take for it is a link or
+  cannot be read: `<stem><suffix>` over `MAKE_BUILTIN_SUFFIXES`, and the RCS and SCCS forms, in make's directory,
+  read through `-C`. So does a target through a link, with `..`, absolute, or built at run time. Opus's note: a make
+  value word naming an existing link is also the decider's, whatever its suffix. Left: clang's `-f…=file` options in
+  a cmake flag (CMake's checks compile in scratch directories, so not reachable as a relative name).
 
 ## Review 7: closed before its first round (main 9b29418)
 

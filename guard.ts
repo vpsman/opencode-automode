@@ -16,7 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { npmrcKeys, compilerWordUnread, rustcWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
+import { npmrcKeys, walkCrossesLink, compilerWordUnread, rustcWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
 import { gitArgs, gitEnv } from "./sandbox.ts";
 
 const HOME = os.homedir();
@@ -4570,9 +4570,47 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     // compiled a linked `sub/k.c` in the sub-make: that name, autoconf's `LIBS` and automake's `_LDADD`/`_LIBADD`
     // join the list, and in any variable a word naming a compiler input by its suffix is the decider's.)
     else if (value.split(/\s+/).some((w) => w.includes("@") || (!w.startsWith("-") && MAKE_COMPILER_INPUT.test(w))) || (/FLAGS$|_LDADD$|_LIBADD$|^(LDLIBS|LOADLIBES|TARGET_ARCH|TARGET_MACH|OUTPUT_OPTION|SCCS_OUTPUT_OPTION|LIBS|LDADD|LIBADD)$/.test(name) && value.split(/\s+/).some((w) => w !== "" && !w.startsWith("-")))) verdict ??= { action: "classify", reason: `make ${name}=${value}: a word the compiler may read as a file, which the check does not follow` };
+    // (Round 40, Opus's note: a value word that names an existing link is the decider's, whatever its suffix.)
+    else if (cwd !== undefined && value.split(/\s+/).some((w) => w !== "" && !w.startsWith("-") && entryLinkedOrUnread(path.resolve(cwd, w)))) verdict ??= { action: "classify", reason: `make ${name}=${value}: a word naming a link, which the check does not follow` };
     else if (!/^[\w.,:+@%-]*$/.test(value) || SHELLS.has(value) || INTERPRETERS.has(value) || /^(python[\d.]*|pypy[\d.]*|env|xargs|eval|exec|sudo|doas|npx|bunx|uvx|pipx|fish|tcsh|csh|tclsh[\d.]*|wish[\d.]*|expect|pwsh|nu|xonsh|elvish|Rscript|R|dc|bc|nodejs|deno|bun|php[\d.]*|lua[\d.]*|luajit|guile|racket|scheme|osascript)$/.test(value)) verdict ??= { action: "classify", reason: `make ${name}=${value}: a value make may run in a recipe` };
   }
+  // (Round 40, Opus: with no rule for a target, make's built-in rules pick its input by the target's name, `make k`
+  // compiled `k.c` and `make k` with `k.sh` copied it into `k`; a link there printed or copied a credential
+  // (reproduced with make 4.4.1 and gcc 14; main 9b29418 too). A target where any input the built-in rules may take
+  // for it is a link, or one the check cannot place, is the decider's.)
+  const got = getopt(args, MAKE_OPTIONS);
+  let dir = cwd;
+  for (const o of got.opts) if ((o.name === "-C" || o.name === "--directory") && dir !== undefined) dir = o.value === undefined || /[$`*?[{~]/.test(o.value) ? undefined : path.resolve(dir, o.value);
+  for (const { word: t, at: k } of got.operands) {
+    if (t.includes("=")) continue;
+    // (A word built at run time after `-j`/`-l`, `make -j "$(nproc)" all`, is the count make takes, not a target.)
+    if (/^(-j|-l|--jobs|--load-average|--max-load)$/.test(args[k - 1] ?? "") && /^"?\$/.test(t)) continue;
+    if (dir === undefined || t === "" || /[$`*?[{~\\]/.test(t) || t.startsWith("/") || t.split("/").includes("..")) {
+      verdict ??= { action: "classify", reason: `make ${t}: a target whose built-in inputs the check cannot place` };
+      continue;
+    }
+    const d = path.dirname(t), base = path.basename(t);
+    if (walkCrossesLink(dir, d) !== false) {
+      verdict ??= { action: "classify", reason: `make ${t}: a target reached through a link` };
+      continue;
+    }
+    const at = path.resolve(dir, d);
+    const stems = new Set([base, base.replace(/\.[^.]*$/, "")]);
+    const hit = [...stems].some((stem) => MAKE_BUILTIN_SUFFIXES.some((x) => [`${stem}${x}`, `${stem}${x},v`, `RCS/${stem}${x},v`, `RCS/${stem}${x}`, `SCCS/s.${stem}${x}`].some((f) => entryLinkedOrUnread(path.join(at, f)))));
+    if (hit) verdict ??= { action: "classify", reason: `make ${t}: an input make's built-in rules may take for it is a link, which the check does not follow` };
+  }
   return verdict;
+}
+// (Round 40: the suffixes GNU make's built-in rules build from, `make -p`, with `""` for the target's own RCS/SCCS
+// file; and whether an entry is a link or cannot be read.)
+const MAKE_BUILTIN_SUFFIXES = ["", ".c", ".cc", ".C", ".cpp", ".cxx", ".p", ".f", ".F", ".m", ".r", ".y", ".l", ".ym", ".yl", ".s", ".S", ".mod", ".sym", ".def", ".h", ".o", ".a", ".ln", ".sh", ".w", ".ch", ".web", ".tex", ".texinfo", ".texi", ".txinfo", ".el", ".elc", ".dvi", ".info", ".out"];
+function entryLinkedOrUnread(p: string): boolean {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code !== "ENOENT" && code !== "ENOTDIR";
+  }
 }
 
 // Options of package managers that pick the program they run scripts with, or a config that

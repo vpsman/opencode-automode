@@ -495,3 +495,20 @@ test("review 8, round 39 (Opus): make's OUTPUT_OPTION and other compile-line var
   for (const c of ["make OUTPUT_OPTION=k.c", "make OUTPUT_OPTION:=k.c", "make OUTPUT_OPTION+=k.c", "make -k -B OUTPUT_OPTION=k.c", "make SCCS_OUTPUT_OPTION=k.c", "make LIBS=k.c", "make LDADD=k.c", "make app_LDADD=k.o", "make EXTRA=k.c", "make SRCS=sub/k.S", "make x.dvi TEX=expect", "make test PYTHON=pypy3", "make SHELL_X=fish"]) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["make V=1", "make VERSION=1.2", "make CFLAGS=-O2", "make PREFIX=out", "make -j4 all"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 40 (Opus): a make target whose built-in input is a link", async () => {
+  fs.mkdirSync(path.join(repo, "mk/sub"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "mk/plain.c"), "int main(){}\n");
+  fs.symlinkSync(outside, path.join(repo, "mk/k.c"));
+  fs.symlinkSync(outside, path.join(repo, "mk/s.sh"));
+  fs.symlinkSync(outside, path.join(repo, "mk/sub/key.c"));
+  fs.symlinkSync("sub", path.join(repo, "mk/ln"));
+  try {
+    const at = (c: string) => `cd mk && ${c}`;
+    for (const c of ["make k", "make k.o", "make sub/key.o", "make -k k.o", "make k.s", "make k.i", "make CFLAGS=-O2 k", "make s", "make s && cat s", "make ln/x.o", "make ../x.o", "make '$K'.o", "make CFLAGS=-O2 EXTRA=s.sh", "make X=sub/key.c"]) assert.notEqual(await decide(at(c)), "allow", c);
+    for (const c of ["make -C mk k.o", "make --directory=mk k"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["make plain", "make plain.o", "make -C mk plain.o"]) assert.equal(await decide(c.startsWith("make -C") ? c : at(c)), "allow", c);
+  } finally {
+    fs.rmSync(path.join(repo, "mk"), { recursive: true, force: true });
+  }
+});
