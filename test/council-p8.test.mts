@@ -557,3 +557,20 @@ test("review 8, round 42 (Opus, Sol): make's built-in inputs, read by a scan of 
     fs.rmSync(path.join(outside, "sccs"), { recursive: true, force: true });
   }
 });
+
+test("review 8, round 43 (Opus, Sol): make's `%.out: %` takes a link of any name, and a makefile named by -f is remade by the built-in rules", async () => {
+  fs.mkdirSync(path.join(repo, "mo/d"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "mf/sub"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "mf/inc"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "mo/notes"));
+  fs.symlinkSync(outside, path.join(repo, "mo/d/config"));
+  fs.writeFileSync(path.join(repo, "mf/sub/Makefile"), "# x\n");
+  fs.symlinkSync(outside, path.join(repo, "mf/sub/Makefile.c"));
+  fs.symlinkSync(outside, path.join(repo, "mf/inc/x.mk.c"));
+  fs.symlinkSync("mo", path.join(repo, "molink"));
+  try {
+    for (const c of ["cd mo && make notes.out && cat notes.out", "cd mo && make d/config.out", "make -C mo/d config.out", "cd mo && make -k notes.out; head notes.out", "cd mf && make -f sub/Makefile", "cd mf && make --makefile=sub/Buildfile", "cd mf && make --file sub/Makefile", "cd mf && make -I inc", "make -C molink all", 'make -f "$F"']) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    for (const d of ["mo", "mf", "molink"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
+  }
+});

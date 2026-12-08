@@ -266,6 +266,13 @@ one more spelling.
   (guard.ts `makeInputLinked`). That means a built-in suffix, an SCCS `s.` file, an RCS `,v` file, and anything in or
   as `RCS`/`SCCS`. It replaces round 40's per-target stems. Accepted over-ask: any make in a directory holding such
   a link.
+- Round 43 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory): make's `%.out: %` takes an input of any name. So
+  `make notes.out` copied a linked `notes` into the project (Opus, reproduced with make 4.4.1). Round 40's stems had
+  caught it, and round 42's suffix scan dropped it. Now, beside a command-line target ending in `.out`, any link in a
+  scanned directory is the decider's. make also remakes a makefile named by `-f` through the built-in rules,
+  `make -f sub/Makefile` with a linked `sub/Makefile.c` (Sol, decision probe; main 9b29418 too). The directories of
+  `-f`/`--file`/`--makefile` makefiles and of make's `-I` directories are now scanned too. From Opus's notes: a make
+  call whose directory the check cannot place, and a `-C` through a link, are now the decider's.
 
 ## Review 7: closed before its first round (main 9b29418)
 

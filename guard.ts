@@ -4587,13 +4587,27 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
   // `RCS`/`SCCS` directory may itself be a link. The maintainer's decision: in make's directory and in each directory
   // a target names, any link a built-in rule could take as an input (a built-in suffix, an SCCS `s.` file, an RCS
   // `,v` file, anything in or as `RCS`/`SCCS`) is the decider's, whatever the target.)
+  // (Round 43, Opus: `%.out: %` takes an input of any name, `make notes.out` copied a linked `notes`: beside a target
+  // ending in `.out`, any link in a scanned directory is the decider's. Sol: make remakes a makefile named by `-f` by the same rules, and Opus's
+  // notes: a directory the check cannot place, and a `-C` through a link, are the decider's too. The directories of
+  // `-f` makefiles and make's `-I` directories are scanned as well.)
   const got = getopt(args, MAKE_OPTIONS);
-  let dir = cwd;
-  for (const o of got.opts) if ((o.name === "-C" || o.name === "--directory") && dir !== undefined) dir = o.value === undefined || /[$`*?[{~]/.test(o.value) ? undefined : path.resolve(dir, o.value);
-  if (cwd === undefined) return verdict;
+  if (cwd === undefined) return verdict ?? { action: "classify", reason: "make runs in a directory the check cannot place" };
+  let dir: string | undefined = cwd;
+  for (const o of got.opts) {
+    if ((o.name !== "-C" && o.name !== "--directory") || dir === undefined) continue;
+    dir = o.value === undefined || /[$`*?[{~]/.test(o.value) || walkCrossesLink(dir, o.value) !== false ? undefined : path.resolve(dir, o.value);
+  }
   const scan = new Set<string>();
   if (dir !== undefined) scan.add(dir);
   else verdict ??= { action: "classify", reason: "make moves to a directory the check cannot place" };
+  for (const o of got.opts) {
+    if (dir === undefined || !["-f", "--file", "--makefile", "-I", "--include-dir"].includes(o.name)) continue;
+    const v = o.value ?? "";
+    const d = o.name === "-I" || o.name === "--include-dir" ? v : path.dirname(v);
+    if (v === "" || /[$`*?[{~]/.test(v) || walkCrossesLink(dir, d) !== false) verdict ??= { action: "classify", reason: `make ${o.name} ${v}: a makefile place the check cannot read` };
+    else scan.add(path.resolve(dir, d));
+  }
   for (const { word: t, at: k } of got.operands) {
     if (t.includes("=")) continue;
     // (A command substitution after `-j`/`-l`, `make -j "$(nproc)" all`, is the count make takes, not a target; round
@@ -4612,16 +4626,17 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     }
     scan.add(path.resolve(dir, d));
   }
+  const anyName = got.operands.some(({ word }) => !word.includes("=") && /\.out$/.test(word));
   for (const at of scan) {
-    const linked = makeInputLinked(at);
+    const linked = makeInputLinked(at, anyName);
     if (linked) verdict ??= { action: "classify", reason: `make: ${linked}, an input make's built-in rules may take, is a link or cannot be read` };
   }
   return verdict;
 }
-// (Round 40: the suffixes GNU make's built-in rules build from, `make -p`; round 42: a directory's entries read for a
-// link one of those rules could take.)
+// (Round 42: the suffixes GNU make's built-in rules build from, `make -p`, and a directory's entries read for a link one
+// of those rules could take; round 43: any link where a target ends in `.out`, since `%.out: %` takes any name.)
 const MAKE_BUILTIN_SUFFIX = /\.(c|cc|C|cpp|cxx|p|f|F|m|r|y|l|ym|yl|s|S|mod|sym|def|h|o|a|ln|sh|w|ch|web|tex|texinfo|texi|txinfo|el|elc|dvi|info|out)$/;
-function makeInputLinked(at: string): string | undefined {
+function makeInputLinked(at: string, anyName: boolean): string | undefined {
   let names: string[];
   try {
     names = fs.readdirSync(at);
@@ -4646,7 +4661,7 @@ function makeInputLinked(at: string): string | undefined {
       for (const m of inner) if (entryLinkedOrUnread(path.join(p, m))) return path.join(p, m);
       continue;
     }
-    if ((MAKE_BUILTIN_SUFFIX.test(n) || /^s\./.test(n) || /,v$/.test(n)) && entryLinkedOrUnread(p)) return p;
+    if ((anyName || MAKE_BUILTIN_SUFFIX.test(n) || /^s\./.test(n) || /,v$/.test(n)) && entryLinkedOrUnread(p)) return p;
   }
   return undefined;
 }
