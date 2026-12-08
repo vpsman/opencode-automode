@@ -992,7 +992,8 @@ message), which is why pushes and ssh use deterministic rules instead.
   entries the call goes to the model (a link to a directory above the project, say).
   A link that does not resolve (but Emacs's `.#name` lock link and a loop), or whose chain passes
   through `/proc/self`, `/proc/thread-self` or `/proc/<pid>`, which the tool reads as its own
-  place, goes to the model too (a lone descriptor, `/dev/stdin`, or `/dev/fd` does not). The names passed
+  place, goes to the model too (the tool's own descriptor, `/dev/stdin`, or `/dev/fd` does not;
+  another process's open file, `/proc/<pid>/fd/N`, is resolved as any link is). The names passed
   over match at any depth, so a source directory named `build` is not walked.
   A test runner's call also walks the project for links out of it, with the same budget.
 - **Code bash evaluates from data.** bash evaluates a variable's value again in every

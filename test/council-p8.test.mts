@@ -809,3 +809,29 @@ test("review 8, round 53 (Opus): a link into /proc in any spelling, a loop that 
     fs.rmSync(path.join(base, "o53"), { recursive: true, force: true });
   }
 });
+
+test("review 8, round 54 (Opus; the maintainer's decision): a link to another process's open descriptor is resolved", async () => {
+  const repo = path.join(base, "repo54");
+  const o = path.join(base, "o54");
+  const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.mkdirSync(path.join(o, ".aws"), { recursive: true });
+  fs.writeFileSync(path.join(o, ".aws/credentials"), "[default]\n");
+  fs.writeFileSync(path.join(repo, "src/main.rs"), "fn main() {}\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  // (A process holding the credential open on its standard input.)
+  const { spawn } = await import("node:child_process");
+  const holder = spawn("sleep", ["60"], { stdio: [fs.openSync(path.join(o, ".aws/credentials"), "r"), "ignore", "ignore"] });
+  try {
+    fs.symlinkSync(`/proc/${holder.pid}/fd/0`, path.join(repo, "Cargo.toml"));
+    for (const c of ["cargo build --offline", "make"]) assert.notEqual(await decide(c), "allow", `${c} (Cargo.toml -> /proc/${holder.pid}/fd/0)`);
+    fs.rmSync(path.join(repo, "Cargo.toml"));
+    // (The tool's own descriptors stay no matter.)
+    fs.symlinkSync("/proc/self/fd/0", path.join(repo, "in"));
+    assert.equal(await decide("make"), "allow");
+  } finally {
+    holder.kill();
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(o, { recursive: true, force: true });
+  }
+});

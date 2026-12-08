@@ -362,6 +362,13 @@ one more spelling.
   printed by `cargo build --offline`, reproduced), and a loop through it was passed over as a loop. `linkWalksProc` now
   judges the step where the walk enters /proc, whatever the spelling and before any loop is counted; /proc itself, a
   lone descriptor and the descriptor directory stay no matter.
+- Round 54 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol unscored, advisory). Opus: round 52's descriptor exemption took any
+  pid, so `Cargo.toml -> /proc/<pid>/fd/0`, another process's open credential, was passed over (`cargo build
+  --offline` printed it, reproduced; a regression of round 52, as the walk had resolved every link before). The
+  maintainer's decision, the narrow close: only the tool's own descriptors (`/proc/self` or `/proc/thread-self` with
+  `fd` or `fd/N`) are no matter; another process's is resolved as any link is, an ask where it is a credential. Opus's
+  notes, left: a lone `ln -s /proc/self/cwd/x sub/Cargo.toml` allows (its readers ask); guard.ts `procRelative` has the
+  same broad exemption, but its readers resolve the link and ask.
 
 ## Review 7: closed before its first round (main 9b29418)
 

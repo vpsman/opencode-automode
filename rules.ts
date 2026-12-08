@@ -7309,7 +7309,12 @@ function linkWalksProc(start: string): "proc" | "descriptor" | "loop" | undefine
     if (next === "/proc") {
       const rest = parts.filter((p) => p !== ".");
       if (rest.length === 0) return undefined;
-      return /^(self|thread-self|\d+)$/.test(rest[0]) && rest[1] === "fd" && (rest.length === 2 || (rest.length === 3 && /^\d+$/.test(rest[2]))) ? "descriptor" : "proc";
+      const descriptor = rest[1] === "fd" && (rest.length === 2 || (rest.length === 3 && /^\d+$/.test(rest[2])));
+      // (Round 54, Opus, the maintainer's decision: only the tool's own descriptors are no matter; another process's,
+      // `/proc/<pid>/fd/N`, is its open file for every reader, `Cargo.toml -> /proc/<pid>/fd/0` with a credential open
+      // there printed by `cargo build` (reproduced): it is resolved as any link is.)
+      if (descriptor && /^\d+$/.test(rest[0])) return undefined;
+      return /^(self|thread-self)$/.test(rest[0]) && descriptor ? "descriptor" : "proc";
     }
     let link = false;
     try {
