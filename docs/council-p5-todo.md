@@ -258,6 +258,14 @@ one more spelling.
   from `k.c`, a name the stems did not take: a make target holding a parenthesis is now the decider's. Opus's notes:
   an SCCS file beside the target (`s.m.c`) is now read too. The `-j`/`-l` skip now covers only a command
   substitution (`make -j "$(nproc)"`); a variable there (`make -j "$T"`) may be a target and goes to the decider.
+- Round 42 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory): make's built-in rules chain, so `make k.o.out` went
+  through `k.o` to a linked `k.c`. make also remakes its own makefile by them, so a plain `make` compiled a linked
+  `Makefile.c` or `GNUmakefile.c` (Opus, reproduced with make 4.4.1 and gcc 14). An `SCCS`/`RCS` directory may itself
+  be a link (Sol). The maintainer's decision: scan make's directory. In make's directory (through `-C`) and in each
+  directory a target names, any link a built-in rule could take as input is the decider's, whatever the target
+  (guard.ts `makeInputLinked`). That means a built-in suffix, an SCCS `s.` file, an RCS `,v` file, and anything in or
+  as `RCS`/`SCCS`. It replaces round 40's per-target stems. Accepted over-ask: any make in a directory holding such
+  a link.
 
 ## Review 7: closed before its first round (main 9b29418)
 

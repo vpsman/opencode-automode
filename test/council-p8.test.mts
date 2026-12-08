@@ -507,7 +507,9 @@ test("review 8, round 40 (Opus): a make target whose built-in input is a link", 
     const at = (c: string) => `cd mk && ${c}`;
     for (const c of ["make k", "make k.o", "make sub/key.o", "make -k k.o", "make k.s", "make k.i", "make CFLAGS=-O2 k", "make s", "make s && cat s", "make ln/x.o", "make ../x.o", "make '$K'.o", "make CFLAGS=-O2 EXTRA=s.sh", "make X=sub/key.c"]) assert.notEqual(await decide(at(c)), "allow", c);
     for (const c of ["make -C mk k.o", "make --directory=mk k"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["make plain", "make plain.o", "make -C mk plain.o"]) assert.equal(await decide(c.startsWith("make -C") ? c : at(c)), "allow", c);
+    // (Round 42, the maintainer's decision: make in a directory holding such a link goes to the decider, whatever the
+    // target; the clean controls are in round 42's test.)
+    for (const c of ["make plain", "make plain.o", "make -C mk plain.o"]) assert.notEqual(await decide(c.startsWith("make -C") ? c : at(c)), "allow", c);
   } finally {
     fs.rmSync(path.join(repo, "mk"), { recursive: true, force: true });
   }
@@ -524,8 +526,34 @@ test("review 8, round 41 (Opus, Sol): make's VPATH, an archive-member target, an
     const at = (c: string) => `cd mv && ${c}`;
     for (const c of ["make VPATH=src k.o", "make VPATH=src k", "make VPATH=src tool && cat tool", "make GPATH=src k.o", "make 'lib.a(key.sh)' && cat lib.a", "make 'lib.a(k.o)'", "make 'lib.a(plain.o)'", "make m.c", 'make -j "$T"']) assert.notEqual(await decide(at(c)), "allow", c);
     for (const c of ["make -C mv 'lib.a(k.o)'", 'make "mv/lib.a(k.o)"']) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["make plain.o", 'make -j "$(nproc)" plain']) assert.equal(await decide(at(c)), "allow", c);
+    for (const c of ["make plain.o", 'make -j "$(nproc)" plain']) assert.notEqual(await decide(at(c)), "allow", c);
   } finally {
     fs.rmSync(path.join(repo, "mv"), { recursive: true, force: true });
+  }
+});
+
+test("review 8, round 42 (Opus, Sol): make's built-in inputs, read by a scan of make's directory, the maintainer's decision", async () => {
+  fs.mkdirSync(path.join(repo, "ms/sub"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "ms2"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "ms3"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "ms4"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "msok/sub"), { recursive: true });
+  fs.mkdirSync(path.join(outside, "sccs"), { recursive: true });
+  fs.writeFileSync(path.join(outside, "sccs/s.k.c"), "x\n");
+  fs.writeFileSync(path.join(repo, "msok/plain.c"), "int main(){}\n");
+  fs.writeFileSync(path.join(repo, "msok/Makefile"), "all:\n\ttrue\n");
+  fs.symlinkSync("plain.c", path.join(repo, "msok/notes.txt"));
+  fs.symlinkSync(outside, path.join(repo, "ms/k.c"));
+  fs.symlinkSync(outside, path.join(repo, "ms/sub/m.c"));
+  fs.symlinkSync(outside, path.join(repo, "ms2/Makefile.c"));
+  fs.writeFileSync(path.join(repo, "ms2/Makefile"), "all:\n\ttrue\n");
+  fs.symlinkSync(outside, path.join(repo, "ms3/GNUmakefile.c"));
+  fs.symlinkSync(path.join(outside, "sccs"), path.join(repo, "ms4/SCCS"));
+  try {
+    for (const c of ["cd ms && make k.o.out", "cd ms && make ./k.o.out", "cd ms && make -k k.o.out", "cd ms && make all", "make -C ms all", "make -C ms/sub m.o.out", "cd ms && make sub/m.o.out", "cd ms2 && make", "cd ms2 && make all", "cd ms3 && make", "make -C ms3", "cd ms4 && make k.c", "cd ms4 && make GET=cat GFLAGS= SCCS_OUTPUT_OPTION= k.c"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["cd msok && make", "cd msok && make plain.o", "make -C msok all", "cd msok && make sub/x.o", 'cd msok && make -j "$(nproc)" plain']) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const d of ["ms", "ms2", "ms3", "ms4", "msok"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
+    fs.rmSync(path.join(outside, "sccs"), { recursive: true, force: true });
   }
 });

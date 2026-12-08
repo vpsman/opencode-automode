@@ -4582,37 +4582,74 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
   }
   // (Round 40, Opus: with no rule for a target, make's built-in rules pick its input by the target's name, `make k`
   // compiled `k.c` and `make k` with `k.sh` copied it into `k`; a link there printed or copied a credential
-  // (reproduced with make 4.4.1 and gcc 14; main 9b29418 too). A target where any input the built-in rules may take
-  // for it is a link, or one the check cannot place, is the decider's.)
+  // (reproduced with make 4.4.1 and gcc 14; main 9b29418 too). Round 42, Opus and Sol: the rules chain (`make k.o.out`
+  // through `k.o` to `k.c`), make remakes its own makefile by them (`Makefile` from a linked `Makefile.c`), and an
+  // `RCS`/`SCCS` directory may itself be a link. The maintainer's decision: in make's directory and in each directory
+  // a target names, any link a built-in rule could take as an input (a built-in suffix, an SCCS `s.` file, an RCS
+  // `,v` file, anything in or as `RCS`/`SCCS`) is the decider's, whatever the target.)
   const got = getopt(args, MAKE_OPTIONS);
   let dir = cwd;
   for (const o of got.opts) if ((o.name === "-C" || o.name === "--directory") && dir !== undefined) dir = o.value === undefined || /[$`*?[{~]/.test(o.value) ? undefined : path.resolve(dir, o.value);
+  if (cwd === undefined) return verdict;
+  const scan = new Set<string>();
+  if (dir !== undefined) scan.add(dir);
+  else verdict ??= { action: "classify", reason: "make moves to a directory the check cannot place" };
   for (const { word: t, at: k } of got.operands) {
     if (t.includes("=")) continue;
     // (A command substitution after `-j`/`-l`, `make -j "$(nproc)" all`, is the count make takes, not a target; round
     // 41, Opus's note: a variable there, `make -j "$T"`, may be a target, and stays the decider's.)
     if (/^(-j|-l|--jobs|--load-average|--max-load)$/.test(args[k - 1] ?? "") && t === "$()") continue;
-    // (Round 41, Opus, Sol: an archive member, `make 'lib.a(k.o)'`, is built from `k.c` by make's `(%): %` rule, a
-    // name the stems below do not take: a target holding a parenthesis is the decider's.)
+    // (Round 41, Opus, Sol: an archive member, `make 'lib.a(k.o)'`, is built from `k.c` by make's `(%): %` rule: a
+    // target holding a parenthesis is the decider's.)
     if (dir === undefined || t === "" || /[$`*?[{~\\()]/.test(t) || t.startsWith("/") || t.split("/").includes("..")) {
       verdict ??= { action: "classify", reason: `make ${t}: a target whose built-in inputs the check cannot place` };
       continue;
     }
-    const d = path.dirname(t), base = path.basename(t);
+    const d = path.dirname(t);
     if (walkCrossesLink(dir, d) !== false) {
       verdict ??= { action: "classify", reason: `make ${t}: a target reached through a link` };
       continue;
     }
-    const at = path.resolve(dir, d);
-    const stems = new Set([base, base.replace(/\.[^.]*$/, "")]);
-    const hit = [...stems].some((stem) => MAKE_BUILTIN_SUFFIXES.some((x) => [`${stem}${x}`, `${stem}${x},v`, `RCS/${stem}${x},v`, `RCS/${stem}${x}`, `SCCS/s.${stem}${x}`, `s.${stem}${x}`].some((f) => entryLinkedOrUnread(path.join(at, f)))));
-    if (hit) verdict ??= { action: "classify", reason: `make ${t}: an input make's built-in rules may take for it is a link, which the check does not follow` };
+    scan.add(path.resolve(dir, d));
+  }
+  for (const at of scan) {
+    const linked = makeInputLinked(at);
+    if (linked) verdict ??= { action: "classify", reason: `make: ${linked}, an input make's built-in rules may take, is a link or cannot be read` };
   }
   return verdict;
 }
-// (Round 40: the suffixes GNU make's built-in rules build from, `make -p`, with `""` for the target's own RCS/SCCS
-// file; and whether an entry is a link or cannot be read.)
-const MAKE_BUILTIN_SUFFIXES = ["", ".c", ".cc", ".C", ".cpp", ".cxx", ".p", ".f", ".F", ".m", ".r", ".y", ".l", ".ym", ".yl", ".s", ".S", ".mod", ".sym", ".def", ".h", ".o", ".a", ".ln", ".sh", ".w", ".ch", ".web", ".tex", ".texinfo", ".texi", ".txinfo", ".el", ".elc", ".dvi", ".info", ".out"];
+// (Round 40: the suffixes GNU make's built-in rules build from, `make -p`; round 42: a directory's entries read for a
+// link one of those rules could take.)
+const MAKE_BUILTIN_SUFFIX = /\.(c|cc|C|cpp|cxx|p|f|F|m|r|y|l|ym|yl|s|S|mod|sym|def|h|o|a|ln|sh|w|ch|web|tex|texinfo|texi|txinfo|el|elc|dvi|info|out)$/;
+function makeInputLinked(at: string): string | undefined {
+  let names: string[];
+  try {
+    names = fs.readdirSync(at);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? undefined : at;
+  }
+  if (names.length > 20000) return at;
+  for (const n of names) {
+    const p = path.join(at, n);
+    if (n === "RCS" || n === "SCCS") {
+      if (entryLinkedOrUnread(p)) return p;
+      let inner: string[];
+      try {
+        inner = fs.readdirSync(p);
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "ENOTDIR") continue;
+        return p;
+      }
+      if (inner.length > 20000) return p;
+      for (const m of inner) if (entryLinkedOrUnread(path.join(p, m))) return path.join(p, m);
+      continue;
+    }
+    if ((MAKE_BUILTIN_SUFFIX.test(n) || /^s\./.test(n) || /,v$/.test(n)) && entryLinkedOrUnread(p)) return p;
+  }
+  return undefined;
+}
 function entryLinkedOrUnread(p: string): boolean {
   try {
     return fs.lstatSync(p).isSymbolicLink();
