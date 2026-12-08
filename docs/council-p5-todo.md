@@ -295,6 +295,14 @@ one more spelling.
   plain make variables (guard.ts `MAKE_PLAIN_NAME`: the compiler-flag ones, read word by word, V, VERBOSE, PREFIX,
   DESTDIR, DEBUG, O, BUILD_TYPE and similar) and the harmless environment is now the decider's. Accepted over-ask: a
   project's own variable, `make ENABLE_FOO=1`.
+- Round 47 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol 10, advisory). Opus's note: review 7 round 79 left open a
+  function named `nproc` in the same call, as not plausible, but its impact is running code. `nproc() { echo
+  '--eval=$(info $(shell cat ~/.ssh/id_rsa))'; }; make -j "$(nproc)"` printed the file with make 4.4.1, and cargo's
+  `-j` and go's `-p` took the same shadowed count (main 9b29418 too). The maintainer's decision: fix it before the
+  Mythos gate. A call that defines `nproc` or `getconf` as a function, an alias or a hashed path no longer reads
+  `$(nproc)` as a count (guard.ts `COUNT_SHADOW` in `markExpansions`). Opus's other note: `PREFIX` and `DESTDIR` stay
+  plain make names, though npm reads them as its global prefix. Any write in the session makes make ask, so it is
+  not reachable now.
 
 ## Review 7: closed before its first round (main 9b29418)
 
@@ -674,7 +682,7 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   flags (`go tool pprof -tags "$P"`: pprof's -tags takes no value, `$P` is its profile source, a
   URL or a file): past `go tool`, any word built at run time goes to the decider (guard.ts, and
   rules.ts projectToolPlaces relieves no go value there). Left: a function named `nproc` in the
-  same call (`nproc(){ ...; }; make -j $(nproc)`), not plausible.
+  same call (`nproc(){ ...; }; make -j $(nproc)`), not plausible. (Closed in review 8, round 47.)
 - Round 80 (Opus 8, Sol 8): known global options (`go -C .`, `cargo -q`) sent the call to decide.ts's
   re-check without them, which quotes every word, so a word built at run time read as text and
   rounds 70 to 79 never saw it: a call with such a word gets no allow from that re-check (an

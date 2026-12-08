@@ -599,3 +599,9 @@ test("review 8, round 46 (Opus, Sol): clang's module options through make and cm
   for (const c of ["make CC=clang CFLAGS=-fmodules main.o", "make CFLAGS=-fmodules main.o", "make CFLAGS=-fimplicit-module-maps main.o", "make CXXFLAGS=-fmodules main.o", "make CFLAGS=-fcxx-modules main.o", "cmake -S . -B build -DCMAKE_C_FLAGS=-fmodules", "cmake -B build -DCMAKE_CXX_FLAGS=-fmodules", "cmake -B build -DCMAKE_C_FLAGS=-fprebuilt-module-path=pm", "cmake -B build -DCMAKE_C_FLAGS=-fmodules-cache-path=mc", "make SDKROOT=sub main.o", "make CCACHE_DIR=x main.o", "make TEXINPUTS=x doc", "make PHPRC=x test", "make CONFIG_SITE=x all", "make ENABLE_FOO=1"]) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["make V=1", "make VERBOSE=1 all", "make PREFIX=out", "make DESTDIR=out install", "make CFLAGS=-O2", "make BUILD_TYPE=Release", "make CI=1 test", "make CC=gcc main.o", "cmake -B build -DCMAKE_C_FLAGS=-O2"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 47 (Opus's note): a call that redefines nproc or getconf, where $(nproc) is no count", async () => {
+  for (const c of ["nproc() { echo '--eval=$(info x)'; }; make -j \"$(nproc)\"", "nproc(){ echo x; }; make -j$(nproc)", "function nproc { echo x; }; make -j \"$(nproc)\" all", "getconf() { echo x; }; make -j \"$(getconf _NPROCESSORS_ONLN)\"", "nproc() { echo x; }; cargo build -j \"$(nproc)\"", "nproc() { echo x; }; go build -p $(nproc) ./...", "shopt -s expand_aliases; alias nproc='echo x'; make -j$(nproc)", "hash -p ./x nproc; make -j$(nproc)"]) assert.notEqual(await decide(c), "allow", c);
+  // (Go's flag parser takes the next word whole as `-p`'s value, so a quoted one cannot become an option.)
+  for (const c of ['make -j "$(nproc)" all', "make -j$(nproc)", "cargo build -j $(nproc)", 'nproc() { echo x; }; go build -p "$(nproc)" ./...']) assert.equal(await decide(c), "allow", c);
+});

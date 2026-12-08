@@ -9912,8 +9912,14 @@ const unmarkAll = (w: string) => w.replace(/[\u000e\u000f\u0010]/g, "");
 // is of what bash globs: the words of a quoted list are not.)
 const AT_ARRAY = /^\$\{(?:!?[A-Za-z_]\w*\[@\]|![A-Za-z_]\w*@\})/;
 const AT_POSITIONALS = /^\$(?:@|\{@)/;
+// (Review 8, round 47, Opus's note: a call that defines `nproc` or `getconf` as a function, an alias or a hashed path
+// makes `$(nproc)` print what it likes, `nproc() { echo '--eval=...'; }; make -j "$(nproc)"` ran make code (reproduced
+// with make 4.4.1): there the count is no number.)
+let countShadowed = false;
+const COUNT_SHADOW = /(^|[^\w-])(nproc|getconf)\s*\(\s*\)|\bfunction\s+(nproc|getconf)\b|\balias\b[^;&|\n]*\b(nproc|getconf)=|\bhash\b[^;&|\n]*\b(nproc|getconf)\b/;
 export function markExpansions(s: string, depth = 0, globs = false, lists = false): string {
   if (depth > 6) return s;
+  if (depth === 0) countShadowed = COUNT_SHADOW.test(s);
   let out = "";
   let dq = false;
   let wordStart = true;
@@ -9948,7 +9954,7 @@ export function markExpansions(s: string, depth = 0, globs = false, lists = fals
       if (end < 0) return out + s.slice(i);
       // A count of processors (`make -j$(nproc)`) is a number: nothing to split or to read as an
       // option.
-      const count = /^\s*(nproc( --all)?|getconf _NPROCESSORS_ONLN)\s*$/.test(s.slice(i + 2, end));
+      const count = !countShadowed && /^\s*(nproc( --all)?|getconf _NPROCESSORS_ONLN)\s*$/.test(s.slice(i + 2, end));
       out += sub(i, end, c === "$" && !count ? (dq ? MARK_QUOTED : MARK_UNQUOTED) : "");
       i = end;
       wordStart = false;
