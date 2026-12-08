@@ -589,3 +589,8 @@ test("review 8, round 44 (Opus, Sol): a makefile named by -f that ends in .out, 
     for (const d of ["mo", "mapinc"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
   }
 });
+
+test("review 8, round 45 (Opus, Sol): a compiler's environment search path set as a make variable, and clang's modules", async () => {
+  for (const c of ["make CPATH=inc main.o", "make CPATH:=inc main.o", "make C_INCLUDE_PATH=inc main.o", "make CPLUS_INCLUDE_PATH=inc main.o", "make OBJC_INCLUDE_PATH=inc main.o", "make -C . CPATH=inc all", "make LIBRARY_PATH=inc main", "make COMPILER_PATH=tools main.o", "make GCC_EXEC_PREFIX=tools/ main.o", "make DEPENDENCIES_OUTPUT=x main.o", "make SUNPRO_DEPENDENCIES=x main.o", "make PYTEST_PLUGINS=evil test", "make PKG_CONFIG_PATH=x all", "clang -fmodules -fmodule-map-file=maps/module.modulemap -c main.c", "clang -fmodules -c main.c", "clang -fimplicit-module-maps -c main.c", "clang++ -fmodules -fcxx-modules -c main.cc", "ccache clang -fmodule-map-file=maps/module.modulemap -c main.c", "clang -fprebuilt-module-path=pm -c main.c", "clang -fmodules-cache-path=mc -c main.c"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["make V=1", "make PREFIX=out", "make DESTDIR=out install", "make CFLAGS=-O2", "gcc -fno-strict-aliasing -c main.c"]) assert.equal(await decide(c), "allow", c);
+});

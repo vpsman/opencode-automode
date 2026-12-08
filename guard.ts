@@ -4532,6 +4532,7 @@ function shellScript(name: string, args: string[]): string | undefined {
 const MAKE_DANGEROUS = /^(SHELL|\.SHELLFLAGS|MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES|MAKE|MAKESHELL|MAKEOVERRIDES|\.RECIPEPREFIX|\.DEFAULT_GOAL|\.INCLUDE_DIRS|\.LOADED)$/;
 // (Round 39: a word a compiler takes as an input by its suffix.)
 const MAKE_COMPILER_INPUT = /\.(c|h|i|ii|s|S|sx|cc|cp|cxx|cpp|CPP|c\+\+|C|hh|H|hp|hxx|hpp|HPP|h\+\+|tcc|m|mi|mm|M|mii|f|for|ftn|F|FOR|fpp|FPP|FTN|f90|f95|f03|f08|F90|F95|F03|F08|r|p|o|a|so|lo|la|ld|lds|map|def|rs|go|d|ads|adb|pch|gch|pcm|cu|ll|bc)$/;
+const MAKE_TOOL_ENV = /PATH$|_PREFIX$|^(GCC|CLANG|CCC|COMPILER|OBJC|DEPENDENCIES|SUNPRO|PKG_CONFIG|PYTEST|PYTHON|PIP|UV|NODE|NPM|npm_config|YARN|PNPM|BUN|DENO|CARGO|RUST|GO|CGO|LD_|DYLD_|JAVA|JDK|MAVEN|GRADLE|RUBY|GEM|BUNDLE|PERL|LUA|R_|CMAKE|CTEST|MAKEFLAGS|GNUMAKEFLAGS|MFLAGS|TMPDIR|HOME|XDG_|GIT_|SSH_|BASH|ENV$|SHELLOPTS|IFS$)/;
 function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: string) => boolean) | undefined): GuardVerdict | undefined {
   const ask = (reason: string): GuardVerdict => ({ action: "ask", reason });
   if (getopt(args, MAKE_OPTIONS).opts.some((o) => o.name === "-E" || o.name === "--eval")) return ask("make --eval runs makefile text from the command line");
@@ -4557,8 +4558,12 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     if (op === "!") return ask(`make ${name}!= runs a shell command to set the variable`);
     if (/\$[({]/.test(value)) return ask(`make ${name}=: the value calls a make function or names a variable, which make expands`);
     // (Round 41, Opus, Sol: `make VPATH=src k.o` compiled a linked `src/k.c`, where the target check reads make's own
-    // directory: a search path set on the command line is the decider's.)
-    if (/^[VG]PATH$/.test(name)) {
+    // directory: a search path set on the command line is the decider's. Round 45, Opus: make exports its
+    // command-line variables to the programs its recipes run, `make CPATH=inc main.o` read `inc/stdc-predef.h` and
+    // `make COMPILER_PATH=tools` ran `tools/as` (reproduced with make 4.4.1 and gcc 14), where `CPATH=inc make` goes to
+    // the decider: a name ending in PATH or _PREFIX, or of a compiler, linker or interpreter's family, is the
+    // decider's, closed bluntly.)
+    if (MAKE_TOOL_ENV.test(name)) {
       verdict ??= { action: "classify", reason: `make ${name}=${value}: a search path for the inputs make's rules take, which the check does not follow` };
       continue;
     }

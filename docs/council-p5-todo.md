@@ -279,6 +279,14 @@ one more spelling.
   Opus's note: clang's `-fmodules` loads a module map beside a header. `module.modulemap`, `module.map` and
   `module.private.modulemap` in an include directory are now read as `stdc-predef.h` is (not reproduced, no clang
   here). Left: `make --temp-stdin=FILE` deletes FILE, no worse than `rm`.
+- Round 45 (Opus 7, GPT-6.1 Sol 8; GPT-6.2 Sol unscored, advisory): make exports its command-line variables to
+  the programs its recipes run. `make CPATH=inc main.o` read a linked `inc/stdc-predef.h`, and `make
+  COMPILER_PATH=tools main.o` ran `tools/as`, where `CPATH=inc make` already went to the decider (Opus, reproduced with
+  make 4.4.1 and gcc 14; main 9b29418 too). Closed bluntly: a make variable whose name ends in `PATH` or `_PREFIX`, or
+  belongs to a compiler, linker or interpreter family (guard.ts `MAKE_TOOL_ENV`), is the decider's. With modules on,
+  clang loads the module maps it finds beside any header, a named map's private sibling among them (Sol, decision
+  probe; Opus from clang's source; no clang here). Any `-fmodule…` word, `-fimplicit-module-maps`, `-fcxx-modules` and
+  `-fprebuilt-module-path` are now the decider's.
 
 ## Review 7: closed before its first round (main 9b29418)
 
