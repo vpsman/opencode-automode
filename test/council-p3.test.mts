@@ -2113,7 +2113,8 @@ test("project review 5, round 3 (Opus, Mythos): a file a reader takes at run tim
 });
 
 test("project review 5, round 4 (Opus, Mythos): cargo's optional values, gh's token, option words of rm, journalctl and nm built at run time", async () => {
-  const repo8 = path.join(base, "repo8");
+  // (Review 8, round 52: a project of its own, as an earlier test left a link that does not resolve in `repo8`.)
+  const repo8 = path.join(base, "repo8-p5r4");
   fs.mkdirSync(path.join(repo8, "src"), { recursive: true });
   for (const f of ["a.o", "README.md", "src/a.ts"]) fs.writeFileSync(path.join(repo8, f), "x\n");
   execFileSync("git", ["init", "-q", "-b", "main", repo8]);

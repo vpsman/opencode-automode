@@ -990,6 +990,10 @@ message), which is why pushes and ssh use deterministic rules instead.
   own, and follows a link to a directory (one of those, or outside the project and
   `allowedPaths`, but not `/proc`, `/sys` or `/dev`) into it, each directory once; past 20,000
   entries the call goes to the model (a link to a directory above the project, say).
+  A link that does not resolve (but Emacs's `.#name` lock link and a loop), or whose chain passes
+  through `/proc/self`, `/proc/thread-self` or `/proc/<pid>`, which the tool reads as its own
+  place, goes to the model too (a lone descriptor, `/dev/stdin`, or `/dev/fd` does not). The names passed
+  over match at any depth, so a source directory named `build` is not walked.
   A test runner's call also walks the project for links out of it, with the same budget.
 - **Code bash evaluates from data.** bash evaluates a variable's value again in every
   arithmetic context (`$((x))`, `[[ $x -eq 1 ]]`, subscripts, `${s:x}`), so a value like

@@ -345,6 +345,17 @@ one more spelling.
   `out`, `.next`, `.nuxt`, `.tox`, `.mypy_cache`, `.pytest_cache`, `.gradle` and `coverage` (not `vendor`, whose
   sources go builds). GPT-6.2 Sol: the README now describes this walk. Left: cargo reads every `Cargo.toml` above the
   project, which nothing walks; the walk skips a directory it cannot list (the layout check asks there).
+- Round 52 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol 10, advisory). Opus: the walk resolved each link from the plugin's
+  place and passed over one that did not resolve, but the tool is another process: `sub/Cargo.toml ->
+  /proc/self/cwd/../../o/.aws/credentials` is missing from the plugin's place and the credential from cargo's in `sub`
+  (`cd sub && cargo build` printed the key, reproduced). A link whose chain, walked as the kernel walks it, passes
+  through `/proc/self`, `/proc/thread-self` or `/proc/<pid>` (but to a lone descriptor, `/dev/stdin`, or `/dev/fd`)
+  is now the decider's, and so is a link that does not resolve (as review 7's round 279 for the runners), but Emacs's
+  lock link `.#name` and a loop of plain links. Project review 5's round 4 test now has a project of its own (`repo8` holds a link that does
+  not resolve). Sol (both): a directory reached plainly and through a link was walked twice; each is walked once now.
+  Opus's note, left as the README says: the names passed over match at any depth, so a source directory named `build`
+  (`src/build/mod.rs`) is not walked; matching the build outputs only at the top would cost the budget relief in
+  monorepos.
 
 ## Review 7: closed before its first round (main 9b29418)
 

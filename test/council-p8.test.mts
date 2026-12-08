@@ -722,3 +722,41 @@ test("review 8, round 51 (Opus; the maintainer's decision): a link to a director
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 52 (Opus, Sol): a link through another process's place in /proc, a link that does not resolve, and each directory once", async () => {
+  const repo = path.join(base, "repo52");
+  const o = path.join(base, "o52");
+  const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
+  fs.mkdirSync(path.join(repo, "sub/src"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "assets"), { recursive: true });
+  fs.mkdirSync(path.join(o, ".aws"), { recursive: true });
+  fs.writeFileSync(path.join(o, ".aws/credentials"), "[default]\n");
+  fs.writeFileSync(path.join(repo, "sub/src/main.rs"), "fn main() {}\n");
+  fs.writeFileSync(path.join(repo, "Makefile"), "all:\n\ttrue\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const one = async (link: string, to: string, commands: string[]) => {
+    fs.symlinkSync(to, path.join(repo, link));
+    try {
+      for (const c of commands) assert.notEqual(await decide(c), "allow", `${c} (${link} -> ${to})`);
+    } finally {
+      fs.rmSync(path.join(repo, link), { force: true });
+    }
+  };
+  try {
+    // (From the tool in `sub`, the link leads to `o52/.aws/credentials`; from the plugin's place, elsewhere.)
+    await one("sub/Cargo.toml", `/proc/self/cwd/../../${path.basename(o)}/.aws/credentials`, ["cd sub && cargo build", "cd sub && cargo check", "make"]);
+    await one("sub/mylink", "/proc/self/root/etc", ["make"]);
+    await one("sub/later", "not-there-yet", ["make", "cd sub && cargo build"]);
+    // (Emacs's lock link and a descriptor are no matter; each directory is walked once.)
+    fs.symlinkSync("user@host.1234:1700000000", path.join(repo, ".#Makefile"));
+    fs.symlinkSync("/dev/stdin", path.join(repo, "in"));
+    fs.symlinkSync("loop52b", path.join(repo, "loop52a"));
+    fs.symlinkSync("loop52a", path.join(repo, "loop52b"));
+    for (let k = 0; k < 10050; k++) fs.writeFileSync(path.join(repo, "assets", String(k).padStart(8, "0")), "");
+    fs.symlinkSync("assets", path.join(repo, "assets-link"));
+    for (const c of ["make", "cd sub && cargo build"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(o, { recursive: true, force: true });
+  }
+});

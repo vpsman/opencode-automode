@@ -7286,16 +7286,64 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
 // past its budget. (Round 51, Opus: a tool reaches its default files through a link to a directory, one the walk passes
 // over or one outside the project, `src -> target/s` with `target/s/main.rs -> ../../.env` printed by `cargo build`
 // (reproduced): a link to a directory is walked too, each directory once.)
+// (Round 52, Opus: the plugin and the tool are different processes, so a link through `/proc/self`, `/proc/thread-self`
+// or `/proc/<pid>` leads each to its own place, `sub/Cargo.toml -> /proc/self/cwd/../../o/.aws/credentials` missing
+// from the plugin's place and the credential from cargo's in `sub`, printed by `cargo build` (reproduced): the chain is
+// walked link by link as the kernel does: "proc" where it passes through such a place, "descriptor" where it ends at a
+// lone descriptor there, `/dev/stdin`, or the descriptor directory, `/dev/fd`.)
+function linkWalksProc(start: string): "proc" | "descriptor" | "loop" | undefined {
+  let parts = start.split("/").filter(Boolean);
+  let cur = "/";
+  let hops = 0;
+  while (parts.length) {
+    const part = parts.shift()!;
+    if (part === ".") continue;
+    if (part === "..") {
+      cur = path.dirname(cur);
+      continue;
+    }
+    const next = path.join(cur, part);
+    let link = false;
+    try {
+      link = fs.lstatSync(next).isSymbolicLink();
+    } catch {
+      return undefined;
+    }
+    if (!link) {
+      cur = next;
+      continue;
+    }
+    // (A loop of plain links leads nowhere for any process; one through /proc is met at its first step there.)
+    if (++hops > 40) return "loop";
+    let to: string;
+    try {
+      to = fs.readlinkSync(next);
+    } catch {
+      return "proc";
+    }
+    const proc = /^\/proc\/(self|thread-self|\d+)(\/.*)?$/.exec(to);
+    if (proc) {
+      const rest = [...(proc[2] ?? "").split("/").filter(Boolean), ...parts];
+      // (and the descriptor directory itself, `/dev/fd`, which holds numbers only.)
+      return rest[0] === "fd" && (rest.length === 1 || (rest.length === 2 && /^\d+$/.test(rest[1]))) ? "descriptor" : "proc";
+    }
+    parts = [...to.split("/").filter(Boolean), ...parts];
+    if (to.startsWith("/")) cur = "/";
+  }
+  return undefined;
+}
 const DISGUISE_WALK_SKIP = /^(\.git|node_modules|target|\.venv|venv|__pycache__|dist|build|out|\.next|\.nuxt|\.tox|\.mypy_cache|\.pytest_cache|\.gradle|coverage)$/;
 function disguisedCredentialIn(scope: Scope): string | { unread: string } | undefined {
   const top = scope.root ?? scope.cwd;
   if (top === undefined) return undefined;
   let budget = 20000;
   const stack = [top, ...scope.allowed.filter((d) => !within(d, top))];
+  // (Round 52, Sol: each directory once, however it is reached.)
   const seen = new Set<string>();
-  for (const d of stack) {
+  for (const [k, d] of stack.entries()) {
     try {
-      seen.add(fs.realpathSync(d));
+      stack[k] = fs.realpathSync(d);
+      seen.add(stack[k]);
     } catch {}
   }
   while (stack.length) {
@@ -7315,11 +7363,17 @@ function disguisedCredentialIn(scope: Scope): string | { unread: string } | unde
         try {
           if (/^\/proc\/(self|thread-self)\/cwd\/?$/.test(fs.readlinkSync(p))) continue;
         } catch {}
+        const walk = linkWalksProc(p);
+        if (walk === "descriptor" || walk === "loop") continue;
+        if (walk === "proc") return { unread: `${path.relative(top, p) || e.name}, a link through another process's place in /proc` };
         let real: string | undefined;
         try {
           real = fs.realpathSync(p);
         } catch {
-          continue;
+          // (Round 52, Opus: as review 7's round 279 for the runners, a link that does not resolve here may for the tool,
+          // or once the call has run; but Emacs's lock link, `.#name`, which it keeps beside every file it edits.)
+          if (e.name.startsWith(".#")) continue;
+          return { unread: `${path.relative(top, p) || e.name}, a link that does not resolve` };
         }
         if (isSecretPath(real)) return path.relative(top, p) || e.name;
         let isDir = false;
@@ -7332,7 +7386,10 @@ function disguisedCredentialIn(scope: Scope): string | { unread: string } | unde
           seen.add(real);
           stack.push(real);
         }
-      } else if (e.isDirectory() && !DISGUISE_WALK_SKIP.test(e.name)) stack.push(p);
+      } else if (e.isDirectory() && !DISGUISE_WALK_SKIP.test(e.name) && !seen.has(p)) {
+        seen.add(p);
+        stack.push(p);
+      }
     }
   }
   return undefined;
