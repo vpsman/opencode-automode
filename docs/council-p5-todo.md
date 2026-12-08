@@ -227,6 +227,14 @@ one more spelling.
   older include options, so `CC=clang go tool cgo -- -iwithsysroot inc` allowed (Sol 6.2). Any `-I`, `-i` or
   `-cxx-isystem` word there now goes to the decider. Opus's note: `cpp`, `c99`, `sccache`, cross gccs and `tcc` are
   unknown programs, so they fail closed. If one is ever allowed, the compiler checks must apply to it too.
+- Round 38 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory): `make CFLAGS=@opts` handed gcc a response file that
+  nothing read. A recursive Makefile reads it in the sub-make's directory, where `sub/opts` may be a link to a
+  credential (Opus, reproduced with make 4.4.1 and gcc 14; main 9b29418 too). Any make value word holding `@`, and
+  any non-option word in a compiler-flags variable (`*FLAGS`, `LDLIBS`, `LOADLIBES`, `TARGET_ARCH`), now goes to the
+  decider. For an Apple target, clang looks a framework up along `-F`: `clang -target x86_64-apple-darwin
+  -fuse-ld=lld -Fsub -framework Foo` read `sub/Foo.framework/Foo`, a link to a credential (Sol, decision probe; main
+  9b29418 too). Now the decider's (rules.ts `APPLE_LINK_WORD`): any `-F` word, the framework and `-weak-l`-style
+  library forms, `-filelist`, `-sectcreate`/`-segcreate`, `-syslibroot`, and any option with an `_` in its name.
 
 ## Review 7: closed before its first round (main 9b29418)
 

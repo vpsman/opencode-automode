@@ -4561,6 +4561,10 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     // (reproduced with make 4.4.1 and gcc 14), so a make value's `-I` cannot be read where make runs: it is the
     // decider's, closed bluntly.)
     else if (value.split(/\s+/).some((w) => w.startsWith("-") && !PLAIN_COMPILE_FLAG.test(w))) verdict ??= { action: "classify", reason: `make ${name}=${value}: an option the compiler may read as a file, a search path or a program, which the check does not follow` };
+    // (Round 38, Opus: `make CFLAGS=@opts` handed gcc a response file that nothing read, and a recursive Makefile
+    // reads it in another directory (reproduced with make 4.4.1 and gcc 14): any value word holding `@`, and any
+    // word but an option in a compiler-flags variable, are the decider's.)
+    else if (value.split(/\s+/).some((w) => w.includes("@")) || (/FLAGS$|^(LDLIBS|LOADLIBES|TARGET_ARCH|TARGET_MACH)$/.test(name) && value.split(/\s+/).some((w) => w !== "" && !w.startsWith("-")))) verdict ??= { action: "classify", reason: `make ${name}=${value}: a word the compiler may read as a file, which the check does not follow` };
     else if (!/^[\w.,:+@%-]*$/.test(value) || SHELLS.has(value) || INTERPRETERS.has(value) || /^(python[\d.]*|env|xargs|eval|exec|sudo|doas|npx|bunx|uvx|pipx)$/.test(value)) verdict ??= { action: "classify", reason: `make ${name}=${value}: a value make may run in a recipe` };
   }
   return verdict;

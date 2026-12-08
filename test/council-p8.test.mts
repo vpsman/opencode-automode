@@ -485,3 +485,8 @@ test("review 8, round 37 (Opus, Sol 6.2): a make value's -I, which a recursive M
   for (const c of ["make CPPFLAGS=-Iinc", "make CPPFLAGS=-Iinclude", "make main.o CFLAGS=-Isub", "CC=clang go tool cgo -- -iwithsysroot inc main.go", "go tool cgo -- -iframework inc x.go", "go tool cgo -- -cxx-isystem inc x.go", "go tool cgo -- -iquote inc x.go"]) assert.notEqual(await decide(c), "allow", c);
   for (const c of ["make CFLAGS=-O2", "make app LDLIBS=-lm", "go tool cgo -- -O2 x.go"]) assert.equal(await decide(c), "allow", c);
 });
+
+test("review 8, round 38 (Opus, Sol): a make value's response file or bare word, and Apple's framework search", async () => {
+  for (const c of ["make main.o CFLAGS=@opts", "make CPPFLAGS=@opts", "make CFLAGS+=@opts", "make CFLAGS:=@opts", "make TARGET_ARCH=@opts", "make ARFLAGS=@opts", "make app LDFLAGS=@opts", "make -k main.o CFLAGS=@opts", "make -- CFLAGS=@opts", "make app LDLIBS=data", "make CFLAGS=opts", "clang -target x86_64-apple-darwin -fuse-ld=lld -Fsub -framework Foo main.c", "clang -F sub -framework Foo main.c", "clang -framework Foo main.c", "clang -weak_framework Foo main.c", "clang -weak-lfoo main.c", "clang -force_load sub/libx.a main.c", "clang -Wl,-force_load,sub/libx.a main.c", "clang -exported_symbols_list sub/x main.c", "clang -filelist sub/x main.c", "clang -sectcreate __TEXT __info sub/x main.c", "ccache clang -Fsub -c main.c"]) assert.notEqual(await decide(c), "allow", c);
+  for (const c of ["make CFLAGS=-O2", "make app LDLIBS=-lm", "make V=1", "gcc -D_GNU_SOURCE -U_FORTIFY_SOURCE -c main.c", "gcc -march=x86-64 -c main.c"]) assert.equal(await decide(c), "allow", c);
+});

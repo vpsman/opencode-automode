@@ -4985,8 +4985,13 @@ function patchDiff(args: string[], cmd: Simple, scope: Scope): string[] | "none"
 const COMPILER_LONG_PLAIN = /^--(version|help|verbose|std=[\w+]+)$/;
 const WL_PLAIN = /^-Wl(,(-z,[\w=-]+|-z[\w=-]+|-rpath[,=][^,]*|--as-needed|--no-as-needed|-O\d|--gc-sections|-s|--strip-all|--strip-debug|--export-dynamic|-E|-Bstatic|-Bdynamic|--build-id(=\w+)?|-soname[,=][\w.+-]+|--no-undefined|--start-group|--end-group|--enable-new-dtags|--disable-new-dtags|-pie|--hash-style=\w+))+$/;
 export function compilerWordUnread(args: string[]): number {
-  return args.findIndex((a, k) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || /^-X|^-Wp,/.test(a) || (/^-W[a-z],|^--for-(linker|assembler)/.test(a) && /include|imacros/.test(a)) || a.includes("@") || (a.startsWith("--") && !COMPILER_LONG_PLAIN.test(a)) || /^-l(:|$)|^-T/.test(a) || (/^-Wl,/.test(a) && !WL_PLAIN.test(a)) || /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || /^--?resource-dir/.test(a) || /^--?i?vfsoverlay/.test(a));
+  return args.findIndex((a, k) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || /^-X|^-Wp,/.test(a) || (/^-W[a-z],|^--for-(linker|assembler)/.test(a) && /include|imacros/.test(a)) || a.includes("@") || (a.startsWith("--") && !COMPILER_LONG_PLAIN.test(a)) || /^-l(:|$)|^-T/.test(a) || (/^-Wl,/.test(a) && !WL_PLAIN.test(a)) || /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || /^--?resource-dir/.test(a) || /^--?i?vfsoverlay/.test(a) || APPLE_LINK_WORD.test(a));
 }
+// (Round 38, Sol: for an Apple target clang looks a framework up along `-F`, `clang -target x86_64-apple-darwin
+// -fuse-ld=lld -Fsub -framework Foo main.c` read `sub/Foo.framework/Foo`, a link to a credential: any `-F` word, the
+// framework and library forms of Apple's linker, its file options and any option with an `_` in its name
+// (`-force_load`, `-exported_symbols_list`, `-order_file`) are the decider's.)
+const APPLE_LINK_WORD = /^-F|^-(weak_|needed_|reexport_)?framework|^-(weak|needed|reexport|lazy|hidden)[-_]l|^-filelist|^-(sect|seg)create|^-syslibroot|^-[a-z]+_[a-z_]*/;
 // (Round 34, Opus: gcc includes `stdc-predef.h` before every file and looks it up along the bracket chain, `-I`,
 // `-isystem`, `-idirafter`, `-iprefix` and `-isysroot`'s `usr/include`: `gcc -I. -E main.c` with `./stdc-predef.h` a
 // link to a credential printed it (reproduced with gcc 14). The maintainer's decision: a fixed-name read, as for a
