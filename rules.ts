@@ -5008,10 +5008,13 @@ export function includeDirsUnread(args: string[], cwd: string | undefined): stri
     }
     if (m[2] === "") {
       const v = args[++k] ?? "";
-      if (v.startsWith("-")) return `${a} ${v}: an include directory the check does not follow`;
+      if (/^[-=]/.test(v)) return `${a} ${v}: an include directory the check does not follow`;
       dirs.push(v);
-    } else if (m[2].startsWith("-")) return `${a}: an include directory the check does not follow`;
-    else dirs.push(m[2].replace(/^=/, ""));
+    } else if (/^[-=]/.test(m[2])) return `${a}: an include directory the check does not follow`;
+    // (Round 36, Opus: gcc reads a leading `=` as the sysroot, or with none set as part of the name, `-I=inc`
+    // searched a directory named `=inc` while the check read `inc` (reproduced with gcc 14): such a value is the
+    // decider's.)
+    else dirs.push(m[2]);
   }
   for (const d of dirs) {
     if (d === "" || /[$`*?[{~]/.test(d) || cwd === undefined) return `an include directory named at run time or by a pattern`;

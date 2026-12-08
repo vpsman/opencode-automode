@@ -214,6 +214,12 @@ one more spelling.
   `-idirafter` and `-iquote` with a real value, any `-i` word goes to the decider, and so does clang's `-cxx-isystem`
   (`-iwithsysroot`, `-isystem-after`, `-iframework`: Opus's note). make's `-I` relief missed `--dir=`: any make
   `--d…` word, or a `C` in a short cluster, now makes it the decider's.
+- Round 36 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol 10, advisory): gcc reads a leading `=` in an include directory as
+  the sysroot, or, where none is set, as part of the name. The check stripped the `=`, so `gcc -I=inc -E main.c`
+  searched a directory named `=inc` while the check looked in `inc` (Opus, reproduced with gcc 14). An include value
+  starting with `=`, attached or separate, is now the decider's. Opus's note: a make value is handed to the
+  "runs a program" check as one word, so `CFLAGS="-O2 -B./x"` gets the decider's verdict, not the firm ask. It is
+  stopped either way.
 
 ## Review 7: closed before its first round (main 9b29418)
 

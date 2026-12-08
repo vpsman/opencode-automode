@@ -468,3 +468,15 @@ test("review 8, round 35 (Opus, Sol): an include directory through a link or `..
     for (const d of ["include", "pre", "clean"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
   }
 });
+
+test("review 8, round 36 (Opus): an include directory spelled with a leading `=`, which gcc reads as the sysroot or as part of the name", async () => {
+  fs.mkdirSync(path.join(repo, "=inc"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "inc"), { recursive: true });
+  fs.symlinkSync(outside, path.join(repo, "=inc/stdc-predef.h"));
+  try {
+    for (const c of ["gcc -I=inc -E main.c", "gcc -isystem=inc -E main.c", "gcc -idirafter=inc -c main.c", "ccache gcc -I=inc -E main.c", "g++ -iquote=inc -I=inc -c main.c", "gcc -I =inc -E main.c", "gcc -isystem =inc -c main.c"]) assert.notEqual(await decide(c), "allow", c);
+    for (const c of ["gcc -Iinc -c main.c", "gcc -I inc -c main.c"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    for (const d of ["=inc", "inc"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
+  }
+});
