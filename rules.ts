@@ -7713,7 +7713,9 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
     if (pass === 15) unplaced ??= `${name} names directories through more moves than the walk for links to a credential reads`;
   }
   // (Round 68: what makes a searcher go into a hidden directory, or past the ignore files, as each reads its options.)
-  const hidden = args.some((a) => /^--(hidden|unrestricted)$/.test(a) || /^-u{2,}$/.test(a) || /^-[A-Za-z0-9]*[.H]/.test(a) || (name !== "rg" && /^-[A-Za-z0-9]*u/.test(a)));
+  // (Round 77, Sol: rg counts `-u` across its words, `rg -u -u`, `rg -nuu`: two in all are `--hidden` too.)
+  const uCount = args.reduce((n, a) => n + (/^-[A-Za-z0-9.]+$/.test(a) ? (a.match(/u/g) ?? []).length : 0), 0);
+  const hidden = uCount >= 2 || args.some((a) => /^--(hidden|unrestricted)$/.test(a) || /^-[A-Za-z0-9]*[.H]/.test(a) || (name !== "rg" && /^-[A-Za-z0-9]*u/.test(a)));
   const noIgnore = args.some((a) => /^--(no-ignore|unrestricted)/.test(a) || /^-[A-Za-z0-9.]*[uI]/.test(a));
   // (Round 70, Opus: a glob of its own, `rg -g "*"`, `--iglob`, overrides every other ignore rule and the hidden filter,
   // and an `--ignore-file` of its own may hold a `!` line, `rg --ignore-file ig.txt` with `!.venv/` (both reproduced with

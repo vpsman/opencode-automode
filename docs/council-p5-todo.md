@@ -504,6 +504,10 @@ one more spelling.
   pkgs/web` with `pkgs/.gitignore` ignoring `build/` (reproduced with rg 14.1.1): with `-L` or `--follow`, every
   passed-over directory is walked. Opus's note, not blocking: `rg --hidden` goes into a nested `.git`, which the walk
   passes over; the README now says so (what is in one comes from outside the session, as round 73's note).
+- Round 77 (Opus 10, GPT-6.1 Sol 8). Sol: rg counts `-u` across its words, `rg -u -u`, `rg -nuu`, and two in all are
+  `--hidden` too, but only a lone `-uu` was read so: the `u`s of every short cluster are now counted. Opus's note, not
+  blocking (the README's "a disguised link elsewhere inside one of those is not seen"): ruff reads `pyproject.toml` and
+  `ruff.toml` in `out`, `coverage` and the other passed-over directories its own excludes leave in.
 
 ## Review 7: closed before its first round (main 9b29418)
 

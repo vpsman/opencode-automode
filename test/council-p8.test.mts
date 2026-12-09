@@ -1584,3 +1584,23 @@ test("review 8, round 76 (Opus): a searcher that follows links walks every passe
     for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 77 (Sol): rg's -u counted across its words", async () => {
+  const repo = path.join(base, "repo77");
+  const cred = path.join(base, "cred77");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, ".venv"), cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "a.txt"), "TODO\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  fs.symlinkSync("../../cred77/.env", path.join(repo, ".venv/.ignore"));
+  try {
+    for (const c of ["rg TODO", "rg -n TODO", "rg -u TODO"]) assert.equal(await by(c), "allow rules", `${c} control`);
+    for (const c of ["rg -uu TODO", "rg -u -u TODO", "rg -nuu TODO", "rg -un -u TODO", "rg --hidden TODO", "rg -uuu TODO"]) assert.equal(await by(c), "ask rules", c);
+  } finally {
+    for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
