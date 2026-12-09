@@ -1738,3 +1738,45 @@ test("review 8, round 82 (Opus): go reaching passed-over packages by import path
     for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 83 (Opus, Sol): go import paths beyond the nearest module, and exact paths into _x or testdata", async () => {
+  const repo = path.join(base, "repo83");
+  const cred = path.join(base, "cred83");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  const notAllowed = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    assert.notEqual(d.effect, "allow", `${command}: ${d.reason}`);
+  };
+  for (const d of [path.join(repo, "m1"), path.join(repo, "m2/build"), path.join(repo, "_x/dist"), path.join(repo, "testdata/dist"), path.join(repo, "examples"), cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "go.mod"), "module example.com/m\n");
+  fs.writeFileSync(path.join(repo, "m1/go.mod"), "module example.com/m1\n");
+  fs.writeFileSync(path.join(repo, "m2/go.mod"), "module example.com/m2\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    // (Exact paths into what only a `...` leaves out.)
+    fs.symlinkSync("../../../cred83/.env", path.join(repo, "_x/dist/x.go"));
+    fs.symlinkSync("../../../cred83/.env", path.join(repo, "testdata/dist/x.go"));
+    for (const c of ["go build example.com/m/_x/dist", "go vet example.com/m/testdata/dist", "go list -e -json example.com/m/_x/dist"]) assert.equal(await by(c), "ask rules", c);
+    assert.equal(await by("go vet ./..."), "allow rules", "./... leaves _x and testdata out");
+    fs.rmSync(path.join(repo, "_x/dist/x.go"));
+    fs.rmSync(path.join(repo, "testdata/dist/x.go"));
+    // (A link in another module of the project, reached from m1 by import path.)
+    fs.symlinkSync("../../../cred83/.env", path.join(repo, "m2/build/x.go"));
+    for (const c of ["cd m1 && go build example.com/m2/build", "cd m1 && go vet example.com/m2/...", "cd m1 && go build ../m2/.../build", "cd m1 && go test all"]) await notAllowed(c);
+    fs.rmSync(path.join(repo, "m2/build/x.go"));
+    // (A workspace, or a replace to a directory: the decider's.)
+    fs.writeFileSync(path.join(repo, "go.work"), "go 1.22\nuse ./m1\nuse ./m2\n");
+    await notAllowed("cd m1 && go vet example.com/m2");
+    assert.equal(await by("cd m1 && go vet ./..."), "allow rules", "a local ./... in a workspace");
+    fs.rmSync(path.join(repo, "go.work"));
+    fs.writeFileSync(path.join(repo, "examples/go.mod"), "module example.com/examples\nrequire example.com/m v0.0.0\nreplace example.com/m => ../\n");
+    await notAllowed("cd examples && go build example.com/m/dist");
+    assert.equal(await by("cd m1 && go vet example.com/m1"), "allow rules", "control: nothing linked, no workspace on m1's way");
+  } finally {
+    for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

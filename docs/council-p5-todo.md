@@ -535,6 +535,11 @@ one more spelling.
   subcommand that is no local path, or holds `...` other than at its end, now walks the passed-over directories under
   the module's root (the nearest directory above holding `go.mod`). Accepted over-walk: a flag's value, `-o out`, counts
   as such a word (an ask only where a link to a credential is there).
+- Round 83 (Opus 8, GPT-6.1 Sol 7). Opus, Sol: go resolves an import path beyond the nearest module too, through a
+  `go.work` workspace or a `replace` to a directory, and an exact path into `_x` or `testdata`, which only a `...`
+  leaves out. Such a package word is now the decider's where a `go.work` lies above, `GOWORK` is set, or a `go.mod` on
+  the way replaces to a directory; otherwise the passed-over directories under the project root and the `allowedPaths`
+  directories, none left out, are walked.
 
 ## Review 7: closed before its first round (main 9b29418)
 

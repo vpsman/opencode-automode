@@ -7714,7 +7714,7 @@ function passedOverUnder(dir: string): string | undefined {
 }
 // The passed-over directories go's `...` enters under `dir` (not one starting with `.` or `_`, nor `testdata`, which go
 // leaves out), through links too, not searched below; undefined for a tree too large to search.
-function passedOverDirsUnder(dir: string): string[] | undefined {
+function passedOverDirsUnder(dir: string, goSkips = true): string[] | undefined {
   let budget = 20000;
   const seen = new Set<string>();
   const found: string[] = [];
@@ -7737,7 +7737,7 @@ function passedOverDirsUnder(dir: string): string[] | undefined {
     }
     for (const e of entries) {
       if (--budget < 0) return undefined;
-      if (/^[._]/.test(e.name) || e.name === "testdata") continue;
+      if (e.name === ".git" || (goSkips && (/^[._]/.test(e.name) || e.name === "testdata"))) continue;
       const p = path.join(real, e.name);
       if (!(e.isDirectory() || (e.isSymbolicLink() && isDirAt(p)))) continue;
       if (DISGUISE_WALK_SKIP.test(e.name)) found.push(p);
@@ -7804,17 +7804,34 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
         // root, the nearest directory above holding `go.mod`.)
         const sub = args.findIndex((w) => !w.startsWith("-"));
         if (name === "go" && k > sub && sub >= 0 && !a.startsWith("-") && (!/^[./]/.test(a) || (a.includes("...") && a.indexOf("...") !== a.length - 3))) {
+          // (Round 83, Opus, Sol: go resolves an import path beyond the nearest module too, through a `go.work` workspace
+          // or a `replace` to a directory, and an exact path into `_x` or `testdata`, which only a `...` leaves out: such a
+          // call is the decider's where a `go.work` lies above, `GOWORK` is set, or a `go.mod` on the way replaces to a
+          // directory; otherwise the passed-over directories under the project root and the `allowedPaths` directories,
+          // none left out, are walked.)
           let mod = from;
+          let found = false;
+          let elsewhere: string | undefined = process.env.GOWORK ? "GOWORK is set" : undefined;
           for (let d = from; ; d = path.dirname(d)) {
-            if (fs.existsSync(path.join(d, "go.mod"))) {
-              mod = d;
-              break;
+            if (fs.existsSync(path.join(d, "go.work"))) elsewhere ??= `${path.join(d, "go.work")} is a workspace`;
+            const gomod = path.join(d, "go.mod");
+            if (fs.existsSync(gomod)) {
+              if (!found) mod = d;
+              found = true;
+              let text = "";
+              try {
+                text = fs.readFileSync(gomod, "utf8");
+              } catch {}
+              if (/=>\s*["`]?[./]/.test(text)) elsewhere ??= `${gomod} replaces a module with a directory`;
             }
             if (path.dirname(d) === d) break;
           }
-          const under = passedOverDirsUnder(mod);
-          if (under === undefined) unplaced ??= `${name} is given ${a}, which names more packages than the walk for links to a credential reads`;
-          else values.push(...under);
+          if (elsewhere !== undefined) unplaced ??= `${name} is given ${a}, a package it may find outside the module, as ${elsewhere}`;
+          for (const top of [scope.root ?? mod, ...scope.allowed]) {
+            const under = passedOverDirsUnder(top, false);
+            if (under === undefined) unplaced ??= `${name} is given ${a}, which names more packages than the walk for links to a credential reads`;
+            else values.push(...under);
+          }
         }
         if (name === "go") {
           for (const v of [...values]) {
