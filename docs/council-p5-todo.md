@@ -508,6 +508,9 @@ one more spelling.
   `--hidden` too, but only a lone `-uu` was read so: the `u`s of every short cluster are now counted. Opus's note, not
   blocking (the README's "a disguised link elsewhere inside one of those is not seen"): ruff reads `pyproject.toml` and
   `ruff.toml` in `out`, `coverage` and the other passed-over directories its own excludes leave in.
+- Round 78 (Opus 10, GPT-6.1 Sol 10). Notes, not blocking: `uCount` counts a `u` in an attached pattern, `rg -euu`
+  (an over-ask), and not one in a value-taking cluster beside another `-u`, `rg -u -uEutf-8 --ignore` (a spelling no
+  agent writes); `rg -uu` without a later `--ignore` reads no ignore files (round 77's asks there are over-asks).
 
 ## Review 7: closed before its first round (main 9b29418)
 
