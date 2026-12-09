@@ -985,7 +985,7 @@ message), which is why pushes and ssh use deterministic rules instead.
   and the like too, and rg, fd and tokei, which read ignore files the same way, in every
   directory they search, outside the project or with no project root too, and above it, and in
   a passed-over directory git does not ignore, or a hidden one with `--hidden`, or one an ignore file's
-  `!` line may take back in) reads default files up and down the tree and quotes them in its
+  `!` line may take back in, or any with a glob or ignore file of its own, `rg -g`, `--ignore-file`) reads default files up and down the tree and quotes them in its
   errors, so the rules walk the project for a link, whatever its own name, that leads to a
   credential (`Cargo.toml -> ~/other/.env`, `.npmrc -> certs/server.key`): that asks, whatever else
   the call holds that would send it to the model. The walk passes over `.git`,

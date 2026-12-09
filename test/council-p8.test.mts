@@ -1311,3 +1311,40 @@ test("review 8, round 69 (Opus): a `!` line in an ignore file takes a passed-ove
     for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 70 (Opus): a searcher's own glob or ignore file takes passed-over directories back in", async () => {
+  const repo = path.join(base, "repo70");
+  const cred = path.join(base, "cred70");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "build"), path.join(repo, ".venv"), path.join(repo, "src"), path.join(repo, "conf"), cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "a.txt"), "TODO\n");
+  fs.writeFileSync(path.join(repo, "ig.txt"), "!.venv/\n");
+  fs.writeFileSync(path.join(repo, "conf/rgignore"), "!.venv/\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  fs.writeFileSync(path.join(repo, ".gitignore"), "build/\n");
+  try {
+    const one = async (link: string, target: string, commands: string[], want: string, cwd = repo) => {
+      fs.symlinkSync(target, link);
+      try {
+        for (const c of commands) assert.equal(await by(c, cwd), want, `${c} (${link})`);
+      } finally {
+        fs.rmSync(link, { force: true });
+      }
+    };
+    const globs = ['rg -g "*" -n TODO', "rg --glob=* -n TODO", 'rg --iglob "*" TODO', 'rg -g "**" TODO', 'rg -g "**/*" TODO', 'rg -g "*" TODO .', 'rg --glob "*" --glob "!*.lock" TODO', 'rg -ng "*" TODO'];
+    const files = ["rg --ignore-file ig.txt -n TODO", "rg --ignore-file=ig.txt -n TODO", "rg --ignore-file conf/rgignore TODO", "fd --ignore-file ig.txt a"];
+    await one(path.join(repo, "build/.ignore"), "../../cred70/.env", [...globs, "fd --glob '*' --ignore-file ig.txt"], "ask rules");
+    await one(path.join(repo, "build/.ignore"), "../../cred70/.env", ['rg -g "*" TODO ..'], "ask rules", path.join(repo, "src"));
+    await one(path.join(repo, ".venv/.rgignore"), "../../cred70/.env", [...globs, 'rg -g ".*" TODO', ...files], "ask rules");
+    // (Controls: without them, git and the hidden filter keep the searcher out.)
+    await one(path.join(repo, "build/.ignore"), "../../cred70/.env", ["rg -n TODO", "rg -e TODO a.txt", "fd a"], "allow rules");
+    await one(path.join(repo, ".venv/.rgignore"), "../../cred70/.env", ["rg -n TODO", "fd a"], "allow rules");
+    for (const c of [...globs, ...files]) assert.equal(await by(c), "allow rules", `${c} with nothing linked`);
+  } finally {
+    for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

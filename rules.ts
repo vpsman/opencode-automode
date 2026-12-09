@@ -7419,7 +7419,7 @@ function ignoreWhitelistAbove(dir: string, memo: Map<string, boolean>): boolean 
   memo.set(dir, found);
   return found;
 }
-function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: false | { hidden: boolean; noIgnore: boolean } = false): string | { unread: string } | undefined {
+function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: false | { hidden: boolean; noIgnore: boolean; takeBack: boolean } = false): string | { unread: string } | undefined {
   const top = scope.root ?? scope.cwd;
   if (top === undefined) return undefined;
   let budget = 20000;
@@ -7439,7 +7439,8 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: fa
   // `$O/build/Makefile` (reproduced with make): a start is taken in whichever of them holds it, up to its top.)
   const places = stack.slice();
   const whitelistMemo = new Map<string, boolean>();
-  const searcherEnters = (p: string, name: string, how: { hidden: boolean; noIgnore: boolean }): boolean => {
+  const searcherEnters = (p: string, name: string, how: { hidden: boolean; noIgnore: boolean; takeBack: boolean }): boolean => {
+    if (how.takeBack) return true;
     if (ignoreWhitelistAbove(path.dirname(p), whitelistMemo)) return true;
     const git = gitIgnoreVerdict(p);
     if (git === "whitelisted") return true;
@@ -7648,7 +7649,11 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
   // (Round 68: what makes a searcher go into a hidden directory, or past the ignore files, as each reads its options.)
   const hidden = args.some((a) => /^--(hidden|unrestricted)$/.test(a) || /^-u{2,}$/.test(a) || /^-[A-Za-z0-9]*[.H]/.test(a) || (name !== "rg" && /^-[A-Za-z0-9]*u/.test(a)));
   const noIgnore = args.some((a) => /^--(no-ignore|unrestricted)/.test(a) || /^-[A-Za-z0-9.]*[uI]/.test(a));
-  const disguised = disguisedCredentialIn(scope, starts, searcher ? { hidden, noIgnore } : false);
+  // (Round 70, Opus: a glob of its own, `rg -g "*"`, `--iglob`, overrides every other ignore rule and the hidden filter,
+  // and an `--ignore-file` of its own may hold a `!` line, `rg --ignore-file ig.txt` with `!.venv/` (both reproduced with
+  // rg 14.1.1): with either, every passed-over directory is walked.)
+  const takeBack = args.some((a) => /^--(glob|iglob|ignore-file)(=|$)/.test(a) || /^-[A-Za-z0-9.]*g/.test(a));
+  const disguised = disguisedCredentialIn(scope, starts, searcher ? { hidden, noIgnore, takeBack } : false);
   if (typeof disguised === "string") return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
   if (unplaced !== undefined) return classify(unplaced);
   if (disguised) return classify(`${name} reads its default files across the project, and the walk for links to a credential meets ${disguised.unread}`);

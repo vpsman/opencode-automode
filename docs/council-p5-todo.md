@@ -466,6 +466,11 @@ one more spelling.
   (rg 14.1.1 printed it). For a searcher, a passed-over directory is now walked where any ignore file in or above its
   parent holds a `!` line (or is not a plain file), or git's last match for it is one (`git check-ignore -v`, so
   `.git/info/exclude` and the global excludes count too).
+- Round 70 (Opus 8, GPT-6.1 Sol 10). Opus: rg's own globs, `rg -g "*"`, `--iglob`, override every ignore rule and the
+  hidden filter, and an `--ignore-file` of its own may hold a `!` line (both reproduced with rg 14.1.1): with `-g`,
+  `--glob`, `--iglob` or `--ignore-file` (fd and tokei too), every passed-over directory is walked. Opus's notes, not
+  blocking: the walk passes over `.git`, which `rg -g "*"` searches (a write there is git-protected); rg reads
+  `core.excludesFile` from fewer configs than `git check-ignore` (the user's own git config).
 
 ## Review 7: closed before its first round (main 9b29418)
 
