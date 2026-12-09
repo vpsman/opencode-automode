@@ -377,6 +377,13 @@ one more spelling.
   not, as `real.env` is no credential's name). Opus's note: the directory a tool runs in is walked whatever its name
   (`cd build && make` with a linked `build/Makefile`). Left: `rustc --extern m=./libm.so` (review 7's open note) and
   `go build -overlay=o.json` (a program runs what its config says).
+- Round 56 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol 10, advisory). Opus: round 55 walked the directory a tool runs in,
+  but not the passed-over directories above it, where tools read their default files: `cd build/lib && npm test` with
+  `build/package.json` a link to a credential (npm 11.19.1 printed it), `cd dist/sub && cargo metadata` or
+  `--manifest-path dist/crate/Cargo.toml` with a linked `dist/Cargo.toml` (cargo printed it; main 9b29418 too). From
+  where a tool runs and each directory its `-C`, `--manifest-path`, `--prefix` or `--dir` names, under a passed-over
+  name, that directory is walked and every directory above it to the root is read for its own entries. Left: with no
+  manifest at the project's root, cargo and npm search above the project, which nothing walks.
 
 ## Review 7: closed before its first round (main 9b29418)
 

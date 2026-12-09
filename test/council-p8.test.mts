@@ -866,3 +866,30 @@ test("review 8, round 55 (Opus; the maintainer's decision): a credential-named l
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 56 (Opus): a default file up the tree from a tool run below a directory the walk passes over", async () => {
+  const repo = path.join(base, "repo56");
+  const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
+  for (const d of ["conf", "build/lib", "dist/sub", "dist/crate", "out/x"]) fs.mkdirSync(path.join(repo, d), { recursive: true });
+  fs.writeFileSync(path.join(repo, "conf/.env"), "API_TOKEN=x\n");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"node --test","build":"true"}}');
+  fs.writeFileSync(path.join(repo, "dist/crate/Cargo.toml"), '[package]\nname = "c"\nversion = "0.1.0"\n');
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const one = async (link: string, commands: string[]) => {
+    fs.symlinkSync(path.relative(path.dirname(path.join(repo, link)), path.join(repo, "conf/.env")), path.join(repo, link));
+    try {
+      for (const c of commands) assert.notEqual(await decide(c), "allow", `${c} (${link} -> conf/.env)`);
+    } finally {
+      fs.rmSync(path.join(repo, link), { force: true });
+    }
+  };
+  try {
+    await one("build/package.json", ["cd build/lib && npm test", "cd build/lib && npm run build", "cd build/lib && npm ls", "npm --prefix build/lib test"]);
+    await one("dist/Cargo.toml", ["cd dist/sub && cargo build", "cd dist/sub && cargo metadata", "cargo build --manifest-path dist/crate/Cargo.toml", "cargo build --manifest-path=dist/crate/Cargo.toml"]);
+    await one("out/go.mod", ["cd out/x && go build", "go -C out/x build"]);
+    // (Below such a directory, a plain tree allows.)
+    for (const c of ["cd build/lib && npm ls", "cd dist/sub && cargo build", "cargo build --manifest-path dist/crate/Cargo.toml"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

@@ -7340,20 +7340,38 @@ function linkWalksProc(start: string): "proc" | "descriptor" | "loop" | undefine
   return undefined;
 }
 const DISGUISE_WALK_SKIP = /^(\.git|node_modules|target|\.venv|venv|__pycache__|dist|build|out|\.next|\.nuxt|\.tox|\.mypy_cache|\.pytest_cache|\.gradle|coverage)$/;
-function disguisedCredentialIn(scope: Scope): string | { unread: string } | undefined {
+function disguisedCredentialIn(scope: Scope, starts: string[] = []): string | { unread: string } | undefined {
   const top = scope.root ?? scope.cwd;
   if (top === undefined) return undefined;
   let budget = 20000;
   const stack = [top, ...scope.allowed.filter((d) => !within(d, top))];
   // (Round 55, Opus: and the directory the tool runs in, whatever its name, `cd build && make` with a linked
   // `build/Makefile`.)
-  if (scope.cwd !== undefined && within(scope.cwd, top) && path.relative(top, scope.cwd).split(path.sep).some((part) => DISGUISE_WALK_SKIP.test(part))) stack.push(scope.cwd);
+  // (Round 56, Opus: and the places a tool reads its default files up the tree from, `cd build/lib && npm test` with a
+  // linked `build/package.json`, `cd dist/sub && cargo metadata` or `--manifest-path dist/crate/Cargo.toml` with a
+  // linked `dist/Cargo.toml` (reproduced with npm 11.19.1 and cargo): from where it runs and each directory its `-C`,
+  // `--manifest-path`, `--prefix` or `--dir` names, under a name the walk passes over, that directory is walked, and
+  // every directory above it to the root is read for its own entries.)
+  const shallow = new Set<string>();
+  for (const start of [scope.cwd, ...starts]) {
+    if (start === undefined || !within(start, top) || !path.relative(top, start).split(path.sep).some((part) => DISGUISE_WALK_SKIP.test(part))) continue;
+    stack.push(start);
+    for (let d = path.dirname(start); within(d, top) && d !== top; d = path.dirname(d)) {
+      stack.push(d);
+      shallow.add(d);
+    }
+  }
   // (Round 52, Sol: each directory once, however it is reached.)
   const seen = new Set<string>();
   for (const [k, d] of stack.entries()) {
     try {
-      stack[k] = fs.realpathSync(d);
-      seen.add(stack[k]);
+      const real = fs.realpathSync(d);
+      if (shallow.has(d)) {
+        shallow.delete(d);
+        shallow.add(real);
+      }
+      stack[k] = real;
+      seen.add(real);
     } catch {}
   }
   while (stack.length) {
@@ -7398,7 +7416,7 @@ function disguisedCredentialIn(scope: Scope): string | { unread: string } | unde
           seen.add(real);
           stack.push(real);
         }
-      } else if (e.isDirectory() && !DISGUISE_WALK_SKIP.test(e.name) && !seen.has(p)) {
+      } else if (e.isDirectory() && !shallow.has(dir) && !DISGUISE_WALK_SKIP.test(e.name) && !seen.has(p)) {
         seen.add(p);
         stack.push(p);
       }
@@ -7764,7 +7782,19 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // main 9b29418 too), where naming the file asks: in the project a tool runs in, a link whose own name is no
   // credential's but which resolves to one is an ask (round 50: the whole project, `disguisedCredentialIn`).)
   if (!/^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+|rustc|ccache|shellcheck|shfmt)$/.test(name)) {
-    const disguised = disguisedCredentialIn(scope);
+    const starts: string[] = [];
+    for (const [k, a] of args.entries()) {
+      let opt: string | undefined;
+      let value: string | undefined;
+      const long = /^(--manifest-path|--prefix|--dir|--directory)(?:=(.*))?$/.exec(a);
+      if (long) [opt, value] = [long[1], long[2] ?? (dyn(k + 1) ? undefined : args[k + 1])];
+      else if (a === "-C") [opt, value] = ["-C", dyn(k + 1) ? undefined : args[k + 1]];
+      else if (/^-C./.test(a)) [opt, value] = ["-C", a.slice(2)];
+      if (opt === undefined || value === undefined || value.startsWith("~") || scope.cwd === undefined) continue;
+      const at = path.resolve(scope.cwd, value);
+      starts.push(opt === "--manifest-path" ? path.dirname(at) : at);
+    }
+    const disguised = disguisedCredentialIn(scope, starts);
     if (typeof disguised === "object") return classify(`${name} reads its default files across the project, and the walk for links to a credential meets ${disguised.unread}`);
     if (disguised) return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
   }
