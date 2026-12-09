@@ -1883,3 +1883,35 @@ test("review 8, round 87 (Opus, Sol's note): -buildvcs takes no value, and go to
     for (const d of [repo, sib]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 88 (Opus): go tool -C before the name, go tool doc's import paths, and a module tool named as one of go's", async () => {
+  const repo = path.join(base, "repo88");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  const notAllowed = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    assert.notEqual(d.effect, "allow", `${command}: ${d.reason}`);
+  };
+  for (const d of [path.join(repo, "tools/build/gen"), path.join(repo, "build/pkg"), path.join(repo, "m1")]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(repo, "go.mod"), "module example.com/m\n");
+  fs.writeFileSync(path.join(repo, "tools/go.mod"), "module example.com/t\n\ntool example.com/t/build/gen\n");
+  fs.writeFileSync(path.join(repo, "m1/a.go"), "package m1\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    for (const c of ["go tool doc example.com/m/m1", "go tool cover -html=c.out", "go tool -n pprof cpu.out"]) assert.equal(await by(c), "allow rules", c);
+    fs.writeFileSync(path.join(repo, ".env"), "SECRET=x\n");
+    fs.symlinkSync("../../../.env", path.join(repo, "tools/build/gen/main.go"));
+    fs.symlinkSync("../../.env", path.join(repo, "build/pkg/x.go"));
+    for (const c of ["go tool -C tools gen", "go tool -C tools -n gen", "go tool -C tools example.com/t/build/gen", "go tool doc example.com/m/build/pkg", "go tool doc -all example.com/m/build/pkg", "go tool doc -u example.com/m/build/pkg.Foo"]) await notAllowed(c);
+    // (A module tool named as one of go's own.)
+    fs.writeFileSync(path.join(repo, "go.mod"), "module example.com/m\n\ntool example.com/m/build/cover\n");
+    fs.mkdirSync(path.join(repo, "build/cover"));
+    await notAllowed("go tool cover");
+    fs.writeFileSync(path.join(repo, "go.mod"), "module example.com/m\n\ntool (\n\texample.com/m/build/cover // ours\n)\n");
+    await notAllowed("go tool cover -html=c.out");
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

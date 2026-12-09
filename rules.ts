@@ -7719,6 +7719,19 @@ const GO_NO_PACKAGES = new Set(["env", "version", "help", "telemetry", "bug", "w
 // (Go's own tools, which `go tool` runs before it looks for a module's tool of that name.)
 const GO_DIST_TOOLS = new Set(["addr2line", "asm", "buildid", "cgo", "compile", "covdata", "cover", "dist", "distpack", "doc", "fix", "link", "nm", "objdump", "pack", "pprof", "preprofile", "test2json", "trace", "vet"]);
 const GO_VALUE_FLAGS = /^--?(C|o|p|asmflags|bench|benchtime|blockprofile|blockprofilerate|buildmode|compiler|count|covermode|coverprofile|cpu|cpuprofile|exec|f|fuzz|fuzzminimizetime|fuzztime|gccgoflags|gcflags|installsuffix|ldflags|list|memprofile|memprofilerate|mod|modfile|mutexprofile|mutexprofilefraction|outputdir|overlay|parallel|pgo|pkgdir|run|shuffle|skip|tags|timeout|toolexec|trace|vet)$/;
+// Whether a `go.mod` in `from` or above names a tool `name`, by its last element (a plain file of reasonable size only;
+// another line ending so is read as one too).
+function goModDeclaresTool(from: string, name: string): boolean {
+  for (let d = from; ; d = path.dirname(d)) {
+    const gomod = path.join(d, "go.mod");
+    try {
+      const st = fs.statSync(gomod);
+      if (!(st.isFile() && st.size <= 1 << 20)) return true;
+      if (fs.readFileSync(gomod, "utf8").split("\n").some((line) => { const t = line.replace(/\/\/.*$/, "").trim(); return t === name || t.endsWith(`/${name}`) || t.endsWith(` ${name}`); })) return true;
+    } catch {}
+    if (path.dirname(d) === d) return false;
+  }
+}
 // The passed-over directories go's `...` enters under `dir` (not one starting with `.` or `_`, nor `testdata`, which go
 // leaves out), through links too, not searched below; undefined for a tree too large to search.
 function passedOverDirsUnder(dir: string, goSkips = true): string[] | undefined {
@@ -7815,7 +7828,12 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
         const goPackages = name === "go" && sub >= 0 && !GO_NO_PACKAGES.has(args[sub]) && (args[sub] !== "mod" || args[sub + 1] === "why");
         const goFlagValue = k > 0 && GO_VALUE_FLAGS.test(args[k - 1]);
         // (Round 87: of `go tool`'s words only the tool's name is a package, and not where it names one of go's own.)
-        const goToolWord = args[sub] !== "tool" || (k === args.findIndex((w, i) => i > sub && !w.startsWith("-")) && !GO_DIST_TOOLS.has(a));
+        // (Round 88, Opus: a `-C dir` before the name, `go tool -C tools gen`, is the decider's; `go tool doc` resolves the
+        // import paths it is given as `go doc` does, so they are package words; and one of go's own names is a package
+        // where a `go.mod` above declares a tool of that name, as a go that no longer ships it runs.)
+        const toolAt = args[sub] === "tool" ? args.findIndex((w, i) => i > sub && !w.startsWith("-")) : -1;
+        if (toolAt >= 0 && k > sub && /^--?C$/.test(a)) unplaced ??= `go tool is given ${a} before its name, another directory to find the tool in`;
+        const goToolWord = args[sub] !== "tool" || (k === toolAt ? !GO_DIST_TOOLS.has(a) || goModDeclaresTool(from, a) : toolAt >= 0 && k > toolAt && args[toolAt] === "doc");
         if (goPackages && k > sub && !goFlagValue && goToolWord && !a.startsWith("-") && (!/^[./]/.test(a) || (a.includes("...") && a.indexOf("...") !== a.length - 3))) {
           // (Round 83, Opus, Sol: go resolves an import path beyond the nearest module too, through a `go.work` workspace
           // or a `replace` to a directory, and an exact path into `_x` or `testdata`, which only a `...` leaves out: such a

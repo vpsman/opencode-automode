@@ -560,6 +560,10 @@ one more spelling.
   and runs a module's tool package since Go 1.24, `go tool gen`, which round 86 had left out. `-buildvcs` is off the
   value flags, and `go tool`'s name word is a package unless it names one of go's own tools (`cover`, `pprof`, ...);
   the words the tool is given are not.
+- Round 88 (Opus 7, GPT-6.1 Sol 10). Opus: `go tool -C tools gen` took the directory for the tool's name, and
+  `go tool doc example.com/m/build/pkg` resolves and parses the package as `go doc` does. A `-C` before `go tool`'s name
+  is the decider's, `go tool doc`'s words are package words, and (Opus's note) one of go's own names is a package where
+  a `go.mod` above declares a tool of that name.
 
 ## Review 7: closed before its first round (main 9b29418)
 
