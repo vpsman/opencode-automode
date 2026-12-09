@@ -7826,7 +7826,9 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
                 if (st.isFile() && st.size <= 1 << 20) text = fs.readFileSync(gomod, "utf8");
               } catch {}
               if (text === undefined) elsewhere ??= `${gomod} cannot be read as a plain file`;
-              else if (text.split("\n").some((line) => /=>\s*\S+\s*(\/\/.*)?$/.test(line.replace(/\r$/, "")))) elsewhere ??= `${gomod} replaces a module with a directory`;
+              // (Round 85, Opus, Sol: a quoted target with a blank, `=> "../my sib"`, read as two words: a replace is a
+              // module's only where its target reads as exactly a plain module path and a version.)
+              else if (text.split("\n").some((line) => line.includes("=>") && !/=>\s*[^\s"`]+\s+v[^\s"`]+\s*(\/\/.*)?$/.test(line.replace(/\r$/, "")))) elsewhere ??= `${gomod} replaces a module with a directory`;
             }
             if (path.dirname(d) === d) break;
           }

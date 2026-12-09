@@ -1804,7 +1804,7 @@ test("review 8, round 84 (Opus): go -modfile's replaces, a one-word replace targ
     assert.equal(await by("go build example.com/m/m1"), "allow rules", "control");
     for (const c of ["go build -modfile=tools/go.mod example.com/sib/pkg", "go build -modfile tools/go.mod example.com/sib/pkg", "go vet -modfile=tools/go.mod example.com/sib/...", "go run -modfile=tools/go.mod example.com/sib/pkg"]) await notAllowed(c);
     // (A one-word target is a directory, whatever it starts with; one with a version is not.)
-    for (const [line, dir] of [["replace example.com/sib => c:/../sib84", true], ["replace example.com/sib => example.com/fork v1.2.3", false], ['replace (\n\texample.com/sib => "../sib84" // local\n)', true]] as const) {
+    for (const [line, dir] of [["replace example.com/sib => c:/../sib84", true], ["replace example.com/sib => example.com/fork v1.2.3", false], ['replace (\n\texample.com/sib => "../sib84" // local\n)', true], ['replace example.com/sib => "../my sib"', true], ['replace (\n\texample.com/sib => "../my sib" // local fork\n)', true], ["replace example.com/sib => `../my sib`", true], ["replace example.com/sib v1.0.0 => example.com/fork v1.2.3 // pinned", false]] as const) {
       fs.writeFileSync(path.join(repo, "go.mod"), `module example.com/m\n${line}\n`);
       const d = await decideShell(guard, new SessionState(repo), repo, "go build example.com/sib/pkg");
       assert.equal(d.effect !== "allow", dir, `${line}: ${d.effect} ${d.reason}`);

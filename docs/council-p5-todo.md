@@ -545,6 +545,9 @@ one more spelling.
   `-modfile` whose package word reaches beyond the module is now the decider's. Opus's notes, closed too: a `go.mod`
   that is no plain file (a FIFO hung the read) is the decider's; and a replace whose target is one word, no version
   after it, is a directory whatever it starts with (`c:/../sib`).
+- Round 85 (Opus 8, GPT-6.1 Sol 8). Opus, Sol: round 84's one-word reading took a quoted target with a blank,
+  `=> "../my sib"`, for a module and a version: a replace is now a module's only where its target reads as exactly a
+  plain module path and a version; any other is a directory (round 84's test, extended).
 
 ## Review 7: closed before its first round (main 9b29418)
 
