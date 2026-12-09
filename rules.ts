@@ -5079,6 +5079,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // The words of `argv` that the shell expands before the program sees them.
   const offset = cmd.argv.length - argv.length;
   const dyn = (k: number) => cmd.dyn?.[offset + 1 + k] ?? /[$`]/.test(args[k] ?? "");
+  const globAt = (k: number) => !!cmd.glob?.[offset + 1 + k];
   // (Review 8, round 1, Opus: a word built at run time that also holds a `$` that is text, `'t/sub/$id'"$U".test.ts`,
   // is read with both emptied, where bash keeps the literal one, a file named `$id.test.ts` linked out of the project:
   // a project tool's such word is the decider's.)
@@ -5235,7 +5236,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // (Round 294, Opus: a runner known only as one takes the long words alone, `bundle -V` being Bundler's verbose,
   // which installs.)
   if (args.length === 1 && /^(--version|--help|-V|-h)$/.test(args[0]) && (PROJECT_TOOLS.has(name) ? (scope.root ? !/^(pytest|jest|vitest|mocha|ava|tap)$/.test(name) && (name !== "bundle" || args[0].startsWith("--")) : /^(npm|pnpm)$/.test(name) && args[0] === "--version") : READ_ONLY.has(name) || !!SUBCOMMANDS[name] || INTERPRETERS.has(name) || (!!RUNNERS[name] && args[0].startsWith("--")))) {
-    const places = PROJECT_TOOLS.has(name) ? projectToolPlaces(name, args, scope, dyn) : undefined;
+    const places = PROJECT_TOOLS.has(name) ? projectToolPlaces(name, args, scope, dyn, globAt) : undefined;
     return places ? worst(verdict, places) : verdict;
   }
 
@@ -5283,12 +5284,12 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
         // to the decider: no other check reads the runner's own words.)
         const built = args.slice(0, k).find((a) => /[$`]/.test(expandVars(a, scope)));
         if (built !== undefined) verdict = worst(verdict, classify(`${name} ${RUNNERS[name]} ${built}: a word built at run time, which may name the program or the project it runs`));
-        const own = projectToolPlaces(name, args.slice(0, k), scope, dyn);
+        const own = projectToolPlaces(name, args.slice(0, k), scope, dyn, globAt);
         if (own) verdict = worst(verdict, own);
         // (Round 218, Neon: the runner may resolve its command to a project script or an env binary first,
         // `hatch run test AGENTS.md` with a `test` script, `uv run test lnk/x`: the command's words are read
         // as the runner's own place words too, whatever the command's name.)
-        const handedPlaces = projectToolPlaces(name, args.slice(k), scope, (j) => dyn(j + k));
+        const handedPlaces = projectToolPlaces(name, args.slice(k), scope, (j) => dyn(j + k), (j) => globAt(j + k));
         if (handedPlaces) verdict = worst(verdict, handedPlaces);
         // (Round 197, Opus: pnpm's exec runs from the package root it finds, not where the call stands:
         // its whole line goes to the moved check, as `pnpm test`'s does.)
@@ -5505,7 +5506,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // (Round 8, Opus: a tool run as a module, `python -m pytest`, `python3 -m ruff`, is read as
   // the tool.)
   if (/^python3?(\.\d+)?$/.test(name) && args[0] === "-m" && /^(pytest|unittest|ruff|mypy|black|isort|build)$/.test(args[1] ?? "")) {
-    const places = projectToolPlaces(`${name} -m ${args[1]}`, args.slice(2), scope, (k) => dyn(k + 2));
+    const places = projectToolPlaces(`${name} -m ${args[1]}`, args.slice(2), scope, (k) => dyn(k + 2), (k) => globAt(k + 2));
     if (places) verdict = worst(verdict, places);
   }
   const py = tempPython(name, args, scope, dyn);
@@ -5513,7 +5514,7 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   const rooted = rootedRunner(name, args, scope, dyn);
   if (rooted) verdict = worst(verdict, rooted);
   if (PROJECT_TOOLS.has(name)) {
-    const places = projectToolPlaces(name, args, scope, dyn);
+    const places = projectToolPlaces(name, args, scope, dyn, globAt);
     if (places) verdict = worst(verdict, places);
   }
   if (name === "cd" || name === "pushd" || name === "popd") return verdict;
@@ -7428,7 +7429,14 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = []): string | { 
   return undefined;
 }
 
-function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
+const isDirAt = (p: string) => {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean, glob: (k: number) => boolean = () => false): Verdict | undefined {
   // (Round 289, Opus: a session started from $HOME or above has no project root, so the link walk and the temp checks
   // below never run.)
   // (Round 290, Sol, Opus, closed bluntly: re-stating the rooted rules here drifted from them (a selector's value taken
@@ -7789,15 +7797,25 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // build`, `cmake -Bbuild`, `tsc -p web/dist` (reproduced with TypeScript 5.9.3), `uv run --project build/lib`: a word,
     // an option's value after `=`, or a short option's attached value, that names an existing directory, or a file's
     // directory, `--manifest-path dist/crate/Cargo.toml`.)
+    // (Round 58, Opus: a word bash expands, a glob, `--manifest-path dist/s?b/Cargo.toml`, `tsc -p web/dis?` (reproduced
+    // with cargo and TypeScript 5.9.3), is read as the names it matches, as bash does; one this reader cannot expand, a
+    // glob in a directory part, `tsc -p web/*/`, and a home directory, `tsc -p ~/proj/web/dist`, are the decider's.)
     const starts: string[] = [];
     for (const [k, a] of args.entries()) {
       if (dyn(k) || scope.cwd === undefined) continue;
-      const values = [a];
+      const bare = a.replace(/\/$/, "");
+      // (A plain directory part that is no directory here matches nothing: bash keeps the word, a pytest node id,
+      // `tests/x.py::T[p1]`, as it stands.)
+      const missing = !/[*?[\\]/.test(path.dirname(bare)) && !isDirAt(path.isAbsolute(bare) ? path.dirname(bare) : `${scope.cwd}/${path.dirname(bare)}`);
+      const matched = glob(k) && !missing ? globNames(bare, scope) : [a];
+      if (matched === undefined) return classify(`${name} is given ${a}, a glob bash expands to places the walk for links to a credential does not name`);
+      const values = [...matched];
       const eq = /^--?[^=]+=(.*)$/.exec(a);
       if (eq) values.push(eq[1]);
       if (/^-[^-]./.test(a)) values.push(a.slice(2));
       for (const value of values) {
-        if (value === "" || value.startsWith("~")) continue;
+        if (value.startsWith("~")) return classify(`${name} is given ${a}, a place under a home directory the walk for links to a credential does not name`);
+        if (value === "") continue;
         const at = path.resolve(scope.cwd, value);
         try {
           starts.push(fs.statSync(at).isDirectory() ? at : path.dirname(at));

@@ -989,7 +989,8 @@ message), which is why pushes and ssh use deterministic rules instead.
   `.gradle`, `coverage`), but for the directory the tool runs in, any directory a word of the
   call names (`-C build`, `cmake -Bbuild`, `tsc -p web/dist`, or a file's directory,
   `--manifest-path dist/crate/Cargo.toml`), and each of those names above it, which are walked
-  whole; a disguised link elsewhere inside one of those is not seen. It is a walk of its
+  whole (a glob is read as the names it matches, as bash does; one in a directory part, or a
+  place under `~`, goes to the model); a disguised link elsewhere inside one of those is not seen. It is a walk of its
   own, and follows a link to a directory (one of those, or outside the project and
   `allowedPaths`, but not `/proc`, `/sys` or `/dev`) into it, each directory once; past 20,000
   entries the call goes to the model (a link to a directory above the project, say).

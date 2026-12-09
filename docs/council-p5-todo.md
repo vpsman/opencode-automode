@@ -393,6 +393,12 @@ one more spelling.
   is walked whole if it is under a passed-over name (an ordinary one is in the project walk), any word of the call, an
   option's value after `=` or a short option's attached value, that names an existing directory or a file's directory
   is a start, and each start is walked once.
+- Round 58 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol 10, advisory). Opus: round 57 took a word as a start only if it
+  named something on disk, so a glob bash expands went unread, `cargo build --manifest-path dist/s?b/Cargo.toml` (an
+  ask at round 56; cargo printed the linked `dist/Cargo.toml`), `tsc -p web/dis?` (TypeScript 5.9.3 printed it),
+  `cmake --build b*`; and `~` words were skipped. Now a glob is read as the names it matches, as bash does (no match, or
+  a plain directory part that is no directory here, keeps the word, a pytest node id `tests/x.py::T[p1]`); one in a
+  directory part, and a word under `~`, are the decider's.
 
 ## Review 7: closed before its first round (main 9b29418)
 

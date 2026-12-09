@@ -929,3 +929,32 @@ test("review 8, round 57 (Sol, Opus, Sol 6.2): a directory above, walked whole, 
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 58 (Opus): a glob or a home directory naming a place below a directory the walk passes over", async () => {
+  const repo = path.join(base, "repo58");
+  const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
+  for (const d of ["conf", "dist/sub/src", "web/dist", "build", "py/build", "tests"]) fs.mkdirSync(path.join(repo, d), { recursive: true });
+  fs.writeFileSync(path.join(repo, "conf/.env"), "API_TOKEN=x\n");
+  fs.writeFileSync(path.join(repo, "dist/sub/Cargo.toml"), '[package]\nname = "d"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, "dist/sub/src/main.rs"), "fn main() {}\n");
+  fs.writeFileSync(path.join(repo, "tests/test_a.py"), "def test_a(): pass\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const one = async (link: string, commands: string[]) => {
+    fs.symlinkSync(path.relative(path.dirname(path.join(repo, link)), path.join(repo, "conf/.env")), path.join(repo, link));
+    try {
+      for (const c of commands) assert.notEqual(await decide(c), "allow", `${c} (${link} -> conf/.env)`);
+    } finally {
+      fs.rmSync(path.join(repo, link), { force: true });
+    }
+  };
+  try {
+    await one("dist/Cargo.toml", ["cargo build --manifest-path dist/s?b/Cargo.toml", "cargo metadata --no-deps --manifest-path dist/su[b]/Cargo.toml"]);
+    await one("web/dist/tsconfig.json", ["tsc --pretty -p web/dis?", "tsc -p web/*/", "cd web && tsc --pretty -p dis?", `tsc --pretty -p ~/x/web/dist`]);
+    await one("build/CMakeCache.txt", ["cmake --build buil?", "cmake --build b*", "cmake --build ./buil[d]"]);
+    await one("py/build/pyproject.toml", ["uv run --project py/b* pytest"]);
+    // (A glob that matches nothing, a pytest node id, and a quoted one, stay as they were.)
+    for (const c of ["python -m pytest tests/test_a.py::test_a[p1] -vv", "pytest tests/nowhere/x.py::T[p1]", "pytest -k 'test_*'", "cargo build --manifest-path dist/sub/Cargo.toml", "tsc -p web/dis?"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
