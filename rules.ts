@@ -7371,13 +7371,53 @@ function linkWalksProc(start: string): "proc" | "descriptor" | "loop" | undefine
   return undefined;
 }
 const DISGUISE_WALK_SKIP = /^(\.git|node_modules|target|\.venv|venv|__pycache__|dist|build|out|\.next|\.nuxt|\.tox|\.mypy_cache|\.pytest_cache|\.gradle|coverage)$/;
-// Whether git takes `p` as ignored in the repository around it, with nothing from the repository able to run code here
-// (sandbox.ts's GIT_SAFE settings and environment): false where it says no, or cannot say.
-function gitIgnores(p: string): boolean {
+// What git makes of `p` in the repository around it, "ignored", "whitelisted" (a `!` line matches it last) or undefined,
+// with nothing from the repository able to run code here (sandbox.ts's GIT_SAFE settings and environment): undefined
+// where it cannot say.
+function gitIgnoreVerdict(p: string): "ignored" | "whitelisted" | undefined {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1" };
   for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_INDEX_FILE", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_EDITOR"]) delete env[name];
-  const r = spawnSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat", "-C", path.dirname(p), "check-ignore", "-q", "--", path.basename(p)], { stdio: "ignore", timeout: 3000, env });
-  return r.status === 0;
+  const r = spawnSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat", "-C", path.dirname(p), "check-ignore", "-v", "-n", "-z", "--stdin"], { input: `${path.basename(p)}\0`, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"], timeout: 3000, env });
+  if (typeof r.stdout !== "string") return undefined;
+  // (`-z`: the source, its line, the pattern and the path, each ended by NUL; an empty pattern where none matches.)
+  const pattern = r.stdout.split("\0")[2];
+  if (!pattern) return undefined;
+  return pattern.startsWith("!") ? "whitelisted" : "ignored";
+}
+// Whether an ignore file a searcher reads in `dir` or any directory above it holds a `!` line, which can take a
+// directory back in whatever else leaves it out. Only a plain file of reasonable size is read; any other, a FIFO, a
+// device, counts as holding one.
+const SEARCHER_IGNORE_FILES = [".ignore", ".rgignore", ".gitignore", ".fdignore", ".tokeignore"];
+function ignoreWhitelistAbove(dir: string, memo: Map<string, boolean>): boolean {
+  const got = memo.get(dir);
+  if (got !== undefined) return got;
+  let found = false;
+  for (const name of SEARCHER_IGNORE_FILES) {
+    const p = path.join(dir, name);
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(p);
+    } catch {
+      continue;
+    }
+    if (!st.isFile() || st.size > 1 << 20) {
+      found = true;
+      break;
+    }
+    try {
+      if (/^\s*!/m.test(fs.readFileSync(p, "utf8"))) {
+        found = true;
+        break;
+      }
+    } catch {
+      found = true;
+      break;
+    }
+  }
+  const up = path.dirname(dir);
+  if (!found && up !== dir) found = ignoreWhitelistAbove(up, memo);
+  memo.set(dir, found);
+  return found;
 }
 function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: false | { hidden: boolean; noIgnore: boolean } = false): string | { unread: string } | undefined {
   const top = scope.root ?? scope.cwd;
@@ -7398,6 +7438,13 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: fa
   // (Round 65, Opus: in an `allowedPaths` directory as in the project, `make -C $O/build -p` with a linked
   // `$O/build/Makefile` (reproduced with make): a start is taken in whichever of them holds it, up to its top.)
   const places = stack.slice();
+  const whitelistMemo = new Map<string, boolean>();
+  const searcherEnters = (p: string, name: string, how: { hidden: boolean; noIgnore: boolean }): boolean => {
+    if (ignoreWhitelistAbove(path.dirname(p), whitelistMemo)) return true;
+    const git = gitIgnoreVerdict(p);
+    if (git === "whitelisted") return true;
+    return (!name.startsWith(".") || how.hidden) && (how.noIgnore || git !== "ignored");
+  };
   // (Round 67, Opus: a searcher, rg, fd, tokei, reads `.ignore`, `.rgignore`, `.gitignore`, `.fdignore` or `.tokeignore`
   // in every directory it searches, outside the project too, `rg -n TODO ../sib` with `../sib/.ignore` a link to a
   // credential (reproduced with rg 14.1.1), and in each directory above one up to `/`: such a directory is walked
@@ -7407,7 +7454,7 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: fa
     for (const start of [scope.cwd, ...starts]) {
       if (start === undefined) continue;
       for (let d = start; ; d = path.dirname(d)) {
-        for (const ignore of [".ignore", ".rgignore", ".gitignore", ".fdignore", ".tokeignore"]) {
+        for (const ignore of SEARCHER_IGNORE_FILES) {
           const p = path.join(d, ignore);
           let linked = false;
           try {
@@ -7503,7 +7550,10 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: fa
       // (Round 68, Opus, the maintainer's decision: a searcher goes into a passed-over directory, `build`, `node_modules`,
       // unless git ignores it, or a hidden one, `.venv`, with `--hidden`, and reads the ignore files there, `rg -n TODO`
       // with `build/.ignore` a link to a credential (reproduced with rg 14.1.1): such a directory is walked for it.)
-      } else if (e.isDirectory() && !seen.has(p) && (!DISGUISE_WALK_SKIP.test(e.name) || (searcher && e.name !== ".git" && (!e.name.startsWith(".") || searcher.hidden) && (searcher.noIgnore || !gitIgnores(p))))) {
+      // (Round 69, Opus: a `!` line in an ignore file takes a directory back in, over git's verdict and over the hidden
+      // filter, `.ignore` with `!build/` and `.rgignore` with `!.venv/` (reproduced with rg 14.1.1): where any ignore
+      // file in or above its parent holds one, or git's last match for it is one, it is walked.)
+      } else if (e.isDirectory() && !seen.has(p) && (!DISGUISE_WALK_SKIP.test(e.name) || (searcher && e.name !== ".git" && searcherEnters(p, e.name, searcher)))) {
         seen.add(p);
         stack.push(p);
       }

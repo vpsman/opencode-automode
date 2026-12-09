@@ -461,6 +461,11 @@ one more spelling.
   `-u` or `-I`; a hidden one, `.venv`, only with `--hidden`, `-uu` or `-H`. And the ignore files above a searched
   directory are read as the walk reads a link: through `/proc` or not resolving, the decider's. Opus's note: `-m` in a
   cluster or attached, `python3 -Im pytest`, `-mpytest`, and `node --test=true`, now run the walk too.
+- Round 69 (Opus 8, GPT-6.1 Sol 10). Opus: a `!` line in an ignore file takes a directory back in, over git's verdict
+  and over the hidden filter, `.ignore` with `!build/` or `.rgignore` with `!.venv/` and a linked ignore file inside
+  (rg 14.1.1 printed it). For a searcher, a passed-over directory is now walked where any ignore file in or above its
+  parent holds a `!` line (or is not a plain file), or git's last match for it is one (`git check-ignore -v`, so
+  `.git/info/exclude` and the global excludes count too).
 
 ## Review 7: closed before its first round (main 9b29418)
 
