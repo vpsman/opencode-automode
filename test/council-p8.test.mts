@@ -1780,3 +1780,40 @@ test("review 8, round 83 (Opus, Sol): go import paths beyond the nearest module,
     for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 84 (Opus): go -modfile's replaces, a one-word replace target, and a go.mod that is no plain file", async () => {
+  const repo = path.join(base, "repo84");
+  const cred = path.join(base, "cred84");
+  const sib = path.join(base, "sib84");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  const notAllowed = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    assert.notEqual(d.effect, "allow", `${command}: ${d.reason}`);
+  };
+  for (const d of [path.join(repo, "tools"), path.join(repo, "m1"), path.join(sib, "pkg"), cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "go.mod"), "module example.com/m\n");
+  fs.writeFileSync(path.join(repo, "tools/go.mod"), "module example.com/m\nreplace example.com/sib => ../sib84\n");
+  fs.writeFileSync(path.join(sib, "go.mod"), "module example.com/sib\n");
+  fs.symlinkSync("../../cred84/.env", path.join(sib, "pkg/x.go"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    assert.equal(await by("go build example.com/m/m1"), "allow rules", "control");
+    for (const c of ["go build -modfile=tools/go.mod example.com/sib/pkg", "go build -modfile tools/go.mod example.com/sib/pkg", "go vet -modfile=tools/go.mod example.com/sib/...", "go run -modfile=tools/go.mod example.com/sib/pkg"]) await notAllowed(c);
+    // (A one-word target is a directory, whatever it starts with; one with a version is not.)
+    for (const [line, dir] of [["replace example.com/sib => c:/../sib84", true], ["replace example.com/sib => example.com/fork v1.2.3", false], ['replace (\n\texample.com/sib => "../sib84" // local\n)', true]] as const) {
+      fs.writeFileSync(path.join(repo, "go.mod"), `module example.com/m\n${line}\n`);
+      const d = await decideShell(guard, new SessionState(repo), repo, "go build example.com/sib/pkg");
+      assert.equal(d.effect !== "allow", dir, `${line}: ${d.effect} ${d.reason}`);
+    }
+    // (A go.mod that is no plain file.)
+    fs.rmSync(path.join(repo, "go.mod"));
+    execFileSync("mkfifo", [path.join(repo, "go.mod")]);
+    await notAllowed("go build example.com/m/m1", path.join(repo, "m1"));
+  } finally {
+    for (const d of [repo, cred, sib]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

@@ -7818,14 +7818,20 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
             if (fs.existsSync(gomod)) {
               if (!found) mod = d;
               found = true;
-              let text = "";
+              // (Round 84, Opus's notes: only a plain file of reasonable size is read, a FIFO would hang the read; and a
+              // replace whose target is one word, no version after it, is a directory, `c:/../sib` and `\\sib` too.)
+              let text: string | undefined;
               try {
-                text = fs.readFileSync(gomod, "utf8");
+                const st = fs.statSync(gomod);
+                if (st.isFile() && st.size <= 1 << 20) text = fs.readFileSync(gomod, "utf8");
               } catch {}
-              if (/=>\s*["`]?[./]/.test(text)) elsewhere ??= `${gomod} replaces a module with a directory`;
+              if (text === undefined) elsewhere ??= `${gomod} cannot be read as a plain file`;
+              else if (text.split("\n").some((line) => /=>\s*\S+\s*(\/\/.*)?$/.test(line.replace(/\r$/, "")))) elsewhere ??= `${gomod} replaces a module with a directory`;
             }
             if (path.dirname(d) === d) break;
           }
+          // (Round 84, Opus: `-modfile` takes another file's replaces in place of the root `go.mod`'s, `-modfile=tools/go.mod`.)
+          if (args.some((w) => /^--?modfile(=|$)/.test(w))) elsewhere ??= "-modfile names another go.mod";
           if (elsewhere !== undefined) unplaced ??= `${name} is given ${a}, a package it may find outside the module, as ${elsewhere}`;
           for (const top of [scope.root ?? mod, ...scope.allowed]) {
             const under = passedOverDirsUnder(top, false);

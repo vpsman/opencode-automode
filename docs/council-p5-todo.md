@@ -540,6 +540,11 @@ one more spelling.
   leaves out. Such a package word is now the decider's where a `go.work` lies above, `GOWORK` is set, or a `go.mod` on
   the way replaces to a directory; otherwise the passed-over directories under the project root and the `allowedPaths`
   directories, none left out, are walked.
+- Round 84 (Opus 8, GPT-6.1 Sol 10). Opus: `-modfile` takes another file's replaces in place of the root `go.mod`'s,
+  `go build -modfile=tools/go.mod example.com/sib/pkg` with `tools/go.mod` replacing to `../sib`: a go call with
+  `-modfile` whose package word reaches beyond the module is now the decider's. Opus's notes, closed too: a `go.mod`
+  that is no plain file (a FIFO hung the read) is the decider's; and a replace whose target is one word, no version
+  after it, is a directory whatever it starts with (`c:/../sib`).
 
 ## Review 7: closed before its first round (main 9b29418)
 
