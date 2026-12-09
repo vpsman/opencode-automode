@@ -986,3 +986,36 @@ test("review 8, round 59 (Opus): a link to a credential the project walk finds i
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 60 (Opus): a moved tool's words read from where it moves, and the walk before a runner's early returns", async () => {
+  const repo = path.join(base, "repo60");
+  const by = async (command: string) => {
+    const d = await decideShell(guard, new SessionState(repo), repo, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of ["conf", "src", "build", "out"]) fs.mkdirSync(path.join(repo, d), { recursive: true });
+  fs.writeFileSync(path.join(repo, "conf/.env"), "API_TOKEN=x\n");
+  fs.writeFileSync(path.join(repo, "src/Makefile"), "all:\n\ttrue\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const one = async (link: string, commands: string[]) => {
+    fs.symlinkSync(path.relative(path.dirname(path.join(repo, link)), path.join(repo, "conf/.env")), path.join(repo, link));
+    try {
+      for (const c of commands) assert.equal(await by(c), "ask rules", `${c} (${link} -> conf/.env)`);
+    } finally {
+      fs.rmSync(path.join(repo, link), { force: true });
+    }
+  };
+  try {
+    await one("build/Makefile", ["make -C src -f ../build/Makefile -p", "make -Csrc -f../build/Makefile -p", "make --directory=src --file=../build/Makefile -p", "make -C src -I ../build"]);
+    await one("out/build.ninja", ["ninja -C src -f ../out/build.ninja"]);
+    await one("pyproject.toml", ["uv run --refresh pytest", "uv run --all-groups pytest", "poetry run -q pytest", "pdm run -v pytest", "python -m pytest -q"]);
+    await one("package.json", ["pnpm exec -r ls", "pnpm exec --parallel ls"]);
+    await one("Gemfile", ["bundle exec --keep-file-descriptors rspec"]);
+    await one("meson.build", ["meson rewrite kwargs info project /"]);
+    // (Plain, the moved make allows.)
+    fs.writeFileSync(path.join(repo, "build/Makefile"), "all:\n\ttrue\n");
+    for (const c of ["make -C src -f ../build/Makefile", "make -C src"]) assert.equal((await decideShell(guard, new SessionState(repo), repo, c)).effect, "allow", c);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

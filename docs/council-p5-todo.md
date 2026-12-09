@@ -406,6 +406,13 @@ one more spelling.
   session, and its ask is combined with the tool's other checks by `worst`. Left (non-blocking): any `~` word goes to
   the decider, quoted too; workspace members inside a passed-over directory (`npm test -w 'dist/*'`) are not walked
   (README's known gap).
+- Round 60 (Opus 7, GPT-6.1 Sol 10; from this round Sol 6.1 only, by the maintainer's decision). Opus: round 59's walk
+  ran on the scope before make's or ninja's `-C`, so a relative word after it was read from the wrong directory, `make
+  -C src -f ../build/Makefile -p` allowed (an ask before round 59; make 4.4 printed the token), `-I ../build`, `ninja
+  -C src -f ../out/build.ninja`; and runner returns before the walk (`uv run --refresh pytest`, `poetry run -q`, `pnpm
+  exec -r`, `bundle exec --keep-file-descriptors`, `meson rewrite`) still made its ask a model's call. Now the walk runs
+  once at the top of `commandRead` for every project tool (and a tool run as a module), and each word is read from
+  where the call runs and from each directory the call names, as the kernel walks it and as it is spelled.
 
 ## Review 7: closed before its first round (main 9b29418)
 
