@@ -1121,3 +1121,31 @@ test("review 8, round 64 (Opus): a pytest node id's directory, a name inherited 
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 65 (Opus): a passed-over directory in an allowedPaths directory, and words read from a move there", async () => {
+  const repo = path.join(base, "repo65");
+  const o = path.join(base, "other65");
+  const g: Guard = { ...guard, allowedPaths: [o] };
+  const by = async (command: string) => {
+    const d = await decideShell(g, new SessionState(repo), repo, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "conf"), path.join(repo, "build"), path.join(o, "build"), path.join(o, "deep")]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(o, ".env"), "API_TOKEN=x\n");
+  fs.writeFileSync(path.join(repo, "conf/.env"), "API_TOKEN=x\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    fs.symlinkSync("../.env", path.join(o, "build/Makefile"));
+    for (const c of [`make -C ${o}/build -p`, `cd ${o}/build && make -p`, `cd ${o} && make -C build -p`]) assert.equal(await by(c), "ask rules", c);
+    fs.rmSync(path.join(o, "build/Makefile"));
+    fs.symlinkSync("../conf/.env", path.join(repo, "build/Makefile"));
+    const rel = path.relative(path.join(o, "deep"), path.join(repo, "build/Makefile"));
+    assert.equal(await by(`make -C ${o}/deep -f ${rel} -p`), "ask rules");
+    fs.rmSync(path.join(repo, "build/Makefile"));
+    fs.writeFileSync(path.join(o, "build/Makefile"), "all:\n\ttrue\n");
+    for (const c of [`make -C ${o}/build -p`, `cd ${o} && make -C build -p`]) assert.equal((await decideShell(g, new SessionState(repo), repo, c)).effect, "allow", c);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(o, { recursive: true, force: true });
+  }
+});

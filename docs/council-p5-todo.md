@@ -438,6 +438,10 @@ one more spelling.
   council-p2's round 43 test failed on main too); now an own name only. Opus's note: the directory reading ended quietly
   after four passes; now sixteen, within the project, and a reading still finding directories at the end is the
   decider's (an accepted over-ask in a tree repeating one name past sixteen levels).
+- Round 65 (Opus 8, GPT-6.1 Sol 10). Opus: the walk's starts and the directories words are read from were taken in the
+  project only, so a passed-over directory in an `allowedPaths` directory was never walked, `make -C $O/build -p` with
+  a linked `$O/build/Makefile` (make printed it), and round 64's bound on moves turned `make -C $O/deep -f
+  ../../proj/build/Makefile -p` from an ask into an allow. Now both take the project or any `allowedPaths` directory.
 
 ## Review 7: closed before its first round (main 9b29418)
 

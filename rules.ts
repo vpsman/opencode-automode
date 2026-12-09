@@ -7370,10 +7370,14 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = []): string | { 
   // entries, as a tool reads default files below those too, `dist/.cargo/config.toml` for `cd dist/sub && cargo
   // build` (reproduced with cargo 1.99.1), and reading an ordinary ancestor shallowly cut the project walk under it,
   // `cd src/build/lib && cargo build` with a linked `src/src/main.rs`. A tree too large to walk is the decider's.)
+  // (Round 65, Opus: in an `allowedPaths` directory as in the project, `make -C $O/build -p` with a linked
+  // `$O/build/Makefile` (reproduced with make): a start is taken in whichever of them holds it, up to its top.)
+  const places = stack.slice();
   for (const start of [scope.cwd, ...starts]) {
-    if (start === undefined || !within(start, top)) continue;
-    for (let d = start; within(d, top) && d !== top; d = path.dirname(d)) {
-      if (path.relative(top, d).split(path.sep).some((part) => DISGUISE_WALK_SKIP.test(part))) stack.push(d);
+    const place = start === undefined ? undefined : places.find((p) => within(start, p));
+    if (start === undefined || place === undefined) continue;
+    for (let d = start; within(d, place) && d !== place; d = path.dirname(d)) {
+      if (path.relative(place, d).split(path.sep).some((part) => DISGUISE_WALK_SKIP.test(part))) stack.push(d);
     }
   }
   // (Round 52, Sol: each directory once, however it is reached; round 57, Sol 6.2: and a start named twice, `make -C
@@ -7510,7 +7514,8 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
             // the tree.)
             for (const start of [fs.realpathSync(place), path.resolve(place)]) if (!starts.includes(start)) starts.push(start);
             const real = fs.realpathSync(place);
-            if (isDir && !dirs.includes(real) && within(real, scope.root!)) dirs.push(real);
+            // (Round 65, Opus: within the project or an `allowedPaths` directory, where round 64 took the project only.)
+            if (isDir && !dirs.includes(real) && (within(real, scope.root!) || scope.allowed.some((d) => within(real, d)))) dirs.push(real);
           } catch {
             const place = path.dirname(at);
             if (isDirAt(place)) for (const start of [fs.realpathSync(place), path.resolve(place)]) if (!starts.includes(start)) starts.push(start);
