@@ -7345,6 +7345,9 @@ function disguisedCredentialIn(scope: Scope): string | { unread: string } | unde
   if (top === undefined) return undefined;
   let budget = 20000;
   const stack = [top, ...scope.allowed.filter((d) => !within(d, top))];
+  // (Round 55, Opus: and the directory the tool runs in, whatever its name, `cd build && make` with a linked
+  // `build/Makefile`.)
+  if (scope.cwd !== undefined && within(scope.cwd, top) && path.relative(top, scope.cwd).split(path.sep).some((part) => DISGUISE_WALK_SKIP.test(part))) stack.push(scope.cwd);
   // (Round 52, Sol: each directory once, however it is reached.)
   const seen = new Set<string>();
   for (const [k, d] of stack.entries()) {
@@ -7365,7 +7368,9 @@ function disguisedCredentialIn(scope: Scope): string | { unread: string } | unde
       if (--budget < 0) return { unread: "a tree too large to walk" };
       const p = path.join(dir, e.name);
       if (e.isSymbolicLink()) {
-        if (isSecretPath(p)) continue;
+        // (Round 55, Opus, the maintainer's decision, closed bluntly: a link named as a credential is no exception, as a
+        // tool reads its own credential-named default with no ask, `.npmrc -> certs/server.key` printed line by line by
+        // `npm test` (npm 11.19.1, reproduced): any link that resolves to a credential asks, `.env -> real.env` too.)
         // (A link to the reading process's own directory, `/proc/self/cwd`, is the project to the tool.)
         try {
           if (/^\/proc\/(self|thread-self)\/cwd\/?$/.test(fs.readlinkSync(p))) continue;

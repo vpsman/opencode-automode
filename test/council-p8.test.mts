@@ -624,6 +624,7 @@ test("review 8, round 49 (Mythos): a tool's own default file that is a link to a
     for (const c of ["cd dm && make -p", "cd dm && make -qp", "make -C dm -pn", "cd dc && cargo build", "cd dc && cargo metadata", "cd dn && npm ls", "cd dn && npm test", "cd dn && npm run build"]) assert.notEqual(await decide(c), "allow", c);
     // (Round 50: the whole project is walked, so the allow controls go after the disguised links.)
     for (const d of ["dm", "dc", "dn"]) fs.rmSync(path.join(repo, d), { recursive: true, force: true });
+    // (`real.env` is no credential's name, so `.env -> real.env` leads to none.)
     for (const c of ["cd dmon && make", "make CFLAGS=-fsanitize=address main.o", "rustc --target x86_64-unknown-linux-gnu main.rs"]) assert.equal(await decide(c), "allow", c);
     for (const c of ["rustc --target sub/x.json main.rs", "rustc --target=x.json main.rs", "make CFLAGS='-O2 -B./x' main.o"]) assert.notEqual(await decide(c), "allow", c);
   } finally {
@@ -833,5 +834,35 @@ test("review 8, round 54 (Opus; the maintainer's decision): a link to another pr
     holder.kill();
     fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(o, { recursive: true, force: true });
+  }
+});
+
+test("review 8, round 55 (Opus; the maintainer's decision): a credential-named link to a credential, and the directory a tool runs in whatever its name", async () => {
+  const repo = path.join(base, "repo55");
+  const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
+  fs.mkdirSync(path.join(repo, "certs"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "build"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "certs/server.key"), "-----BEGIN OPENSSH PRIVATE KEY-----\n");
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"p","scripts":{"test":"node --test","build":"true"}}');
+  fs.writeFileSync(path.join(repo, ".env.real"), "A=1\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    fs.symlinkSync("certs/server.key", path.join(repo, ".npmrc"));
+    for (const c of ["npm test", "npm run build", "npm ls"]) assert.notEqual(await decide(c), "allow", `${c} (.npmrc -> certs/server.key)`);
+    fs.rmSync(path.join(repo, ".npmrc"));
+    // (A link named as the credential it leads to, too.)
+    fs.writeFileSync(path.join(repo, "certs/.env"), "A=1\n");
+    fs.symlinkSync("certs/.env", path.join(repo, ".env"));
+    assert.notEqual(await decide("npm test"), "allow", "npm test (.env -> certs/.env)");
+    fs.rmSync(path.join(repo, ".env"));
+    fs.rmSync(path.join(repo, "certs"), { recursive: true });
+    // (`build` is passed over, but not where the tool runs.)
+    fs.symlinkSync("../.env.real", path.join(repo, "build/Makefile"));
+    assert.notEqual(await decide("cd build && make"), "allow", "cd build && make (build/Makefile -> ../.env.real)");
+    fs.rmSync(path.join(repo, "build/Makefile"));
+    fs.writeFileSync(path.join(repo, "build/Makefile"), "all:\n\ttrue\n");
+    for (const c of ["cd build && make", "npm ls"]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
   }
 });

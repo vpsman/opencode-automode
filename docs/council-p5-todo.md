@@ -369,6 +369,14 @@ one more spelling.
   `fd` or `fd/N`) are no matter; another process's is resolved as any link is, an ask where it is a credential. Opus's
   notes, left: a lone `ln -s /proc/self/cwd/x sub/Cargo.toml` allows (its readers ask); guard.ts `procRelative` has the
   same broad exemption, but its readers resolve the link and ask.
+- Round 55 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol filtered, advisory). Opus: the walk passed over a link named as a
+  credential, as its readers ask, but a tool reads its own credential-named default with no ask: `.npmrc ->
+  certs/server.key`, printed line by line by `npm test`, `npm run build` and `npm ls` (npm 11.19.1, sandbox off,
+  reproduced; main 9b29418 too). The maintainer's decision, closed bluntly: any link in the project that resolves to a
+  credential, whatever its own name, makes a project tool ask (`.env -> ../shared/.env` too; `.env -> real.env` does
+  not, as `real.env` is no credential's name). Opus's note: the directory a tool runs in is walked whatever its name
+  (`cd build && make` with a linked `build/Makefile`). Left: `rustc --extern m=./libm.so` (review 7's open note) and
+  `go build -overlay=o.json` (a program runs what its config says).
 
 ## Review 7: closed before its first round (main 9b29418)
 

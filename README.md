@@ -982,11 +982,12 @@ message), which is why pushes and ssh use deterministic rules instead.
   directory for the length of the session.
 - **Project tools walk the project again.** A project tool (make, cargo, npm, go, tsc and the
   rest, not the compilers) reads default files up and down the tree and quotes them in its
-  errors, so the rules walk the project for a link whose own name is not a credential's but
-  which leads to one (`Cargo.toml -> ~/other/.env`): that asks. The walk passes over `.git`,
+  errors, so the rules walk the project for a link, whatever its own name, that leads to a
+  credential (`Cargo.toml -> ~/other/.env`, `.npmrc -> certs/server.key`): that asks. The walk passes over `.git`,
   dependency directories (`node_modules`, `target`, `.venv`, `venv`, `__pycache__`) and build
   outputs (`dist`, `build`, `out`, `.next`, `.nuxt`, `.tox`, `.mypy_cache`, `.pytest_cache`,
-  `.gradle`, `coverage`); a disguised link inside one of those is not seen. It is a walk of its
+  `.gradle`, `coverage`), but for the directory the tool runs in; a disguised link inside one of
+  those is not seen. It is a walk of its
   own, and follows a link to a directory (one of those, or outside the project and
   `allowedPaths`, but not `/proc`, `/sys` or `/dev`) into it, each directory once; past 20,000
   entries the call goes to the model (a link to a directory above the project, say).
