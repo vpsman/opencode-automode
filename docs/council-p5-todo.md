@@ -530,6 +530,11 @@ one more spelling.
   first token of a `.go` file linked to a credential there: each passed-over directory go enters under the lead (not
   one starting with `.` or `_`, nor `testdata`) is now a start, and a tree too large to search is the decider's.
   Opus's note: tokei with a run-time value for an option that takes no place (`-t "$L"`) goes to the decider (over-ask).
+- Round 82 (Opus 7, GPT-6.1 Sol 10). Opus: go reaches the same packages by import path, `example.com/m/pkg1/build`,
+  `all`, and a `...` anywhere, `./.../build` (cmd/go's walk starts before the first `...`): a package word after the
+  subcommand that is no local path, or holds `...` other than at its end, now walks the passed-over directories under
+  the module's root (the nearest directory above holding `go.mod`). Accepted over-walk: a flag's value, `-o out`, counts
+  as such a word (an ask only where a link to a credential is there).
 
 ## Review 7: closed before its first round (main 9b29418)
 

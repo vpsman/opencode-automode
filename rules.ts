@@ -7798,6 +7798,24 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
         // (Round 81, Opus's note, the maintainer's decision: go's `./...`, `./pkg1/...`, names every package directory
         // under its lead, passed-over ones too, `pkg1/build/x.go` a link to a credential quoted in go's parse error: each
         // passed-over directory go enters there is a start.)
+        // (Round 82, Opus: and go reaches the same packages by import path, `example.com/m/pkg1/build`, `all`, and a `...`
+        // anywhere, `./.../build` (cmd/go's walk starts before the first `...`): a package word after the subcommand that
+        // is no local path, or holds `...` other than at its end, walks the passed-over directories under the module's
+        // root, the nearest directory above holding `go.mod`.)
+        const sub = args.findIndex((w) => !w.startsWith("-"));
+        if (name === "go" && k > sub && sub >= 0 && !a.startsWith("-") && (!/^[./]/.test(a) || (a.includes("...") && a.indexOf("...") !== a.length - 3))) {
+          let mod = from;
+          for (let d = from; ; d = path.dirname(d)) {
+            if (fs.existsSync(path.join(d, "go.mod"))) {
+              mod = d;
+              break;
+            }
+            if (path.dirname(d) === d) break;
+          }
+          const under = passedOverDirsUnder(mod);
+          if (under === undefined) unplaced ??= `${name} is given ${a}, which names more packages than the walk for links to a credential reads`;
+          else values.push(...under);
+        }
         if (name === "go") {
           for (const v of [...values]) {
             if (!v.endsWith("...") || v.startsWith("-")) continue;

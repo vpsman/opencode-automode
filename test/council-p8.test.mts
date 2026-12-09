@@ -1714,3 +1714,27 @@ test("review 8, round 81 (Opus's note; the maintainer's decision): go's ./... wa
     for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 82 (Opus): go reaching passed-over packages by import path, all, or a ... anywhere", async () => {
+  const repo = path.join(base, "repo82");
+  const cred = path.join(base, "cred82");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "pkg1/build"), path.join(repo, "pkg2"), path.join(repo, "cmd/x"), cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "go.mod"), "module example.com/m\n");
+  fs.writeFileSync(path.join(repo, "pkg2/a.go"), "package pkg2\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const cmds = ["go build example.com/m/pkg1/build", "go vet example.com/m/...", "go vet example.com/m/pkg1/...", "go vet all", "go build all", "go list -json all", "go vet ./.../build", "go vet ./pkg1/.../build", "go list -e -json example.com/m/pkg1/build", "go doc example.com/m/pkg1/build", "go fmt example.com/m/...", "go mod why all", "go build ./cmd/... example.com/m/pkg1/build"];
+  try {
+    for (const c of [...cmds, "go vet ./pkg2", "go build ./cmd/x"]) assert.equal(await by(c), "allow rules", `${c} with nothing linked`);
+    fs.symlinkSync("../../../cred82/.env", path.join(repo, "pkg1/build/x.go"));
+    for (const c of cmds) assert.equal(await by(c), "ask rules", c);
+    assert.equal(await by("go vet .../build", path.join(repo, "pkg1")), "ask rules", "from pkg1");
+    for (const c of ["go vet ./pkg2", "go build ./cmd/x"]) assert.equal(await by(c), "allow rules", `${c} control`);
+  } finally {
+    for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
