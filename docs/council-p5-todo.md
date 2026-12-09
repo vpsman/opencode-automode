@@ -499,6 +499,11 @@ one more spelling.
   (reproduced with rg 14.1.1), were no tree change. `sort`, `uniq` and `file` with any option, or `uniq` with a second
   operand, now change the tree in a call of two or more; and a searcher's own redirect into a file does, alone too.
   Opus's note: the runners read the same tree change, so a `sort -o` rewrite of a manifest before a runner now counts.
+- Round 76 (Opus 8, GPT-6.1 Sol 10). Opus: a searcher that follows links, `rg -L`, `--follow`, reaches a directory by
+  the link's path and reads only the ignore files along it, not those above its real place the walk read, `web ->
+  pkgs/web` with `pkgs/.gitignore` ignoring `build/` (reproduced with rg 14.1.1): with `-L` or `--follow`, every
+  passed-over directory is walked. Opus's note, not blocking: `rg --hidden` goes into a nested `.git`, which the walk
+  passes over; the README now says so (what is in one comes from outside the session, as round 73's note).
 
 ## Review 7: closed before its first round (main 9b29418)
 

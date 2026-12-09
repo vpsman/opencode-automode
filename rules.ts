@@ -7729,7 +7729,10 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
   // (Round 74, Opus: what keeps a searcher out of a passed-over directory is read as the tree stands before the call,
   // and a command earlier in it may change those files, `rm .gitignore && rg -n TODO` (reproduced with rg 14.1.1): in a
   // call that changes the tree, every passed-over directory is walked, as the runners read it.)
-  const takeBack = !!scope.treeChanged || tokeiConfig || rgConfig || fdConfig || args.some((a) => /^--(glob|iglob|ignore-file)(=|$)/.test(a) || /^-[A-Za-z0-9.]*g/.test(a));
+  // (Round 76, Opus: a searcher that follows links, `rg -L`, `--follow`, reaches a directory by the link's path and
+  // reads only the ignore files along it, not those above its real place the walk reads, `web -> pkgs/web` with
+  // `pkgs/.gitignore` ignoring `build/` (reproduced with rg 14.1.1): with it, every passed-over directory is walked.)
+  const takeBack = !!scope.treeChanged || tokeiConfig || rgConfig || fdConfig || args.some((a) => /^--(glob|iglob|ignore-file|follow)(=|$)/.test(a) || /^-[A-Za-z0-9.]*[gL]/.test(a));
   const disguised = disguisedCredentialIn(scope, starts, searcher ? { hidden, noIgnore, takeBack } : false);
   if (typeof disguised === "string") return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
   if (unplaced !== undefined) return classify(unplaced);
