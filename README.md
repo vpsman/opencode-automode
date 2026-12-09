@@ -983,7 +983,8 @@ message), which is why pushes and ssh use deterministic rules instead.
 - **Project tools walk the project again.** A project tool (make, cargo, npm, go, tsc and the
   rest, not the compilers) reads default files up and down the tree and quotes them in its
   errors, so the rules walk the project for a link, whatever its own name, that leads to a
-  credential (`Cargo.toml -> ~/other/.env`, `.npmrc -> certs/server.key`): that asks. The walk passes over `.git`,
+  credential (`Cargo.toml -> ~/other/.env`, `.npmrc -> certs/server.key`): that asks, whatever else
+  the call holds that would send it to the model. The walk passes over `.git`,
   dependency directories (`node_modules`, `target`, `.venv`, `venv`, `__pycache__`) and build
   outputs (`dist`, `build`, `out`, `.next`, `.nuxt`, `.tox`, `.mypy_cache`, `.pytest_cache`,
   `.gradle`, `coverage`), but for the directory the tool runs in, any directory a word of the

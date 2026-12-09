@@ -399,6 +399,13 @@ one more spelling.
   `cmake --build b*`; and `~` words were skipped. Now a glob is read as the names it matches, as bash does (no match, or
   a plain directory part that is no directory here, keeps the word, a pytest node id `tests/x.py::T[p1]`); one in a
   directory part, and a word under `~`, are the decider's.
+- Round 59 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol filtered). Opus: round 58's two new returns to the decider (a glob in a
+  directory part, a `~` word), and the older ones before the walk (`prettier --no-ignore`, `make -C s?b`), ran before
+  the project walk, so a link to a credential it would find went to the model instead of the firm ask (`cargo test --
+  ~/foo` with a linked root `Cargo.toml`; cargo printed it). Now the walk runs first, for any project tool in a rooted
+  session, and its ask is combined with the tool's other checks by `worst`. Left (non-blocking): any `~` word goes to
+  the decider, quoted too; workspace members inside a passed-over directory (`npm test -w 'dist/*'`) are not walked
+  (README's known gap).
 
 ## Review 7: closed before its first round (main 9b29418)
 

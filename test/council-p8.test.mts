@@ -958,3 +958,31 @@ test("review 8, round 58 (Opus): a glob or a home directory naming a place below
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 59 (Opus): a link to a credential the project walk finds is a firm ask whatever else the call holds", async () => {
+  const repo = path.join(base, "repo59");
+  const by = async (command: string) => {
+    const d = await decideShell(guard, new SessionState(repo), repo, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of ["conf", "tests/unit", "src/a", "s1b"]) fs.mkdirSync(path.join(repo, d), { recursive: true });
+  fs.writeFileSync(path.join(repo, "conf/.env"), "API_TOKEN=x\n");
+  fs.writeFileSync(path.join(repo, "tests/unit/test_b.py"), "def test_b(): pass\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    for (const [link, commands] of [
+      ["Cargo.toml", ["cargo test", "cargo test -- ~/foo", "cargo test -- src/*/x"]],
+      ["pytest.ini", ["pytest tests/*/test_b.py"]],
+      ["package.json", ["npm test -- tests/*/x.test.ts", "npm test -- ~/x", "tsc -p ~/x", "prettier --check --no-ignore .", "make -C s?b"]],
+    ] as const) {
+      fs.symlinkSync("conf/.env", path.join(repo, link));
+      try {
+        for (const c of commands) assert.equal(await by(c), "ask rules", `${c} (${link} -> conf/.env)`);
+      } finally {
+        fs.rmSync(path.join(repo, link), { force: true });
+      }
+    }
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

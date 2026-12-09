@@ -7436,7 +7436,59 @@ const isDirAt = (p: string) => {
     return false;
   }
 };
+// (Review 8, round 59, Opus: the project walk runs before a project tool's other checks, and a link to a credential it
+// finds is an ask whatever else the call holds: an earlier return to the decider, a glob in a directory part, `cargo
+// test -- src/*/x`, a `~` word, `npm test -- ~/x`, `prettier --no-ignore`, `make -C s?b`, made the firm ask a model's call.)
+function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean, glob: (k: number) => boolean): Verdict | undefined {
+  if (!scope.root || /^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+|rustc|ccache|shellcheck|shfmt)$/.test(name)) return undefined;
+  // (Round 57, Opus: and every place a word of the call names under such a name, whatever the option, `cmake --build
+  // build`, `cmake -Bbuild`, `tsc -p web/dist` (reproduced with TypeScript 5.9.3), `uv run --project build/lib`: a word,
+  // an option's value after `=`, or a short option's attached value, that names an existing directory, or a file's
+  // directory, `--manifest-path dist/crate/Cargo.toml`.)
+  // (Round 58, Opus: a word bash expands, a glob, `--manifest-path dist/s?b/Cargo.toml`, `tsc -p web/dis?` (reproduced
+  // with cargo and TypeScript 5.9.3), is read as the names it matches, as bash does; one this reader cannot expand, a
+  // glob in a directory part, `tsc -p web/*/`, and a home directory, `tsc -p ~/proj/web/dist`, are the decider's.)
+  const starts: string[] = [];
+  let unplaced: string | undefined;
+  for (const [k, a] of args.entries()) {
+    if (dyn(k) || scope.cwd === undefined) continue;
+    const bare = a.replace(/\/$/, "");
+    // (A plain directory part that is no directory here matches nothing: bash keeps the word, a pytest node id,
+    // `tests/x.py::T[p1]`, as it stands.)
+    const missing = !/[*?[\\]/.test(path.dirname(bare)) && !isDirAt(path.isAbsolute(bare) ? path.dirname(bare) : `${scope.cwd}/${path.dirname(bare)}`);
+    const matched = glob(k) && !missing ? globNames(bare, scope) : [a];
+    if (matched === undefined) {
+      unplaced ??= `${name} is given ${a}, a glob bash expands to places the walk for links to a credential does not name`;
+      continue;
+    }
+    const values = [...matched];
+    const eq = /^--?[^=]+=(.*)$/.exec(a);
+    if (eq) values.push(eq[1]);
+    if (/^-[^-]./.test(a)) values.push(a.slice(2));
+    for (const value of values) {
+      if (value.startsWith("~")) {
+        unplaced ??= `${name} is given ${a}, a place under a home directory the walk for links to a credential does not name`;
+        continue;
+      }
+      if (value === "") continue;
+      const at = path.resolve(scope.cwd, value);
+      try {
+        starts.push(fs.statSync(at).isDirectory() ? at : path.dirname(at));
+      } catch {}
+    }
+  }
+  const disguised = disguisedCredentialIn(scope, starts);
+  if (typeof disguised === "string") return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
+  if (unplaced !== undefined) return classify(unplaced);
+  if (disguised) return classify(`${name} reads its default files across the project, and the walk for links to a credential meets ${disguised.unread}`);
+  return undefined;
+}
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean, glob: (k: number) => boolean = () => false): Verdict | undefined {
+  const own = projectToolPlacesOf(name, args, scope, dyn);
+  const walk = projectToolWalk(name, args, scope, dyn, glob);
+  return walk === undefined ? own : own === undefined ? walk : worst(own, walk);
+}
+function projectToolPlacesOf(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
   // (Round 289, Opus: a session started from $HOME or above has no project root, so the link walk and the temp checks
   // below never run.)
   // (Round 290, Sol, Opus, closed bluntly: re-stating the rooted rules here drifted from them (a selector's value taken
@@ -7753,7 +7805,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // through the link `sub/link` (reproduced with make): the decider's, quoted too.)
       if (/[*?[]/.test(value)) return classify(`${name} moves to ${value}, a directory named by a glob, before it reads its other paths`);
       // The directory itself is a path as before, read from where the call stands.
-      const own = projectToolPlaces(name, [value], { ...scope, cwd }, () => false);
+      const own = projectToolPlacesOf(name, [value], { ...scope, cwd }, () => false);
       if (own && own.action !== "allow") return own;
       // (Review 8, Neon's round 246: the tool goes to the directory as the kernel walks it, through a link and then
       // `..` above its target, `make -C link -C .. -f lnk/Makefile`, where the reading here went back the way it
@@ -7792,40 +7844,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // `Cargo.toml`'s line, `npm test` a linked `package.json` whole (reproduced with make 4.4.1, cargo 1.99.1 and npm;
   // main 9b29418 too), where naming the file asks: in the project a tool runs in, a link whose own name is no
   // credential's but which resolves to one is an ask (round 50: the whole project, `disguisedCredentialIn`).)
-  if (!/^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+|rustc|ccache|shellcheck|shfmt)$/.test(name)) {
-    // (Round 57, Opus: and every place a word of the call names under such a name, whatever the option, `cmake --build
-    // build`, `cmake -Bbuild`, `tsc -p web/dist` (reproduced with TypeScript 5.9.3), `uv run --project build/lib`: a word,
-    // an option's value after `=`, or a short option's attached value, that names an existing directory, or a file's
-    // directory, `--manifest-path dist/crate/Cargo.toml`.)
-    // (Round 58, Opus: a word bash expands, a glob, `--manifest-path dist/s?b/Cargo.toml`, `tsc -p web/dis?` (reproduced
-    // with cargo and TypeScript 5.9.3), is read as the names it matches, as bash does; one this reader cannot expand, a
-    // glob in a directory part, `tsc -p web/*/`, and a home directory, `tsc -p ~/proj/web/dist`, are the decider's.)
-    const starts: string[] = [];
-    for (const [k, a] of args.entries()) {
-      if (dyn(k) || scope.cwd === undefined) continue;
-      const bare = a.replace(/\/$/, "");
-      // (A plain directory part that is no directory here matches nothing: bash keeps the word, a pytest node id,
-      // `tests/x.py::T[p1]`, as it stands.)
-      const missing = !/[*?[\\]/.test(path.dirname(bare)) && !isDirAt(path.isAbsolute(bare) ? path.dirname(bare) : `${scope.cwd}/${path.dirname(bare)}`);
-      const matched = glob(k) && !missing ? globNames(bare, scope) : [a];
-      if (matched === undefined) return classify(`${name} is given ${a}, a glob bash expands to places the walk for links to a credential does not name`);
-      const values = [...matched];
-      const eq = /^--?[^=]+=(.*)$/.exec(a);
-      if (eq) values.push(eq[1]);
-      if (/^-[^-]./.test(a)) values.push(a.slice(2));
-      for (const value of values) {
-        if (value.startsWith("~")) return classify(`${name} is given ${a}, a place under a home directory the walk for links to a credential does not name`);
-        if (value === "") continue;
-        const at = path.resolve(scope.cwd, value);
-        try {
-          starts.push(fs.statSync(at).isDirectory() ? at : path.dirname(at));
-        } catch {}
-      }
-    }
-    const disguised = disguisedCredentialIn(scope, starts);
-    if (typeof disguised === "object") return classify(`${name} reads its default files across the project, and the walk for links to a credential meets ${disguised.unread}`);
-    if (disguised) return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
-  }
+  // (The project walk, round 49 on, runs before these checks: `projectToolWalk`.)
   // (The maintainer's decision, after round 283: a runner pointed at a temp directory outside the project, which
   // another program may have filled, is the decider's: its working directory there, `cd /tmp/x && npm test`, `make -C
   // /tmp/x`; a directory or manifest option there, `npm test --prefix /tmp/x`, `cargo test --manifest-path
