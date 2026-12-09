@@ -1817,3 +1817,35 @@ test("review 8, round 84 (Opus): go -modfile's replaces, a one-word replace targ
     for (const d of [repo, cred, sib]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 86 (Sol, Opus): a replace's comment, and a go import path in a project holding a link out", async () => {
+  const repo = path.join(base, "repo86");
+  const sib = path.join(base, "sib86");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  const notAllowed = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    assert.notEqual(d.effect, "allow", `${command}: ${d.reason}`);
+  };
+  for (const d of [path.join(repo, "m1"), path.join(sib, "pkg")]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(repo, "go.mod"), "module example.com/m\n");
+  fs.writeFileSync(path.join(sib, "pkg/a.go"), "package pkg\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    assert.equal(await by("go build example.com/m/m1"), "allow rules", "control");
+    // (A comment's own `=> module version`.)
+    for (const [line, dir] of [["replace example.com/sib => ../sib86 // => example.com/fork v1.2.3", true], ["replace example.com/sib => example.com/fork v1.2.3 // pinned", false], ["replace example.com/sib => example.com/fork v1.2.3 => x", true]] as const) {
+      fs.writeFileSync(path.join(repo, "go.mod"), `module example.com/m\n${line}\n`);
+      const d = await decideShell(guard, new SessionState(repo), repo, "go build example.com/sib/pkg");
+      assert.equal(d.effect !== "allow", dir, `${line}: ${d.effect} ${d.reason}`);
+    }
+    fs.writeFileSync(path.join(repo, "go.mod"), "module example.com/m\n");
+    // (A link out of the project, reached by import path.)
+    fs.symlinkSync("../sib86/pkg", path.join(repo, "tl"));
+    for (const c of ["go run example.com/m/tl", "go build example.com/m/tl", "go generate example.com/m/tl", "go vet example.com/m/..."]) await notAllowed(c);
+  } finally {
+    for (const d of [repo, sib]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

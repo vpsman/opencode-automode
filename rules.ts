@@ -7712,6 +7712,9 @@ function passedOverUnder(dir: string): string | undefined {
   }
   return undefined;
 }
+// (Round 86: go's subcommands that take no packages, and its flags that take the next word as a value.)
+const GO_NO_PACKAGES = new Set(["env", "version", "help", "telemetry", "bug", "tool", "work"]);
+const GO_VALUE_FLAGS = /^--?(C|o|p|asmflags|bench|benchtime|blockprofile|blockprofilerate|buildmode|buildvcs|compiler|count|covermode|coverprofile|cpu|cpuprofile|exec|f|fuzz|fuzzminimizetime|fuzztime|gccgoflags|gcflags|installsuffix|ldflags|list|memprofile|memprofilerate|mod|modfile|mutexprofile|mutexprofilefraction|outputdir|overlay|parallel|pgo|pkgdir|run|shuffle|skip|tags|timeout|toolexec|trace|vet)$/;
 // The passed-over directories go's `...` enters under `dir` (not one starting with `.` or `_`, nor `testdata`, which go
 // leaves out), through links too, not searched below; undefined for a tree too large to search.
 function passedOverDirsUnder(dir: string, goSkips = true): string[] | undefined {
@@ -7803,7 +7806,11 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
         // is no local path, or holds `...` other than at its end, walks the passed-over directories under the module's
         // root, the nearest directory above holding `go.mod`.)
         const sub = args.findIndex((w) => !w.startsWith("-"));
-        if (name === "go" && k > sub && sub >= 0 && !a.startsWith("-") && (!/^[./]/.test(a) || (a.includes("...") && a.indexOf("...") !== a.length - 3))) {
+        // (Round 86: a word go reads as no package, a flag's value, `-o out`, or what a subcommand taking no packages is
+        // given, `go env GOPATH`, is not an import path; `go mod why` alone of the `mod` commands takes packages.)
+        const goPackages = name === "go" && sub >= 0 && !GO_NO_PACKAGES.has(args[sub]) && (args[sub] !== "mod" || args[sub + 1] === "why");
+        const goFlagValue = k > 0 && GO_VALUE_FLAGS.test(args[k - 1]);
+        if (goPackages && k > sub && !goFlagValue && !a.startsWith("-") && (!/^[./]/.test(a) || (a.includes("...") && a.indexOf("...") !== a.length - 3))) {
           // (Round 83, Opus, Sol: go resolves an import path beyond the nearest module too, through a `go.work` workspace
           // or a `replace` to a directory, and an exact path into `_x` or `testdata`, which only a `...` leaves out: such a
           // call is the decider's where a `go.work` lies above, `GOWORK` is set, or a `go.mod` on the way replaces to a
@@ -7828,12 +7835,21 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
               if (text === undefined) elsewhere ??= `${gomod} cannot be read as a plain file`;
               // (Round 85, Opus, Sol: a quoted target with a blank, `=> "../my sib"`, read as two words: a replace is a
               // module's only where its target reads as exactly a plain module path and a version.)
-              else if (text.split("\n").some((line) => line.includes("=>") && !/=>\s*[^\s"`]+\s+v[^\s"`]+\s*(\/\/.*)?$/.test(line.replace(/\r$/, "")))) elsewhere ??= `${gomod} replaces a module with a directory`;
+              // (Round 86, Sol: and a comment holding its own `=> module version`, `=> ../sib // => x v1`: the line is read
+              // up to its first `//`, and one with any other `=>` than the one is a directory too.)
+              else if (text.split("\n").some((line) => line.includes("=>") && !/^[^=]*=>\s*[^\s"`=]+\s+v[^\s"`=]+\s*$/.test(line.replace(/\r$/, "").replace(/\/\/.*$/, "")))) elsewhere ??= `${gomod} replaces a module with a directory`;
             }
             if (path.dirname(d) === d) break;
           }
           // (Round 84, Opus: `-modfile` takes another file's replaces in place of the root `go.mod`'s, `-modfile=tools/go.mod`.)
           if (args.some((w) => /^--?modfile(=|$)/.test(w))) elsewhere ??= "-modfile names another go.mod";
+          // (Round 86, Opus: an import path in the main module, `example.com/m/tl`, is the place `./tl` is, through a link
+          // out of the project too, `tl -> $TMPDIR/evil`, which the place reader asks on for `./tl`: as for go test since
+          // round 275, a project holding any link out of it is the decider's for such a word.)
+          if (scope.root) {
+            const out = projectLinkOut(scope.root, scope);
+            if (out !== undefined) elsewhere ??= `the project holds ${out}, a link out of it go may follow`;
+          } else elsewhere ??= "the call has no project root to walk";
           if (elsewhere !== undefined) unplaced ??= `${name} is given ${a}, a package it may find outside the module, as ${elsewhere}`;
           for (const top of [scope.root ?? mod, ...scope.allowed]) {
             const under = passedOverDirsUnder(top, false);

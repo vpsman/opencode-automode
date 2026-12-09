@@ -548,6 +548,13 @@ one more spelling.
 - Round 85 (Opus 8, GPT-6.1 Sol 8). Opus, Sol: round 84's one-word reading took a quoted target with a blank,
   `=> "../my sib"`, for a module and a version: a replace is now a module's only where its target reads as exactly a
   plain module path and a version; any other is a directory (round 84's test, extended).
+- Round 86 (Opus 8, GPT-6.1 Sol 8). Sol: a comment holding its own `=> module version`, `=> ../sib // => x v1.2.3`,
+  passed for a module: a replace line is read up to its first `//`, and one with another `=>` is a directory. Opus: an
+  import path in the main module, `example.com/m/tl`, is the place `./tl` is, through a link out of the project too,
+  `tl -> $TMPDIR/evil`, which the place reader asks on for `./tl`: as for go test since round 275, a go package word
+  that is no local path is the decider's in a project holding any link out of it. A word go reads as no package is
+  left out of that: a flag's value (`-o out`), and the words of a subcommand taking none (`env`, `version`, `help`,
+  `telemetry`, `bug`, `tool`, `work`, and `mod` other than `mod why`).
 
 ## Review 7: closed before its first round (main 9b29418)
 
