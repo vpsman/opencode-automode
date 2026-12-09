@@ -2162,7 +2162,9 @@ test("round 159 (Neon): a directory option starting with ~ is not placed; duplic
     fs.writeFileSync(path.join(repo, "package.json"), '{"name":"proj","scripts":{"test":""},"workspaces":{"packages":["sub"]}}');
     await allowOrLinked("npm test --workspaces");
     fs.writeFileSync(path.join(repo, ".npmrc"), "prefix[]=/x\n");
-    await allowOrLinked("npm test");
+    // (Review 8, round 91: npm's config is read for every call now, and a prefix the check cannot place hides the global
+    // npmrc it moves to: an accepted over-ask.)
+    assert.notEqual(await decide("npm test"), "allow");
     fs.writeFileSync(path.join(repo, "package.json"), '{"name":"proj","scripts":{"test":""},"workspaces":["../sib"]}');
     assert.notEqual(await decide("npm test"), "allow");
     fs.rmSync(path.join(repo, ".npmrc"));

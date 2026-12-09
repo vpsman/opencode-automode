@@ -576,6 +576,14 @@ one more spelling.
   the environment, a word after the builtin other than a plain flag or package name, and an unknown directory are the
   decider's. And the allow corpus's `git apply --index p.diff`, stale since review 7's round 66, is now an accepted
   over-ask in that round's test.
+- Round 91 (Opus 8, GPT-6.1 Sol 8). Opus: a plain `.npmrc` with `userconfig=certs/server.key` (or `globalconfig=`) has
+  npm read the key as config and warn of each line (npm 11.19.1), rooted or not; Sol: an inherited `PREFIX` whose
+  `etc/npmrc` is a link to a credential, and `npm -v`, which loads config first, skipped the check. Round 190's
+  workspace walk over every npmrc (the call's up to `/`, `~/.npmrc`, the global ones beside each node and npm and
+  under a placed prefix) is one reader now, run for every npm and pnpm call first: a config file that is, or names, a
+  credential is an ask; one naming another config, with a `$` key, or that cannot be read as npm does, and such a
+  variable in the environment, are the decider's. Round 159's `npm test` beside `prefix[]=/x` (a prefix the check
+  cannot place) is an accepted over-ask now.
 
 ## Review 7: closed before its first round (main 9b29418)
 

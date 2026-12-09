@@ -1948,3 +1948,51 @@ test("review 8, round 90 (Mythos): with no project root, npm's read-only builtin
     fs.rmSync(top, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 91 (Opus, Sol): an npmrc naming a credential, a PREFIX's global npmrc, and npm's version calls read config", async () => {
+  // (The session is started from the home directory, so it has no project root.)
+  const home = os.homedir();
+  const top = path.join(base, "home91");
+  const repo = path.join(base, "repo91");
+  for (const d of ["certs", "np/p5", "np/plain", "pfx/etc"]) fs.mkdirSync(path.join(top, d), { recursive: true });
+  fs.mkdirSync(repo, { recursive: true });
+  const key = path.join(top, "certs/server.key");
+  fs.writeFileSync(key, "-----BEGIN OPENSSH PRIVATE KEY-----\nx\n-----END OPENSSH PRIVATE KEY-----\n");
+  for (const d of ["np/p5", "np/plain"]) fs.writeFileSync(path.join(top, d, "package.json"), '{"name":"p"}\n');
+  fs.writeFileSync(path.join(repo, "package.json"), '{"name":"r","scripts":{"test":"true"}}\n');
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const decide = async (at: string, c: string, session = home) => decideShell(guard, new SessionState(session), at, c);
+  const p5 = path.join(top, "np/p5");
+  const plain = path.join(top, "np/plain");
+  const savedPrefix = process.env.PREFIX;
+  try {
+    fs.writeFileSync(path.join(plain, ".npmrc"), "registry=https://registry.example.invalid/\n");
+    for (const c of ["npm ls", "npm -v", "npm --version"]) {
+      const d = await decide(plain, c);
+      assert.equal(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+    // (A plain npmrc naming a credential as another config.)
+    for (const line of [`userconfig=${key}`, `globalconfig=${key}`, `userconfig=\${HOME}/${path.relative(home, key)}`, "userconfig=../../certs/server.key"]) {
+      fs.writeFileSync(path.join(p5, ".npmrc"), `${line}\n`);
+      for (const c of ["npm ls", "npm view", "npm outdated", "npm -v"]) assert.equal((await decide(p5, c)).effect, "ask", `${line}: ${c}`);
+    }
+    fs.writeFileSync(path.join(p5, ".npmrc"), "userconfig=other.rc\n");
+    assert.notEqual((await decide(p5, "npm ls")).effect, "allow", "userconfig naming another file");
+    // (Rooted.)
+    fs.writeFileSync(path.join(repo, ".npmrc"), `userconfig=${key}\n`);
+    for (const c of ["npm ls", "npm test", "npm run test"]) assert.equal((await decide(repo, c, repo)).effect, "ask", `rooted: ${c}`);
+    fs.rmSync(path.join(repo, ".npmrc"));
+    // (A link to a credential, with only a version call.)
+    fs.rmSync(path.join(p5, ".npmrc"));
+    fs.symlinkSync("../../certs/server.key", path.join(p5, ".npmrc"));
+    for (const c of ["npm -v", "npm --version"]) assert.equal((await decide(p5, c)).effect, "ask", c);
+    // (A PREFIX whose global npmrc is a link to a credential.)
+    fs.symlinkSync(key, path.join(top, "pfx/etc/npmrc"));
+    process.env.PREFIX = path.join(top, "pfx");
+    for (const c of ["npm ls", "npm -v"]) assert.equal((await decide(plain, c)).effect, "ask", `PREFIX: ${c}`);
+  } finally {
+    if (savedPrefix === undefined) delete process.env.PREFIX;
+    else process.env.PREFIX = savedPrefix;
+    for (const d of [top, repo]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

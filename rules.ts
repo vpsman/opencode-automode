@@ -6914,65 +6914,7 @@ function tempPython(name: string, args: string[], scope: Scope, dyn?: (k: number
     // (Round 190, Opus: read as npm does, with npmrcKeys, the strict reader guard.ts's config walk uses:
     // a quoted, escaped key, `"work\u0073pace"=a`, and an npmrc naming another, `userconfig=ws.rc`,
     // count; so does a line it cannot read as npm does, or a file that is not regular.)
-    const npmrcWorkspace = (): boolean => {
-      if (name !== "npm") return false;
-      if (Object.keys(process.env).some((k) => /^npm_config_(workspace|userconfig|globalconfig)/i.test(k))) return true;
-      const named = (k: string) => /workspace|userconfig|globalconfig|\$/i.test(k.replace(/_/g, "-"));
-      const files = [path.join(os.homedir(), ".npmrc")];
-      for (let d = scope.cwd, k = 0; d && k < 64; k++) {
-        files.push(path.join(d, ".npmrc"));
-        if (path.dirname(d) === d) break;
-        d = path.dirname(d);
-      }
-      // (Round 208, Neon: and npm's global config, `<prefix>/etc/npmrc` for `PREFIX`, `npm_config_prefix` or
-      // an npmrc `prefix=`, beside each node on the PATH, and npm's builtin one, as guard.ts's walk reads
-      // them: a prefix the check cannot place, a `DESTDIR`, or a second chain past sixteen counts as moved.)
-      if (process.env.DESTDIR) return true;
-      // (Round 211, Neon: a `--prefix` moves npm's global config to `<prefix>/etc/npmrc`, and the re-check
-      // judges at the prefix: the call's own directory's `etc/npmrc` is read too.)
-      if (scope.cwd) files.push(path.join(scope.cwd, "etc", "npmrc"));
-      const prefixes: string[] = [];
-      const place = (v: string): boolean => {
-        if (!/^(\/|~\/(?!\/))[A-Za-z0-9_@./~-]*$/.test(v)) return false;
-        const at = path.resolve(v.replace(/^~(?=\/)/, os.homedir()));
-        if (!prefixes.includes(at)) prefixes.push(at);
-        return true;
-      };
-      for (const [n, v] of Object.entries(process.env)) if (/^npm_config_prefix$/i.test(n) && v && !place(v)) return true;
-      if (process.env.PREFIX && !place(process.env.PREFIX)) return true;
-      files.push(path.resolve(path.dirname(process.execPath), "..", "etc", "npmrc"));
-      for (const dir of (process.env.PATH ?? "").split(":")) {
-        if (!dir.startsWith("/")) continue;
-        try {
-          files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "node"))), "..", "etc", "npmrc"));
-        } catch {}
-        try {
-          files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "npm"))), "..", "npmrc"));
-        } catch {}
-      }
-      const readOne = (f: string): boolean => {
-        const keys = npmrcKeys(f);
-        if (typeof keys === "string" || keys?.some(named)) return true;
-        if (keys?.some((k) => /^prefix$/i.test(k.replace(/_/g, "-")))) {
-          let text = "";
-          try {
-            text = fs.readFileSync(f, "utf8");
-          } catch {
-            return true;
-          }
-          const lines = [...text.matchAll(/^\s*prefix\s*=\s*(.*?)\s*$/gim)];
-          if (!lines.length) return true;
-          for (const m of lines) if (!place(m[1])) return true;
-        }
-        return false;
-      };
-      if ([...new Set(files)].some(readOne)) return true;
-      for (let k = 0; k < prefixes.length; k++) {
-        if (k > 16) return true;
-        if (readOne(path.join(prefixes[k], "etc", "npmrc"))) return true;
-      }
-      return false;
-    };
+    const npmrcWorkspace = (): boolean => name === "npm" && npmConfigRisk(scope.cwd, /workspace|userconfig|globalconfig|\$/i, /^npm_config_(workspace|userconfig|globalconfig)/i).moved;
     // (Round 191, Opus: yarn classic's `.yarnrc` takes `--cwd`, which starts it again from that directory:
     // a `.yarnrc` from where the call stands up to `/`, or the user's, holding `cwd`, or not a regular
     // file, counts as moved.)
@@ -7980,7 +7922,102 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
   if (disguised) return classify(`${name} reads its default files across the project, and the walk for links to a credential meets ${disguised.unread}`);
   return undefined;
 }
+// (Review 8, round 91, Opus, Sol: the npm config files round 190's workspace walk reads, as one reader: every `.npmrc`
+// from `cwd` up to `/`, `~/.npmrc`, and the global ones beside each node and npm and under a placed prefix; `moved`
+// where one holds a key `keyRe` matches, cannot be read as npm does, or the environment holds a variable `envRe`
+// matches; `secret` where one is a link to a credential.)
+function npmConfigRisk(cwd: string | undefined, keyRe: RegExp, envRe: RegExp): { secret?: string; moved: boolean } {
+  let secret: string | undefined;
+  const done = (moved: boolean) => ({ secret, moved: moved || secret !== undefined });
+  if (Object.keys(process.env).some((k) => envRe.test(k))) return done(true);
+  const named = (k: string) => keyRe.test(k.replace(/_/g, "-"));
+  const files = [path.join(os.homedir(), ".npmrc")];
+  for (let d = cwd, k = 0; d && k < 64; k++) {
+    files.push(path.join(d, ".npmrc"));
+    if (path.dirname(d) === d) break;
+    d = path.dirname(d);
+  }
+  // (Round 208, Neon: and npm's global config, `<prefix>/etc/npmrc` for `PREFIX`, `npm_config_prefix` or
+  // an npmrc `prefix=`, beside each node on the PATH, and npm's builtin one, as guard.ts's walk reads
+  // them: a prefix the check cannot place, a `DESTDIR`, or a second chain past sixteen counts as moved.)
+  if (process.env.DESTDIR) return done(true);
+  // (Round 211, Neon: a `--prefix` moves npm's global config to `<prefix>/etc/npmrc`, and the re-check
+  // judges at the prefix: the call's own directory's `etc/npmrc` is read too.)
+  if (cwd) files.push(path.join(cwd, "etc", "npmrc"));
+  const prefixes: string[] = [];
+  const place = (v: string): boolean => {
+    if (!/^(\/|~\/(?!\/))[A-Za-z0-9_@./~-]*$/.test(v)) return false;
+    const at = path.resolve(v.replace(/^~(?=\/)/, os.homedir()));
+    if (!prefixes.includes(at)) prefixes.push(at);
+    return true;
+  };
+  for (const [n, v] of Object.entries(process.env)) if (/^npm_config_prefix$/i.test(n) && v && !place(v)) return done(true);
+  if (process.env.PREFIX && !place(process.env.PREFIX)) return done(true);
+  files.push(path.resolve(path.dirname(process.execPath), "..", "etc", "npmrc"));
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    if (!dir.startsWith("/")) continue;
+    try {
+      files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "node"))), "..", "etc", "npmrc"));
+    } catch {}
+    try {
+      files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "npm"))), "..", "npmrc"));
+    } catch {}
+  }
+  const readOne = (f: string): boolean => {
+    // (Review 8, round 91, Sol: a config file that is a link to a credential, `$PREFIX/etc/npmrc -> server.key`, is
+    // printed in npm's unknown-config warnings: an ask.)
+    try {
+      if (secret === undefined && fs.lstatSync(f).isSymbolicLink() && isSecretPath(fs.realpathSync(f))) secret = `${f}, a link to a credential`;
+    } catch {}
+    const keys = npmrcKeys(f);
+    // (Review 8, round 91, Opus: and one naming another config that is a credential, `userconfig=certs/server.key`,
+    // whose lines npm warns of: an ask.)
+    if (secret === undefined && Array.isArray(keys) && keys.some((k) => /^(userconfig|globalconfig)$/i.test(k.replace(/_/g, "-")))) {
+      try {
+        for (const m of fs.readFileSync(f, "utf8").matchAll(/^\s*(?:userconfig|globalconfig)\s*=\s*(.*?)\s*$/gim)) {
+          const v = m[1].replace(/^["']|["']$/g, "").replace(/^(~|\$\{HOME\}|\$HOME)(?=\/)/, os.homedir());
+          for (const at of [path.resolve(path.dirname(f), v), path.resolve(cwd ?? path.dirname(f), v)]) {
+            let real = at;
+            try {
+              real = fs.realpathSync(at);
+            } catch {}
+            if (secret === undefined && (isSecretPath(at) || isSecretPath(real))) secret = `${f}, which names ${v}, a credential`;
+          }
+        }
+      } catch {}
+    }
+    if (typeof keys === "string" || keys?.some(named)) return true;
+    if (keys?.some((k) => /^prefix$/i.test(k.replace(/_/g, "-")))) {
+      let text = "";
+      try {
+        text = fs.readFileSync(f, "utf8");
+      } catch {
+        return true;
+      }
+      const lines = [...text.matchAll(/^\s*prefix\s*=\s*(.*?)\s*$/gim)];
+      if (!lines.length) return true;
+      for (const m of lines) if (!place(m[1])) return true;
+    }
+    return false;
+  };
+  let moved = false;
+  for (const f of new Set(files)) if (readOne(f)) moved = true;
+  for (let k = 0; k < prefixes.length; k++) {
+    if (k > 16) return done(true);
+    if (readOne(path.join(prefixes[k], "etc", "npmrc"))) moved = true;
+  }
+  return done(moved);
+}
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
+  // (Review 8, round 91, Opus, Sol: npm reads its config before any command, `npm -v` too, from every npmrc round 190's
+  // walk reads, and prints each line it does not know: a config file that is, or names, a credential is an ask; one
+  // naming another config (`userconfig`, `globalconfig`), with a `$` key, or that cannot be read as npm does, and such
+  // a variable in the environment, is the decider's, rooted or not.)
+  if (name === "npm" || name === "pnpm") {
+    const risk = npmConfigRisk(scope.cwd, /userconfig|globalconfig|\$/i, /^npm_config_(userconfig|globalconfig)$/i);
+    if (risk.secret !== undefined) return criticalAsk(`${name} reads its config from ${risk.secret}`);
+    if (risk.moved) return classify(`${name} reads a config file that names another, or that the check cannot read as npm does`);
+  }
   // (Round 289, Opus: a session started from $HOME or above has no project root, so the link walk and the temp checks
   // below never run.)
   // (Round 290, Sol, Opus, closed bluntly: re-stating the rooted rules here drifted from them (a selector's value taken
