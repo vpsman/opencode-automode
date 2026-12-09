@@ -520,6 +520,11 @@ one more spelling.
   no glob among their paths). Mythos's note: a searcher's walk asked git three times for each passed-over directory
   (about 7.5 s in a 150-package workspace); the repository's top and `core.excludesFile` scope are now asked once per
   repository in a walk.
+- Round 80 (Opus 7, GPT-6.1 Sol 10). Opus: tokei reads no file by the reader rules, so a place it is given at run time,
+  `tokei "$PWD/build"`, `D=../sib; tokei "$D"`, met no other check after round 79: such a word is now the decider's for
+  tokei. And round 79's brace reading followed bash, where picomatch reads a sequence, `"pkg{1..2}/**/*.js"`: a brace
+  with no comma in a quoted glob is now the decider's. Opus's note: the per-repository memo is keyed by the repository
+  git reads from (the real directory's), so a directory reached through a link into another one borrows nothing.
 
 ## Review 7: closed before its first round (main 9b29418)
 

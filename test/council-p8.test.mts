@@ -1657,3 +1657,34 @@ test("review 8, round 79 (Mythos gate): a $HOME word starts the walk, and a quot
     for (const d of [repo, cred, sib]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 80 (Opus): tokei given a place at run time, and a brace with no comma in a quoted glob, are the decider's", async () => {
+  const repo = path.join(base, "repo80");
+  const cred = path.join(base, "cred80");
+  const sib = path.join(base, "sib80");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "build"), path.join(repo, "pkg1/dist/js"), sib, cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "pkg1/dist/js/a.js"), "x\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  fs.writeFileSync(path.join(repo, ".gitignore"), "build/\n");
+  fs.symlinkSync("../cred80/.env", path.join(sib, ".ignore"));
+  fs.symlinkSync("../../cred80/.env", path.join(repo, "build/.ignore"));
+  fs.symlinkSync("../../../../cred80/.env", path.join(repo, "pkg1/dist/js/.prettierrc"));
+  try {
+    for (const c of ["tokei ../sib80", "tokei build"]) assert.equal(await by(c), "ask rules", `${c} control`);
+    for (const c of ['tokei "$PWD/../sib80"', 'tokei "$OLDPWD"', 'tokei "$(dirname "$PWD")/sib80"', 'tokei ../"$D"', 'D=../sib80; tokei "$D"', 'tokei "$PWD/build"', 'prettier --check "pkg{1..2}/**/*.js"', 'eslint "pkg{1..2}/**/*.js"', 'prettier --check "pkg{1..2}/dist/js/a.js"']) {
+      const d = await decideShell(guard, new SessionState(repo), repo, c);
+      assert.notEqual(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+    fs.rmSync(path.join(repo, "build/.ignore"));
+    fs.rmSync(path.join(repo, "pkg1/dist/js/.prettierrc"));
+    assert.equal(await by("tokei"), "allow rules", "tokei with nothing linked in the project");
+    assert.equal(await by('prettier --check "pkg{1,2}/*.js"'), "allow rules", "a comma brace one part deep");
+  } finally {
+    for (const d of [repo, cred, sib]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

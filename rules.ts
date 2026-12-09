@@ -7431,11 +7431,25 @@ function gitIgnoreVerdict(p: string, memo: Map<string, RepoFacts> = new Map()): 
     if (path.dirname(d) === d) break;
   }
   if (nearest === undefined) return undefined;
-  let facts = memo.get(nearest);
+  // (Round 80, Opus's note: keyed by the repository git itself reads from, the real directory's, so a directory reached
+  // through a link into another repository borrows nothing.)
+  let key: string | undefined;
+  try {
+    for (let d = fs.realpathSync(dir); ; d = path.dirname(d)) {
+      try {
+        fs.lstatSync(path.join(d, ".git"));
+        key = d;
+        break;
+      } catch {}
+      if (path.dirname(d) === d) break;
+    }
+  } catch {}
+  if (key === undefined) return undefined;
+  let facts = memo.get(key);
   if (facts === undefined) {
     const scope = gitSafeRun(dir, ["config", "--show-scope", "--get", "core.excludesFile"]);
     facts = { top: gitSafeRun(dir, ["rev-parse", "--show-toplevel"])?.replace(/\n$/, "") || undefined, excludesOk: scope !== undefined && (scope.trim() === "" || /^global\t/.test(scope)) };
-    memo.set(nearest, facts);
+    memo.set(key, facts);
   }
   const top = facts.top;
   if (!top) return undefined;
@@ -7652,9 +7666,11 @@ const isDirAt = (p: string) => {
 // The words a brace pattern stands for, `{src,dist}/**/*.js`, or undefined past a nesting or many alternatives.
 function braceAlternatives(word: string): string[] | undefined {
   const m = /\{([^{}]*)\}/.exec(word);
-  // (A brace with no partner, or none with a comma, bash leaves as it stands.)
+  // (A brace with no partner bash and the tools' glob libraries leave as it stands.)
   if (!m) return [word];
-  if (!m[1].includes(",")) return braceAlternatives(word.slice(0, m.index) + m[1] + word.slice(m.index + m[0].length));
+  // (Round 80, Opus: one with no comma bash leaves too, but picomatch reads a sequence, `pkg{1..2}`, and the rest as its
+  // own: the decider's.)
+  if (!m[1].includes(",")) return undefined;
   const out: string[] = [];
   for (const alt of m[1].split(",")) {
     const more = braceAlternatives(word.slice(0, m.index) + alt + word.slice(m.index + m[0].length));
@@ -7723,7 +7739,12 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
       for (const [k, a] of args.entries()) {
         // (Round 79, Mythos: the parser fills `$HOME` in and keeps the word run-time, `rg -n TODO "$HOME/sib"` (reproduced
         // with rg 14.1.1): a run-time word is passed over only while it still holds an expansion.)
-        if (dyn(k) && /[$`]/.test(a)) continue;
+        // (Round 80, Opus: tokei reads no file by the reader rules, so a place it is given at run time, `tokei "$PWD/build"`,
+        // `D=../sib; tokei "$D"`, met no other check: for tokei, such a word is the decider's.)
+        if (dyn(k) && /[$`]/.test(a)) {
+          if (name === "tokei" && !a.startsWith("-")) unplaced ??= `tokei is given ${a}, a place built at run time the walk for links to a credential does not name`;
+          continue;
+        }
         const bare = a.replace(/\/$/, "");
         // (A plain directory part that is no directory here matches nothing: bash keeps the word, a pytest node id,
         // `tests/x.py::T[p1]`, as it stands.)
