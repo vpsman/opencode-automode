@@ -471,6 +471,12 @@ one more spelling.
   `--glob`, `--iglob` or `--ignore-file` (fd and tokei too), every passed-over directory is walked. Opus's notes, not
   blocking: the walk passes over `.git`, which `rg -g "*"` searches (a write there is git-protected); rg reads
   `core.excludesFile` from fewer configs than `git check-ignore` (the user's own git config).
+- Round 71 (Opus 8, GPT-6.1 Sol 10). Opus: git's verdict stood in for rg's, and rg 14.1.1 read `.gitignore` otherwise
+  with a byte-order mark, an invalid UTF-8 line before the pattern, or under an empty nested `.git`; and tokei reads
+  `hidden` and `no_ignore*` from `tokei.toml` or `.tokeirc`. The maintainer's decision: git's "ignored" counts only for
+  a plain name (`build/`, `/node_modules`) from a file of printable ASCII lines with no trailing space, in the repository
+  whose top is the nearest directory above holding a `.git`; anything else is walked. A `tokei.toml` or `.tokeirc` where
+  tokei runs, in the home directory or in the config directory, walks every passed-over directory.
 
 ## Review 7: closed before its first round (main 9b29418)
 

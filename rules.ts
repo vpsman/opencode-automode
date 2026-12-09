@@ -7374,15 +7374,55 @@ const DISGUISE_WALK_SKIP = /^(\.git|node_modules|target|\.venv|venv|__pycache__|
 // What git makes of `p` in the repository around it, "ignored", "whitelisted" (a `!` line matches it last) or undefined,
 // with nothing from the repository able to run code here (sandbox.ts's GIT_SAFE settings and environment): undefined
 // where it cannot say.
-function gitIgnoreVerdict(p: string): "ignored" | "whitelisted" | undefined {
+// (Round 71, Opus, the maintainer's decision: git's verdict stands in for a searcher's only where both read it alike,
+// and rg 14.1.1 read `.gitignore` otherwise with a byte-order mark, an invalid UTF-8 line before the pattern, or under
+// an empty nested `.git`: "ignored" counts only for a plain name, `build/`, `/node_modules`, from a file of printable
+// ASCII lines with no trailing space, in the repository whose top is the nearest directory above holding a `.git`.)
+const gitSafeEnv = (): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1" };
   for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_INDEX_FILE", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_EDITOR"]) delete env[name];
-  const r = spawnSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat", "-C", path.dirname(p), "check-ignore", "-v", "-n", "-z", "--stdin"], { input: `${path.basename(p)}\0`, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"], timeout: 3000, env });
-  if (typeof r.stdout !== "string") return undefined;
+  return env;
+};
+const gitSafeRun = (dir: string, args: string[], input = ""): string | undefined => {
+  const r = spawnSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat", "-C", dir, ...args], { input, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"], timeout: 3000, env: gitSafeEnv() });
+  return r.status === 0 || typeof r.stdout === "string" ? r.stdout : undefined;
+};
+function plainIgnoreFile(p: string): boolean {
+  try {
+    const st = fs.statSync(p);
+    if (!st.isFile() || st.size > 1 << 20) return false;
+    const text = fs.readFileSync(p, "latin1");
+    return /^[\x20-\x7e\n\t]*$/.test(text) && !/[ \t]\n|[ \t]$/.test(text);
+  } catch {
+    return false;
+  }
+}
+function gitIgnoreVerdict(p: string): "ignored" | "whitelisted" | undefined {
+  const dir = path.dirname(p);
+  const out = gitSafeRun(dir, ["check-ignore", "-v", "-n", "-z", "--stdin"], `${path.basename(p)}\0`);
+  if (out === undefined) return undefined;
   // (`-z`: the source, its line, the pattern and the path, each ended by NUL; an empty pattern where none matches.)
-  const pattern = r.stdout.split("\0")[2];
+  const [source, , pattern] = out.split("\0");
   if (!pattern) return undefined;
-  return pattern.startsWith("!") ? "whitelisted" : "ignored";
+  if (pattern.startsWith("!")) return "whitelisted";
+  if (!source || !/^\/?[A-Za-z0-9._-]+\/?$/.test(pattern)) return undefined;
+  const top = gitSafeRun(dir, ["rev-parse", "--show-toplevel"])?.replace(/\n$/, "");
+  if (!top) return undefined;
+  let nearest: string | undefined;
+  for (let d = dir; ; d = path.dirname(d)) {
+    try {
+      fs.lstatSync(path.join(d, ".git"));
+      nearest = d;
+      break;
+    } catch {}
+    if (path.dirname(d) === d) break;
+  }
+  let same = false;
+  try {
+    same = nearest !== undefined && fs.realpathSync(nearest) === fs.realpathSync(top);
+  } catch {}
+  if (!same) return undefined;
+  return plainIgnoreFile(path.isAbsolute(source) ? source : path.join(top, source)) ? "ignored" : undefined;
 }
 // Whether an ignore file a searcher reads in `dir` or any directory above it holds a `!` line, which can take a
 // directory back in whatever else leaves it out. Only a plain file of reasonable size is read; any other, a FIFO, a
@@ -7652,7 +7692,10 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
   // (Round 70, Opus: a glob of its own, `rg -g "*"`, `--iglob`, overrides every other ignore rule and the hidden filter,
   // and an `--ignore-file` of its own may hold a `!` line, `rg --ignore-file ig.txt` with `!.venv/` (both reproduced with
   // rg 14.1.1): with either, every passed-over directory is walked.)
-  const takeBack = args.some((a) => /^--(glob|iglob|ignore-file)(=|$)/.test(a) || /^-[A-Za-z0-9.]*g/.test(a));
+  // (Round 71, Opus: tokei reads `hidden` and `no_ignore*` from a `tokei.toml` or `.tokeirc` where it runs, in the home
+  // directory and in the config directory: with one there, every passed-over directory is walked.)
+  const tokeiConfig = name === "tokei" && [scope.cwd, os.homedir(), process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")].some((d) => d !== undefined && ["tokei.toml", ".tokeirc"].some((f) => fs.existsSync(path.join(d, f))));
+  const takeBack = tokeiConfig || args.some((a) => /^--(glob|iglob|ignore-file)(=|$)/.test(a) || /^-[A-Za-z0-9.]*g/.test(a));
   const disguised = disguisedCredentialIn(scope, starts, searcher ? { hidden, noIgnore, takeBack } : false);
   if (typeof disguised === "string") return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
   if (unplaced !== undefined) return classify(unplaced);

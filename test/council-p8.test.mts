@@ -1348,3 +1348,68 @@ test("review 8, round 70 (Opus): a searcher's own glob or ignore file takes pass
     for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 71 (Opus; the maintainer's decision): git's verdict stands in for a searcher's only where both read it alike, and tokei's config", async () => {
+  const repo = path.join(base, "repo71");
+  const cred = path.join(base, "cred71");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "build"), path.join(repo, "sub/build"), path.join(repo, ".venv"), cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "a.txt"), "TODO\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const gi = path.join(repo, ".gitignore");
+  try {
+    const link = async (at: string, target: string, run: () => Promise<void>) => {
+      fs.symlinkSync(target, at);
+      try {
+        await run();
+      } finally {
+        fs.rmSync(at, { force: true });
+      }
+    };
+    await link(path.join(repo, "build/.ignore"), "../../cred71/.env", async () => {
+      // (Controls: a plain name in a plain file, git and rg alike.)
+      for (const text of ["build/\n", "/build/\n", "# generated\nbuild\n", "node_modules/\nbuild/"]) {
+        fs.writeFileSync(gi, text);
+        for (const c of ["rg -n TODO", "fd a"]) assert.equal(await by(c), "allow rules", `${c} with ${JSON.stringify(text)}`);
+      }
+      // (Read otherwise by rg, or a pattern beyond a plain name: walked.)
+      for (const text of ["﻿build/\n", "# café\nbuild/\n", "build/\r\n", "build/ \n", "bu*ld/\n", "**/build/\n", "b\\uild/\n"]) {
+        fs.writeFileSync(gi, text);
+        for (const c of ["rg -n TODO", "fd a", "tokei"]) assert.equal(await by(c), "ask rules", `${c} with ${JSON.stringify(text)}`);
+      }
+      fs.writeFileSync(path.join(repo, ".gitignore"), Buffer.from([0x23, 0x20, 0x63, 0x61, 0x66, 0xe9, 0x0a, ...Buffer.from("build/\n")]));
+      assert.equal(await by("rg -n TODO"), "ask rules", "latin-1 line");
+    });
+    // (An empty nested .git: rg takes sub for a repository of its own, git reads on to the outer one.)
+    fs.writeFileSync(gi, "build/\n");
+    await link(path.join(repo, "sub/build/.ignore"), "../../../cred71/.env", async () => {
+      assert.equal(await by("rg -n TODO"), "allow rules", "no nested .git");
+      fs.mkdirSync(path.join(repo, "sub/.git"));
+      try {
+        for (const c of ["rg -n TODO", "rg -n TODO sub", "fd a"]) assert.equal(await by(c), "ask rules", c);
+      } finally {
+        fs.rmSync(path.join(repo, "sub/.git"), { recursive: true });
+      }
+    });
+    // (tokei's config, where it runs.)
+    await link(path.join(repo, "build/.ignore"), "../../cred71/.env", async () => {
+      await link(path.join(repo, ".venv/.ignore"), "../../cred71/.env", async () => {
+        for (const c of ["tokei", "tokei .", "tokei -o json"]) assert.equal(await by(c), "allow rules", `${c} without config`);
+        for (const f of ["tokei.toml", ".tokeirc"]) {
+          fs.writeFileSync(path.join(repo, f), "hidden = true\nno_ignore_vcs = true\n");
+          try {
+            for (const c of ["tokei", "tokei .", "tokei -o json"]) assert.equal(await by(c), "ask rules", `${c} with ${f}`);
+          } finally {
+            fs.rmSync(path.join(repo, f));
+          }
+        }
+      });
+    });
+  } finally {
+    for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
