@@ -1075,3 +1075,19 @@ test("review 8, round 62 (Opus): rustc, rustup's proxy, reads rust-toolchain.tom
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 63 (Opus): two allow-corpus entries this review sends to the decider by design", async () => {
+  const repo = path.join(base, "repo63");
+  const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
+  fs.mkdirSync(path.join(repo, "dir"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "real"), { recursive: true });
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  fs.symlinkSync("real", path.join(repo, "link"));
+  try {
+    // (Round 18, Mythos: a git -C through a link leaves the repository it works in unknown; round 43, Opus's note: make
+    // moved from a directory the call makes, which the check cannot place. Both left the allow corpus.)
+    for (const c of ["git -C link/.. status --short", "cd dir && rm -rf build && mkdir -p build && cd build && make -C ../.."]) assert.notEqual(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

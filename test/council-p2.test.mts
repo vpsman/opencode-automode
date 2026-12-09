@@ -956,7 +956,8 @@ test("round 36: unittest paths and names after --, option files by where they le
   }
   // Opus, Sol, Mythos: an option file by where its path leads.
   for (const c of ["gcc @//dev/stdin g.c", "gcc @/./dev/stdin g.c", "gcc @/tmp/../dev/stdin g.c", `gcc @${"../".repeat(repo.split("/").length)}dev/stdin g.c`, "rustc @//dev/stdin m.rs", "gcc -Wl,@//dev/stdin g.c"]) assert.notEqual(await effect(c), "allow", c);
-  assert.equal(await effect("gcc @flags.rsp g.c"), "allow");
+  // (Review 8's compiler rounds: any compiler word holding `@` is the decider's, an accepted over-ask.)
+  assert.notEqual(await effect("gcc @flags.rsp g.c"), "allow");
   // Opus, Sol: `--strip-` is a prefix getopt takes. Mythos: `-St` is suffix t; `-pw` prints a patch.
   for (const c of ["install -s --strip-=/bin/sh f out/x", "cp -St .env out/x", "install -St .env out/i", "cp --suffix -t .env out/y", "git log -pw .env", "git log -pz .env", "gcc -include.env g.c", "gcc -Wl,@.env g.c", "python3 -m mypy --python-exec=./x ."]) assert.notEqual(await effect(c), "allow", c);
   // Astra, Opus, Sol, Mythos: brace words as bash makes them.

@@ -424,6 +424,13 @@ one more spelling.
   with a linked one printed the key (rustup 1.29.3); the walk left rustc out with the C compilers. Now walked as cargo.
   Left (non-blocking): shellcheck's `.shellcheckrc` and shfmt's `.editorconfig` (not shown to quote a malformed file);
   pyenv, asdf and mise shims reading `.python-version` and `.tool-versions` (round 155's shim note).
+- Round 63 (Opus 9, GPT-6.1 Sol 10). Opus: `test/council-p2.test.mts`'s round 36 still asserted `gcc @flags.rsp g.c`
+  allows, which this review's compiler rounds send to the decider; now `notEqual`. Running the decision files outside
+  the usual set against HEAD and against HEAD with main's rules found two allow-corpus entries this review sends to the
+  decider by design, `git -C link/.. status --short` (round 18) and `cd dir && ... mkdir -p build && cd build && make -C
+  ../..` (round 43): moved out of the corpus into `council-p8.test.mts` as accepted over-asks. Left (non-blocking):
+  a disguised link inside a passed-over directory (`build/leak.ts` for tsc, `dist/a.test.js` for `node --test`) is not
+  seen, README's known gap.
 
 ## Review 7: closed before its first round (main 9b29418)
 
