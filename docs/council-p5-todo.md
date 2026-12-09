@@ -484,6 +484,12 @@ one more spelling.
   from a `.gitignore` in the worktree or its own `.git/info/exclude` (a `.git` directory), for a pattern that is the
   directory's name byte for byte. Opus's note, not blocking: other tools on the `ignore` crate (`ruff check`) read
   `.ignore` files in directories the walk passes over by name.
+- Round 73 (Opus 8, GPT-6.1 Sol 10). Opus: a repository `core.excludesFile = sub/.gitignore` came out as a
+  `.gitignore` source, and rg reads that file only under `sub` (reproduced with rg 14.1.1 and git 2.47.3). The
+  maintainer's decision: a `.gitignore` counts only in the ignored directory's parent or above, and git's verdict not
+  at all where `core.excludesFile` is set other than in the user's global config. Opus's note, not blocking: `rg
+  --hidden` goes into `.git`, which the walk passes over (a link planted there asks, and the sandbox holds `.git`
+  read-only).
 
 ## Review 7: closed before its first round (main 9b29418)
 

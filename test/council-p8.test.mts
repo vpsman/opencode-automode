@@ -1474,3 +1474,42 @@ test("review 8, round 72 (Opus): rg's config file, fd's global ignore file, and 
     for (const d of [repo, cred, out]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 73 (Opus; the maintainer's decision): git's verdict from a .gitignore only in the parent or above, and none with a repository core.excludesFile", async () => {
+  const repo = path.join(base, "repo73");
+  const cred = path.join(base, "cred73");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "build"), path.join(repo, "sub/build"), cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "a.txt"), "TODO\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  fs.symlinkSync("../../cred73/.env", path.join(repo, "build/.ignore"));
+  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args]);
+  try {
+    // (A .gitignore below the ignored directory's parent, named by a repository core.excludesFile.)
+    fs.writeFileSync(path.join(repo, "sub/.gitignore"), "build/\n");
+    for (const value of ["sub/.gitignore", "./sub/.gitignore"]) {
+      git("config", "core.excludesFile", value);
+      for (const c of ["rg -n TODO", "rg --files", "fd a"]) assert.equal(await by(c), "ask rules", `${c} with ${value}`);
+      git("config", "--unset", "core.excludesFile");
+    }
+    // (Controls: the same .gitignore where rg reads it, for sub/build; the top one for build.)
+    fs.rmSync(path.join(repo, "build/.ignore"));
+    fs.symlinkSync("../../../cred73/.env", path.join(repo, "sub/build/.ignore"));
+    assert.equal(await by("rg -n TODO"), "allow rules", "sub/.gitignore for sub/build");
+    fs.rmSync(path.join(repo, "sub/build/.ignore"));
+    fs.symlinkSync("../../cred73/.env", path.join(repo, "build/.ignore"));
+    fs.writeFileSync(path.join(repo, ".gitignore"), "build/\n");
+    assert.equal(await by("rg -n TODO"), "allow rules", "top .gitignore");
+    // (A repository core.excludesFile, even naming that same top .gitignore: git's verdict no longer counts.)
+    git("config", "core.excludesFile", ".gitignore");
+    assert.equal(await by("rg -n TODO"), "ask rules", "repository core.excludesFile");
+    git("config", "--unset", "core.excludesFile");
+    assert.equal(await by("rg -n TODO"), "allow rules", "after");
+  } finally {
+    for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

@@ -7427,6 +7427,19 @@ function gitIgnoreVerdict(p: string): "ignored" | "whitelisted" | undefined {
   } catch {}
   if (!same) return undefined;
   if (source === ".git/info/exclude" && !isDirAt(path.join(top, ".git"))) return undefined;
+  // (Round 73, Opus, the maintainer's decision: a repository's `core.excludesFile = sub/.gitignore` came out as a
+  // `.gitignore` source, and rg reads that file only under `sub` (reproduced with rg 14.1.1 and git 2.47.3): a
+  // `.gitignore` counts only in the ignored directory's parent or above, and nothing counts where `core.excludesFile`
+  // is set other than in the user's global config, which rg reads too.)
+  if (source !== ".git/info/exclude") {
+    let inside = false;
+    try {
+      inside = within(fs.realpathSync(dir), path.join(fs.realpathSync(top), path.dirname(source)));
+    } catch {}
+    if (!inside) return undefined;
+  }
+  const scope = gitSafeRun(dir, ["config", "--show-scope", "--get", "core.excludesFile"]);
+  if (scope === undefined || (scope.trim() !== "" && !/^global\t/.test(scope))) return undefined;
   return plainIgnoreFile(path.join(top, source)) ? "ignored" : undefined;
 }
 // Whether an ignore file a searcher reads in `dir` or any directory above it holds a `!` line, which can take a
