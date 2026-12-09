@@ -7712,6 +7712,40 @@ function passedOverUnder(dir: string): string | undefined {
   }
   return undefined;
 }
+// The passed-over directories go's `...` enters under `dir` (not one starting with `.` or `_`, nor `testdata`, which go
+// leaves out), through links too, not searched below; undefined for a tree too large to search.
+function passedOverDirsUnder(dir: string): string[] | undefined {
+  let budget = 20000;
+  const seen = new Set<string>();
+  const found: string[] = [];
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop()!;
+    let real: string;
+    try {
+      real = fs.realpathSync(d);
+    } catch {
+      continue;
+    }
+    if (seen.has(real)) continue;
+    seen.add(real);
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(real, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (--budget < 0) return undefined;
+      if (/^[._]/.test(e.name) || e.name === "testdata") continue;
+      const p = path.join(real, e.name);
+      if (!(e.isDirectory() || (e.isSymbolicLink() && isDirAt(p)))) continue;
+      if (DISGUISE_WALK_SKIP.test(e.name)) found.push(p);
+      else stack.push(p);
+    }
+  }
+  return found;
+}
 function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean, glob: (k: number) => boolean): Verdict | undefined {
   // (Round 62, Opus: but rustc, which is rustup's proxy, and reads `rust-toolchain.toml` or `rust-toolchain` from where it
   // runs up to `/` before every call, `rustc --version` too, quoting a line it cannot parse (reproduced with rustup
@@ -7761,6 +7795,19 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
         // it matches, `prettier --check "dist/**/*.js"` with `dist/js/.prettierrc` a link to a credential: its plain
         // leading directory, for each brace alternative, is a start; where the pattern goes on past one more part,
         // `**`, a passed-over directory under that start is the decider's.)
+        // (Round 81, Opus's note, the maintainer's decision: go's `./...`, `./pkg1/...`, names every package directory
+        // under its lead, passed-over ones too, `pkg1/build/x.go` a link to a credential quoted in go's parse error: each
+        // passed-over directory go enters there is a start.)
+        if (name === "go") {
+          for (const v of [...values]) {
+            if (!v.endsWith("...") || v.startsWith("-")) continue;
+            const stem = v.slice(0, -3);
+            const lead = stem === "" || stem === "./" ? "." : stem.endsWith("/") ? stem.slice(0, -1) : path.dirname(stem);
+            const under = passedOverDirsUnder(path.isAbsolute(lead) ? lead : `${from}/${lead}`);
+            if (under === undefined) unplaced ??= `${name} is given ${a}, which names more packages than the walk for links to a credential reads`;
+            else values.push(lead, ...under);
+          }
+        }
         // (A searcher expands no glob of its own among its paths; its patterns are no places.)
         if (!glob(k) && !/^(rg|fd|fdfind|tokei)$/.test(name)) {
           for (const v of [...values]) {

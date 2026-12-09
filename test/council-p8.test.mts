@@ -1688,3 +1688,29 @@ test("review 8, round 80 (Opus): tokei given a place at run time, and a brace wi
     for (const d of [repo, cred, sib]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 81 (Opus's note; the maintainer's decision): go's ./... walks the passed-over directories it enters", async () => {
+  const repo = path.join(base, "repo81");
+  const cred = path.join(base, "cred81");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "pkg1/build"), path.join(repo, "pkg1/_skip/build"), path.join(repo, "pkg2"), cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "go.mod"), "module x\n");
+  fs.writeFileSync(path.join(repo, "pkg2/a.go"), "package pkg2\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    for (const c of ["go vet ./...", "go build ./pkg1/...", "go test ./..."]) assert.equal(await by(c), "allow rules", `${c} with nothing linked`);
+    fs.symlinkSync("../../../cred81/.env", path.join(repo, "pkg1/build/x.go"));
+    for (const c of ["go vet ./...", "go build ./pkg1/...", "go test ./...", "go vet ./pkg1/build"]) assert.equal(await by(c), "ask rules", c);
+    assert.equal(await by("go vet ./pkg2/..."), "allow rules", "another package's tree");
+    fs.rmSync(path.join(repo, "pkg1/build/x.go"));
+    // (go leaves out a directory starting with `_`.)
+    fs.symlinkSync("../../../../cred81/.env", path.join(repo, "pkg1/_skip/build/x.go"));
+    assert.equal(await by("go vet ./..."), "allow rules", "under _skip");
+  } finally {
+    for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

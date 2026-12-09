@@ -525,6 +525,11 @@ one more spelling.
   tokei. And round 79's brace reading followed bash, where picomatch reads a sequence, `"pkg{1..2}/**/*.js"`: a brace
   with no comma in a quoted glob is now the decider's. Opus's note: the per-repository memo is keyed by the repository
   git reads from (the real directory's), so a directory reached through a link into another one borrows nothing.
+- Round 81 (Opus 10, GPT-6.1 Sol 10). Opus's note, closed by the maintainer's decision before the gate: go's `./...`,
+  `./pkg1/...`, names every package directory under its lead, passed-over ones too, and go's parse error quotes the
+  first token of a `.go` file linked to a credential there: each passed-over directory go enters under the lead (not
+  one starting with `.` or `_`, nor `testdata`) is now a start, and a tree too large to search is the decider's.
+  Opus's note: tokei with a run-time value for an option that takes no place (`-t "$L"`) goes to the decider (over-ask).
 
 ## Review 7: closed before its first round (main 9b29418)
 
