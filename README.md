@@ -986,9 +986,10 @@ message), which is why pushes and ssh use deterministic rules instead.
   credential (`Cargo.toml -> ~/other/.env`, `.npmrc -> certs/server.key`): that asks. The walk passes over `.git`,
   dependency directories (`node_modules`, `target`, `.venv`, `venv`, `__pycache__`) and build
   outputs (`dist`, `build`, `out`, `.next`, `.nuxt`, `.tox`, `.mypy_cache`, `.pytest_cache`,
-  `.gradle`, `coverage`), but for the directory the tool runs in (or its `-C`, `--manifest-path`,
-  `--prefix` or `--dir` names), and each directory above that is read for its own entries; a
-  disguised link elsewhere inside one of those is not seen. It is a walk of its
+  `.gradle`, `coverage`), but for the directory the tool runs in, any directory a word of the
+  call names (`-C build`, `cmake -Bbuild`, `tsc -p web/dist`, or a file's directory,
+  `--manifest-path dist/crate/Cargo.toml`), and each of those names above it, which are walked
+  whole; a disguised link elsewhere inside one of those is not seen. It is a walk of its
   own, and follows a link to a directory (one of those, or outside the project and
   `allowedPaths`, but not `/proc`, `/sys` or `/dev`) into it, each directory once; past 20,000
   entries the call goes to the model (a link to a directory above the project, say).

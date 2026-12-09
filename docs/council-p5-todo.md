@@ -384,6 +384,15 @@ one more spelling.
   where a tool runs and each directory its `-C`, `--manifest-path`, `--prefix` or `--dir` names, under a passed-over
   name, that directory is walked and every directory above it to the root is read for its own entries. Left: with no
   manifest at the project's root, cargo and npm search above the project, which nothing walks.
+- Round 57 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 8, advisory). Sol: round 56 read every directory above the tool's
+  shallowly and marked it seen, so an ordinary one's other subdirectories went unwalked, `cd src/build/lib && cargo
+  build` with a linked `src/src/main.rs` allowed (rules at the round 55 commit asked). Opus: and a passed-over directory
+  above holds default files below it, `dist/.cargo/config.toml` for `cd dist/sub && cargo build` (cargo printed it); and
+  the four options missed other tools' places, `cmake --build build`, `cmake -Bbuild`, `tsc -p web/dist` (TypeScript
+  5.9.3 printed it), `uv run --project py/build`. Sol 6.2: `make -C .` walked its directory twice. Now a directory above
+  is walked whole if it is under a passed-over name (an ordinary one is in the project walk), any word of the call, an
+  option's value after `=` or a short option's attached value, that names an existing directory or a file's directory
+  is a start, and each start is walked once.
 
 ## Review 7: closed before its first round (main 9b29418)
 

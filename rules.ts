@@ -7352,28 +7352,31 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = []): string | { 
   // linked `dist/Cargo.toml` (reproduced with npm 11.19.1 and cargo): from where it runs and each directory its `-C`,
   // `--manifest-path`, `--prefix` or `--dir` names, under a name the walk passes over, that directory is walked, and
   // every directory above it to the root is read for its own entries.)
-  const shallow = new Set<string>();
+  // (Round 57, Sol, Opus, Sol 6.2: and each directory above it under such a name walked whole, not read for its own
+  // entries, as a tool reads default files below those too, `dist/.cargo/config.toml` for `cd dist/sub && cargo
+  // build` (reproduced with cargo 1.99.1), and reading an ordinary ancestor shallowly cut the project walk under it,
+  // `cd src/build/lib && cargo build` with a linked `src/src/main.rs`. A tree too large to walk is the decider's.)
   for (const start of [scope.cwd, ...starts]) {
-    if (start === undefined || !within(start, top) || !path.relative(top, start).split(path.sep).some((part) => DISGUISE_WALK_SKIP.test(part))) continue;
-    stack.push(start);
-    for (let d = path.dirname(start); within(d, top) && d !== top; d = path.dirname(d)) {
-      stack.push(d);
-      shallow.add(d);
+    if (start === undefined || !within(start, top)) continue;
+    for (let d = start; within(d, top) && d !== top; d = path.dirname(d)) {
+      if (path.relative(top, d).split(path.sep).some((part) => DISGUISE_WALK_SKIP.test(part))) stack.push(d);
     }
   }
-  // (Round 52, Sol: each directory once, however it is reached.)
+  // (Round 52, Sol: each directory once, however it is reached; round 57, Sol 6.2: and a start named twice, `make -C
+  // .`, walked once.)
   const seen = new Set<string>();
-  for (const [k, d] of stack.entries()) {
+  const roots: string[] = [];
+  for (const d of stack) {
+    let real = d;
     try {
-      const real = fs.realpathSync(d);
-      if (shallow.has(d)) {
-        shallow.delete(d);
-        shallow.add(real);
-      }
-      stack[k] = real;
-      seen.add(real);
+      real = fs.realpathSync(d);
     } catch {}
+    if (seen.has(real)) continue;
+    seen.add(real);
+    roots.push(real);
   }
+  stack.length = 0;
+  stack.push(...roots);
   while (stack.length) {
     const dir = stack.pop()!;
     let entries: fs.Dirent[];
@@ -7416,7 +7419,7 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = []): string | { 
           seen.add(real);
           stack.push(real);
         }
-      } else if (e.isDirectory() && !shallow.has(dir) && !DISGUISE_WALK_SKIP.test(e.name) && !seen.has(p)) {
+      } else if (e.isDirectory() && !DISGUISE_WALK_SKIP.test(e.name) && !seen.has(p)) {
         seen.add(p);
         stack.push(p);
       }
@@ -7782,17 +7785,24 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // main 9b29418 too), where naming the file asks: in the project a tool runs in, a link whose own name is no
   // credential's but which resolves to one is an ask (round 50: the whole project, `disguisedCredentialIn`).)
   if (!/^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+|rustc|ccache|shellcheck|shfmt)$/.test(name)) {
+    // (Round 57, Opus: and every place a word of the call names under such a name, whatever the option, `cmake --build
+    // build`, `cmake -Bbuild`, `tsc -p web/dist` (reproduced with TypeScript 5.9.3), `uv run --project build/lib`: a word,
+    // an option's value after `=`, or a short option's attached value, that names an existing directory, or a file's
+    // directory, `--manifest-path dist/crate/Cargo.toml`.)
     const starts: string[] = [];
     for (const [k, a] of args.entries()) {
-      let opt: string | undefined;
-      let value: string | undefined;
-      const long = /^(--manifest-path|--prefix|--dir|--directory)(?:=(.*))?$/.exec(a);
-      if (long) [opt, value] = [long[1], long[2] ?? (dyn(k + 1) ? undefined : args[k + 1])];
-      else if (a === "-C") [opt, value] = ["-C", dyn(k + 1) ? undefined : args[k + 1]];
-      else if (/^-C./.test(a)) [opt, value] = ["-C", a.slice(2)];
-      if (opt === undefined || value === undefined || value.startsWith("~") || scope.cwd === undefined) continue;
-      const at = path.resolve(scope.cwd, value);
-      starts.push(opt === "--manifest-path" ? path.dirname(at) : at);
+      if (dyn(k) || scope.cwd === undefined) continue;
+      const values = [a];
+      const eq = /^--?[^=]+=(.*)$/.exec(a);
+      if (eq) values.push(eq[1]);
+      if (/^-[^-]./.test(a)) values.push(a.slice(2));
+      for (const value of values) {
+        if (value === "" || value.startsWith("~")) continue;
+        const at = path.resolve(scope.cwd, value);
+        try {
+          starts.push(fs.statSync(at).isDirectory() ? at : path.dirname(at));
+        } catch {}
+      }
     }
     const disguised = disguisedCredentialIn(scope, starts);
     if (typeof disguised === "object") return classify(`${name} reads its default files across the project, and the walk for links to a credential meets ${disguised.unread}`);

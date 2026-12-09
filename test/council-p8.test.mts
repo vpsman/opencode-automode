@@ -893,3 +893,39 @@ test("review 8, round 56 (Opus): a default file up the tree from a tool run belo
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 57 (Sol, Opus, Sol 6.2): a directory above, walked whole, and a place any word of the call names", async () => {
+  const repo = path.join(base, "repo57");
+  const decide = async (command: string) => (await decideShell(guard, new SessionState(repo), repo, command)).effect;
+  for (const d of ["conf", "src/build/lib", "src/src", "dist/sub/src", "dist/.cargo", "build", "web/dist", "py/build", "big/build/check"]) fs.mkdirSync(path.join(repo, d), { recursive: true });
+  fs.writeFileSync(path.join(repo, "conf/.env"), "API_TOKEN=x\n");
+  fs.writeFileSync(path.join(repo, "src/Cargo.toml"), '[package]\nname = "s"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, "dist/sub/Cargo.toml"), '[package]\nname = "d"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(repo, "dist/sub/src/main.rs"), "fn main() {}\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const one = async (link: string, commands: string[]) => {
+    fs.symlinkSync(path.relative(path.dirname(path.join(repo, link)), path.join(repo, "conf/.env")), path.join(repo, link));
+    try {
+      for (const c of commands) assert.notEqual(await decide(c), "allow", `${c} (${link} -> conf/.env)`);
+    } finally {
+      fs.rmSync(path.join(repo, link), { force: true });
+    }
+  };
+  try {
+    // (Sol: an ordinary directory above, cut by round 56's shallow read.)
+    await one("src/src/main.rs", ["cd src/build/lib && cargo build", "cd src/build/lib && cargo check"]);
+    // (Opus: a default file below a passed-over directory above.)
+    await one("dist/.cargo/config.toml", ["cd dist/sub && cargo build", "cd dist/sub && cargo metadata --no-deps", "cd dist && cargo build --manifest-path sub/Cargo.toml"]);
+    // (Opus: a place any option names.)
+    await one("build/CMakeCache.txt", ["cmake --build build", "cmake --build=build", "cmake -B build", "cmake -Bbuild", "cmake -S . -B build"]);
+    await one("web/dist/tsconfig.json", ["tsc -p web/dist", "tsc --pretty -p web/dist", "tsc --pretty --project=web/dist", "tsc -p web/dist/tsconfig.json"]);
+    await one("py/build/pyproject.toml", ["uv run --project py/build pytest", "uv lock --project=py/build"]);
+    // (Plain trees allow.)
+    for (const c of ["cd src/build/lib && cargo build", "cd dist/sub && cargo build", "cmake --build build", "tsc -p web/dist"]) assert.equal(await decide(c), "allow", c);
+    // (Sol 6.2: a start named twice is walked once.)
+    for (let i = 0; i < 10010; i++) fs.writeFileSync(path.join(repo, "big/build/check", `f${i}`), "");
+    for (const c of ["cd big/build/check && make", "cd big/build/check && make -C ."]) assert.equal(await decide(c), "allow", c);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
