@@ -1050,3 +1050,28 @@ test("review 8, round 61 (Opus): a short-option cluster's attached place, node -
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 62 (Opus): rustc, rustup's proxy, reads rust-toolchain.toml up the tree", async () => {
+  const repo = path.join(base, "repo62");
+  const by = async (command: string) => {
+    const d = await decideShell(guard, new SessionState(repo), repo, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of ["conf", "sub"]) fs.mkdirSync(path.join(repo, d), { recursive: true });
+  fs.writeFileSync(path.join(repo, "conf/.env"), "AWS_SECRET_ACCESS_KEY=x\n");
+  fs.writeFileSync(path.join(repo, "main.rs"), "fn main() {}\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    for (const link of ["rust-toolchain.toml", "rust-toolchain"]) {
+      fs.symlinkSync("conf/.env", path.join(repo, link));
+      try {
+        for (const c of ["rustc --version", "rustc -V", "rustc -vV", "rustc main.rs", "rustc --print sysroot", "cd sub && rustc -V"]) assert.equal(await by(c), "ask rules", `${c} (${link} -> conf/.env)`);
+      } finally {
+        fs.rmSync(path.join(repo, link), { force: true });
+      }
+    }
+    for (const c of ["rustc --version", "rustc main.rs"]) assert.equal((await decideShell(guard, new SessionState(repo), repo, c)).effect, "allow", c);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

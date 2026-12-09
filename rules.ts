@@ -7453,7 +7453,10 @@ const isDirAt = (p: string) => {
 // finds is an ask whatever else the call holds: an earlier return to the decider, a glob in a directory part, `cargo
 // test -- src/*/x`, a `~` word, `npm test -- ~/x`, `prettier --no-ignore`, `make -C s?b`, made the firm ask a model's call.)
 function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean, glob: (k: number) => boolean): Verdict | undefined {
-  if (!scope.root || /^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+|rustc|ccache|shellcheck|shfmt)$/.test(name)) return undefined;
+  // (Round 62, Opus: but rustc, which is rustup's proxy, and reads `rust-toolchain.toml` or `rust-toolchain` from where it
+  // runs up to `/` before every call, `rustc --version` too, quoting a line it cannot parse (reproduced with rustup
+  // 1.29.3): walked as cargo is.)
+  if (!scope.root || /^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+|ccache|shellcheck|shfmt)$/.test(name)) return undefined;
   // (Round 57, Opus: and every place a word of the call names under such a name, whatever the option, `cmake --build
   // build`, `cmake -Bbuild`, `tsc -p web/dist` (reproduced with TypeScript 5.9.3), `uv run --project build/lib`: a word,
   // an option's value after `=`, or a short option's attached value, that names an existing directory, or a file's

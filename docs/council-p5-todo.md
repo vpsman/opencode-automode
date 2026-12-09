@@ -419,6 +419,11 @@ one more spelling.
   after each letter of a cluster is read. `node --test` never walked (node 24 printed a linked test file); now walked,
   and `python -m compileall` too. Round 60 dropped the root walk where the call's directory is unknown, `cd "$D" &&
   make -p`; the words are not read there, the root is walked. Left: a chain of more than four `-C`s is not followed.
+- Round 62 (Opus 8, GPT-6.1 Sol 10). Opus: rustc is rustup's proxy, which reads `rust-toolchain.toml` or
+  `rust-toolchain` from where it runs up to `/` before every call and quotes a line it cannot parse, `rustc --version`
+  with a linked one printed the key (rustup 1.29.3); the walk left rustc out with the C compilers. Now walked as cargo.
+  Left (non-blocking): shellcheck's `.shellcheckrc` and shfmt's `.editorconfig` (not shown to quote a malformed file);
+  pyenv, asdf and mise shims reading `.python-version` and `.tool-versions` (round 155's shim note).
 
 ## Review 7: closed before its first round (main 9b29418)
 

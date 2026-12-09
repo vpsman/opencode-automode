@@ -981,7 +981,8 @@ message), which is why pushes and ssh use deterministic rules instead.
   later, once a walk reaches them. The layout record holds one open descriptor per git
   directory for the length of the session.
 - **Project tools walk the project again.** A project tool (make, cargo, npm, go, tsc and the
-  rest, not the compilers; `node --test` and `python -m pytest` and the like too) reads default files up and down the tree and quotes them in its
+  rest, and rustc, rustup's proxy, but not the C compilers; `node --test` and `python -m pytest`
+  and the like too) reads default files up and down the tree and quotes them in its
   errors, so the rules walk the project for a link, whatever its own name, that leads to a
   credential (`Cargo.toml -> ~/other/.env`, `.npmrc -> certs/server.key`): that asks, whatever else
   the call holds that would send it to the model. The walk passes over `.git`,
