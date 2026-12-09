@@ -564,6 +564,11 @@ one more spelling.
   `go tool doc example.com/m/build/pkg` resolves and parses the package as `go doc` does. A `-C` before `go tool`'s name
   is the decider's, `go tool doc`'s words are package words, and (Opus's note) one of go's own names is a package where
   a `go.mod` above declares a tool of that name.
+- Round 89 (Opus 10, GPT-6.1 Sol 10). Opus's notes, left open by the maintainer's decision: Python test runners enter
+  passed-over directories (`python3 -m unittest discover` any package, `build/` too; pytest `target/`, `out/`,
+  `coverage/`), the README's known gap; `goModDeclaresTool` misses a quoted tool path and a `/vN` suffix (moot while
+  go runs its own tool first); `go mod tidy`/`vendor` load every main-module package (likely silent); `go doc -http`
+  fetches pkgsite (the known network gap).
 
 ## Review 7: closed before its first round (main 9b29418)
 
