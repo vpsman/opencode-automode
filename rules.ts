@@ -7405,7 +7405,10 @@ function plainIgnoreFile(p: string): boolean {
     return false;
   }
 }
-function gitIgnoreVerdict(p: string): "ignored" | "whitelisted" | undefined {
+// (Round 79, Mythos's note: the repository's top and its `core.excludesFile` scope are asked once per repository in a
+// walk, not for each passed-over directory.)
+type RepoFacts = { top?: string; excludesOk: boolean };
+function gitIgnoreVerdict(p: string, memo: Map<string, RepoFacts> = new Map()): "ignored" | "whitelisted" | undefined {
   const dir = path.dirname(p);
   const out = gitSafeRun(dir, ["check-ignore", "-v", "-n", "-z", "--stdin"], `${path.basename(p)}\0`);
   if (out === undefined) return undefined;
@@ -7418,8 +7421,6 @@ function gitIgnoreVerdict(p: string): "ignored" | "whitelisted" | undefined {
   // `Build/` or `excludesFile = ../ex` (reproduced with rg 14.1.1 and git 2.47.3).)
   if (!source || path.isAbsolute(source) || (path.basename(source) !== ".gitignore" && source !== ".git/info/exclude") || source.split("/").includes("..")) return undefined;
   if (pattern.replace(/^\/|\/$/g, "") !== path.basename(p)) return undefined;
-  const top = gitSafeRun(dir, ["rev-parse", "--show-toplevel"])?.replace(/\n$/, "");
-  if (!top) return undefined;
   let nearest: string | undefined;
   for (let d = dir; ; d = path.dirname(d)) {
     try {
@@ -7429,6 +7430,15 @@ function gitIgnoreVerdict(p: string): "ignored" | "whitelisted" | undefined {
     } catch {}
     if (path.dirname(d) === d) break;
   }
+  if (nearest === undefined) return undefined;
+  let facts = memo.get(nearest);
+  if (facts === undefined) {
+    const scope = gitSafeRun(dir, ["config", "--show-scope", "--get", "core.excludesFile"]);
+    facts = { top: gitSafeRun(dir, ["rev-parse", "--show-toplevel"])?.replace(/\n$/, "") || undefined, excludesOk: scope !== undefined && (scope.trim() === "" || /^global\t/.test(scope)) };
+    memo.set(nearest, facts);
+  }
+  const top = facts.top;
+  if (!top) return undefined;
   let same = false;
   try {
     same = nearest !== undefined && fs.realpathSync(nearest) === fs.realpathSync(top);
@@ -7446,8 +7456,7 @@ function gitIgnoreVerdict(p: string): "ignored" | "whitelisted" | undefined {
     } catch {}
     if (!inside) return undefined;
   }
-  const scope = gitSafeRun(dir, ["config", "--show-scope", "--get", "core.excludesFile"]);
-  if (scope === undefined || (scope.trim() !== "" && !/^global\t/.test(scope))) return undefined;
+  if (!facts.excludesOk) return undefined;
   return plainIgnoreFile(path.join(top, source)) ? "ignored" : undefined;
 }
 // Whether an ignore file a searcher reads in `dir` or any directory above it holds a `!` line, which can take a
@@ -7505,10 +7514,11 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: fa
   // `$O/build/Makefile` (reproduced with make): a start is taken in whichever of them holds it, up to its top.)
   const places = stack.slice();
   const whitelistMemo = new Map<string, boolean>();
+  const repoMemo = new Map<string, RepoFacts>();
   const searcherEnters = (p: string, name: string, how: { hidden: boolean; noIgnore: boolean; takeBack: boolean }): boolean => {
     if (how.takeBack) return true;
     if (ignoreWhitelistAbove(path.dirname(p), whitelistMemo)) return true;
-    const git = gitIgnoreVerdict(p);
+    const git = gitIgnoreVerdict(p, repoMemo);
     if (git === "whitelisted") return true;
     return (!name.startsWith(".") || how.hidden) && (how.noIgnore || git !== "ignored");
   };
@@ -7639,6 +7649,53 @@ const isDirAt = (p: string) => {
 // (Review 8, round 59, Opus: the project walk runs before a project tool's other checks, and a link to a credential it
 // finds is an ask whatever else the call holds: an earlier return to the decider, a glob in a directory part, `cargo
 // test -- src/*/x`, a `~` word, `npm test -- ~/x`, `prettier --no-ignore`, `make -C s?b`, made the firm ask a model's call.)
+// The words a brace pattern stands for, `{src,dist}/**/*.js`, or undefined past a nesting or many alternatives.
+function braceAlternatives(word: string): string[] | undefined {
+  const m = /\{([^{}]*)\}/.exec(word);
+  // (A brace with no partner, or none with a comma, bash leaves as it stands.)
+  if (!m) return [word];
+  if (!m[1].includes(",")) return braceAlternatives(word.slice(0, m.index) + m[1] + word.slice(m.index + m[0].length));
+  const out: string[] = [];
+  for (const alt of m[1].split(",")) {
+    const more = braceAlternatives(word.slice(0, m.index) + alt + word.slice(m.index + m[0].length));
+    if (more === undefined || out.length + more.length > 64) return undefined;
+    out.push(...more);
+  }
+  return out;
+}
+// A passed-over directory, `dist`, `build`, at any depth under `dir`, through links too, or undefined; a tree too large
+// to search counts as holding one.
+function passedOverUnder(dir: string): string | undefined {
+  let budget = 20000;
+  const seen = new Set<string>();
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop()!;
+    let real: string;
+    try {
+      real = fs.realpathSync(d);
+    } catch {
+      continue;
+    }
+    if (seen.has(real)) continue;
+    seen.add(real);
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(real, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (--budget < 0) return `a tree too large to search under ${dir}`;
+      if (e.name === ".git") continue;
+      const p = path.join(d, e.name);
+      if (!(e.isDirectory() || (e.isSymbolicLink() && isDirAt(p)))) continue;
+      if (DISGUISE_WALK_SKIP.test(e.name)) return p;
+      stack.push(p);
+    }
+  }
+  return undefined;
+}
 function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean, glob: (k: number) => boolean): Verdict | undefined {
   // (Round 62, Opus: but rustc, which is rustup's proxy, and reads `rust-toolchain.toml` or `rust-toolchain` from where it
   // runs up to `/` before every call, `rustc --version` too, quoting a line it cannot parse (reproduced with rustup
@@ -7664,7 +7721,9 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
     const before = dirs.length;
     for (const from of dirs.slice()) {
       for (const [k, a] of args.entries()) {
-        if (dyn(k)) continue;
+        // (Round 79, Mythos: the parser fills `$HOME` in and keeps the word run-time, `rg -n TODO "$HOME/sib"` (reproduced
+        // with rg 14.1.1): a run-time word is passed over only while it still holds an expansion.)
+        if (dyn(k) && /[$`]/.test(a)) continue;
         const bare = a.replace(/\/$/, "");
         // (A plain directory part that is no directory here matches nothing: bash keeps the word, a pytest node id,
         // `tests/x.py::T[p1]`, as it stands.)
@@ -7677,6 +7736,35 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
         const values = [...matched];
         const eq = /^--?[^=]+=(.*)$/.exec(a);
         if (eq) values.push(eq[1]);
+        // (Round 79, Mythos: a glob bash leaves, quoted, the tool expands itself, and reads the default files beside what
+        // it matches, `prettier --check "dist/**/*.js"` with `dist/js/.prettierrc` a link to a credential: its plain
+        // leading directory, for each brace alternative, is a start; where the pattern goes on past one more part,
+        // `**`, a passed-over directory under that start is the decider's.)
+        // (A searcher expands no glob of its own among its paths; its patterns are no places.)
+        if (!glob(k) && !/^(rg|fd|fdfind|tokei)$/.test(name)) {
+          for (const v of [...values]) {
+            if (!/[*?[{]/.test(v) || v.startsWith("-")) continue;
+            const alts = braceAlternatives(v);
+            if (alts === undefined) {
+              unplaced ??= `${name} is given ${a}, a glob it expands to places the walk for links to a credential does not name`;
+              continue;
+            }
+            for (const alt of alts) {
+              const parts = alt.split("/");
+              const g = parts.findIndex((part) => /[*?[]/.test(part));
+              if (g < 0) {
+                values.push(alt);
+                continue;
+              }
+              const lead = parts.slice(0, g).join("/") || (alt.startsWith("/") ? "/" : ".");
+              values.push(lead);
+              if (parts.length - g > 1 || parts[g].includes("**")) {
+                const deep = passedOverUnder(path.isAbsolute(lead) ? lead : `${from}/${lead}`);
+                if (deep !== undefined) unplaced ??= `${name} is given ${a}, a glob it expands that may reach ${deep}, which the walk for links to a credential passes over`;
+              }
+            }
+          }
+        }
         // (Round 61, Opus, the maintainer's decision: a short-option cluster's value may start after any of its letters,
         // `make -pCbuild`, `make -sCsrc -f ../build/Makefile -p`, `-sf../build/Makefile` (reproduced with make 4.4.1):
         // the text after each letter is read.)

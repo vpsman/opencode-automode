@@ -1000,7 +1000,9 @@ message), which is why pushes and ssh use deterministic rules instead.
   it names, `make -C src -f ../build/Makefile`), and each of those names above it, in the project or an
   `allowedPaths` directory, which are walked
   whole (a glob is read as the names it matches, as bash does; one in a directory part, or a
-  place under `~`, goes to the model); a disguised link elsewhere inside one of those is not seen. It is a walk of its
+  place under `~`, goes to the model; a quoted glob the tool expands itself, `"dist/**/*.js"`, names
+  its plain leading directory, and goes to the model where it may reach a passed-over directory
+  below that); a disguised link elsewhere inside one of those is not seen. It is a walk of its
   own, and follows a link to a directory (one of those, or outside the project and
   `allowedPaths`, but not `/proc`, `/sys` or `/dev`) into it, each directory once; past 20,000
   entries the call goes to the model (a link to a directory above the project, say).

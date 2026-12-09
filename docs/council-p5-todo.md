@@ -511,6 +511,15 @@ one more spelling.
 - Round 78 (Opus 10, GPT-6.1 Sol 10). Notes, not blocking: `uCount` counts a `u` in an attached pattern, `rg -euu`
   (an over-ask), and not one in a value-taking cluster beside another `-u`, `rg -u -uEutf-8 --ignore` (a spelling no
   agent writes); `rg -uu` without a later `--ignore` reads no ignore files (round 77's asks there are over-asks).
+- Round 79, the Mythos gate (7). F1: the parser fills `$HOME` in and keeps the word run-time, and the walk passed over
+  every run-time word, `rg -n TODO "$HOME/sib"`, `tsc -p "$HOME/proj/dist"` (reproduced with rg 14.1.1 and rustfmt):
+  a run-time word is now passed over only while it still holds an expansion. F2: a quoted glob the tool expands itself,
+  `prettier --check "dist/**/*.js"` with `dist/js/.prettierrc` a link to a credential, named no start: its plain
+  leading directory, for each brace alternative, is now a start, and where the pattern goes on past one more part
+  (`**`, `dist/*/a.js`) a passed-over directory under that start is the decider's (not for rg, fd, tokei, which expand
+  no glob among their paths). Mythos's note: a searcher's walk asked git three times for each passed-over directory
+  (about 7.5 s in a 150-package workspace); the repository's top and `core.excludesFile` scope are now asked once per
+  repository in a walk.
 
 ## Review 7: closed before its first round (main 9b29418)
 

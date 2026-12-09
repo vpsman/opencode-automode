@@ -10,7 +10,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_ASK, decideShell, SessionState, takeMoment, type Guard } from "../decide.ts";
 SessionState.moment = takeMoment;
-import { compileRules, walkCrossesLink } from "../rules.ts";
+import { compileRules, walkCrossesLink, within } from "../rules.ts";
 import { DEFAULT_CLASSIFIER } from "../kev.ts";
 
 assert.ok(process.env.GIT_CONFIG_GLOBAL?.startsWith(os.homedir()), "run through test/run.mjs, which supplies a throwaway $HOME");
@@ -1602,5 +1602,58 @@ test("review 8, round 77 (Sol): rg's -u counted across its words", async () => {
     for (const c of ["rg -uu TODO", "rg -u -u TODO", "rg -nuu TODO", "rg -un -u TODO", "rg --hidden TODO", "rg -uuu TODO"]) assert.equal(await by(c), "ask rules", c);
   } finally {
     for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("review 8, round 79 (Mythos gate): a $HOME word starts the walk, and a quoted glob the tool expands its leading directory", async () => {
+  const repo = path.join(base, "repo79");
+  const cred = path.join(base, "cred79");
+  const sib = path.join(base, "sib79");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "build"), path.join(repo, "dist/js"), path.join(repo, "src/lib"), sib, cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "a.txt"), "TODO\n");
+  fs.writeFileSync(path.join(repo, "dist/js/a.js"), "x\n");
+  fs.writeFileSync(path.join(repo, "src/lib/b.js"), "x\n");
+  fs.writeFileSync(path.join(repo, "package.json"), "{}\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  fs.writeFileSync(path.join(repo, ".gitignore"), "build/\ndist/\n");
+  const home = os.homedir();
+  const viaHome = (p: string) => (within(p, home) ? `"$HOME/${path.relative(home, p)}"` : undefined);
+  try {
+    // ($HOME, where the base lies under it.)
+    const hs = viaHome(sib);
+    if (hs !== undefined) {
+      fs.symlinkSync("../cred79/.env", path.join(sib, ".ignore"));
+      try {
+        for (const c of [`rg -n TODO ${hs}`, `fd -e txt . ${hs}`, `tokei ${hs}`]) assert.equal(await by(c), "ask rules", c);
+      } finally {
+        fs.rmSync(path.join(sib, ".ignore"));
+      }
+      for (const c of [`rg -n TODO ${hs}`]) assert.equal(await by(c), "allow rules", `${c} with nothing linked`);
+      fs.symlinkSync("../../cred79/.env", path.join(repo, "build/.ignore"));
+      try {
+        assert.equal(await by(`rg -n TODO ${viaHome(path.join(repo, "build"))}`), "ask rules", "$HOME into build");
+      } finally {
+        fs.rmSync(path.join(repo, "build/.ignore"));
+      }
+    }
+    // (A quoted glob the tool expands.)
+    fs.symlinkSync("../../../cred79/.env", path.join(repo, "dist/js/.prettierrc"));
+    try {
+      for (const c of ['prettier --check "dist/**/*.js"', 'prettier --check "dist/js/**/*.js"', 'prettier --check "{src,dist}/**/*.js"', 'eslint "dist/**/*.js"', "prettier --check 'dist/*/a.js'"]) {
+        const d = await decideShell(guard, new SessionState(repo), repo, c);
+        assert.notEqual(d.effect, "allow", `${c}: ${d.reason}`);
+      }
+    } finally {
+      fs.rmSync(path.join(repo, "dist/js/.prettierrc"));
+    }
+    // (Controls: a glob under a directory with nothing passed over in it.)
+    for (const c of ['prettier --check "src/**/*.js"', 'eslint "src/lib/*.js"', "prettier --check src/lib/b.js"]) assert.equal(await by(c), "allow rules", `${c} control`);
+  } finally {
+    for (const d of [repo, cred, sib]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
