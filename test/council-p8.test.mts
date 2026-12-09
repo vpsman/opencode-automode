@@ -1413,3 +1413,64 @@ test("review 8, round 71 (Opus; the maintainer's decision): git's verdict stands
     for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 72 (Opus): rg's config file, fd's global ignore file, and git's verdict only from the files rg reads alike", async () => {
+  const repo = path.join(base, "repo72");
+  const cred = path.join(base, "cred72");
+  const out = path.join(base, "out72");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "build"), path.join(repo, ".pytest_cache"), cred, path.join(out, "fd")]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "a.txt"), "TODO\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  fs.symlinkSync("../../cred72/.env", path.join(repo, "build/.ignore"));
+  fs.symlinkSync("../../cred72/.env", path.join(repo, ".pytest_cache/.ignore"));
+  const gi = path.join(repo, ".gitignore");
+  const env = (name: string, value: string | undefined) => {
+    const was = process.env[name];
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+    return () => {
+      if (was === undefined) delete process.env[name];
+      else process.env[name] = was;
+    };
+  };
+  try {
+    fs.writeFileSync(gi, "build/\n");
+    for (const c of ["rg -n TODO", "fd a"]) assert.equal(await by(c), "allow rules", `${c} control`);
+    // (rg's config file, wherever it is.)
+    fs.writeFileSync(path.join(out, "ripgreprc"), "--hidden\n");
+    let undo = env("RIPGREP_CONFIG_PATH", path.join(out, "ripgreprc"));
+    try {
+      assert.equal(await by("rg -n TODO"), "ask rules");
+      assert.equal(await by("fd a"), "allow rules", "fd does not read it");
+    } finally {
+      undo();
+    }
+    // (fd's global ignore file.)
+    fs.writeFileSync(path.join(out, "fd/ignore"), "!.pytest_cache/\n");
+    undo = env("XDG_CONFIG_HOME", out);
+    try {
+      assert.equal(await by("fd a"), "ask rules");
+    } finally {
+      undo();
+    }
+    // (git's verdict counts only for the name itself, from a .gitignore or the repository's own exclude file.)
+    fs.writeFileSync(gi, "Build/\n");
+    execFileSync("git", ["-C", repo, "config", "core.ignorecase", "true"]);
+    for (const c of ["rg -n TODO", "fd a"]) assert.equal(await by(c), "ask rules", `${c} with core.ignorecase`);
+    execFileSync("git", ["-C", repo, "config", "--unset", "core.ignorecase"]);
+    fs.writeFileSync(gi, "");
+    fs.writeFileSync(path.join(out, "ex"), "build/\n");
+    execFileSync("git", ["-C", repo, "config", "core.excludesFile", path.join(out, "ex")]);
+    assert.equal(await by("rg -n TODO"), "ask rules", "repository core.excludesFile");
+    execFileSync("git", ["-C", repo, "config", "--unset", "core.excludesFile"]);
+    fs.writeFileSync(path.join(repo, ".git/info/exclude"), "build/\n");
+    assert.equal(await by("rg -n TODO"), "allow rules", "the repository's own exclude file");
+  } finally {
+    for (const d of [repo, cred, out]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

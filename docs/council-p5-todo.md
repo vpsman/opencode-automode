@@ -477,6 +477,13 @@ one more spelling.
   a plain name (`build/`, `/node_modules`) from a file of printable ASCII lines with no trailing space, in the repository
   whose top is the nearest directory above holding a `.git`; anything else is walked. A `tokei.toml` or `.tokeirc` where
   tokei runs, in the home directory or in the config directory, walks every passed-over directory.
+- Round 72 (Opus 8, GPT-6.1 Sol 10). Opus: rg reads its options, `--hidden` among them, from the file
+  `RIPGREP_CONFIG_PATH` names; and git's verdict still leaned on settings rg does not read, `core.ignorecase` (`Build/`)
+  and a repository's `core.excludesFile` (reproduced with rg 14.1.1 and git 2.47.3). With `RIPGREP_CONFIG_PATH` set, or
+  fd's own ignore file in the config directory, every passed-over directory is walked; git's "ignored" now counts only
+  from a `.gitignore` in the worktree or its own `.git/info/exclude` (a `.git` directory), for a pattern that is the
+  directory's name byte for byte. Opus's note, not blocking: other tools on the `ignore` crate (`ruff check`) read
+  `.ignore` files in directories the walk passes over by name.
 
 ## Review 7: closed before its first round (main 9b29418)
 

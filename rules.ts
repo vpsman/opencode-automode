@@ -7405,7 +7405,11 @@ function gitIgnoreVerdict(p: string): "ignored" | "whitelisted" | undefined {
   const [source, , pattern] = out.split("\0");
   if (!pattern) return undefined;
   if (pattern.startsWith("!")) return "whitelisted";
-  if (!source || !/^\/?[A-Za-z0-9._-]+\/?$/.test(pattern)) return undefined;
+  // (Round 72, Opus: and only from a `.gitignore` in the worktree or its own `.git/info/exclude`, for a pattern that is
+  // the directory's name byte for byte, as rg reads neither `core.ignorecase` nor a repository's `core.excludesFile`,
+  // `Build/` or `excludesFile = ../ex` (reproduced with rg 14.1.1 and git 2.47.3).)
+  if (!source || path.isAbsolute(source) || (path.basename(source) !== ".gitignore" && source !== ".git/info/exclude") || source.split("/").includes("..")) return undefined;
+  if (pattern.replace(/^\/|\/$/g, "") !== path.basename(p)) return undefined;
   const top = gitSafeRun(dir, ["rev-parse", "--show-toplevel"])?.replace(/\n$/, "");
   if (!top) return undefined;
   let nearest: string | undefined;
@@ -7422,7 +7426,8 @@ function gitIgnoreVerdict(p: string): "ignored" | "whitelisted" | undefined {
     same = nearest !== undefined && fs.realpathSync(nearest) === fs.realpathSync(top);
   } catch {}
   if (!same) return undefined;
-  return plainIgnoreFile(path.isAbsolute(source) ? source : path.join(top, source)) ? "ignored" : undefined;
+  if (source === ".git/info/exclude" && !isDirAt(path.join(top, ".git"))) return undefined;
+  return plainIgnoreFile(path.join(top, source)) ? "ignored" : undefined;
 }
 // Whether an ignore file a searcher reads in `dir` or any directory above it holds a `!` line, which can take a
 // directory back in whatever else leaves it out. Only a plain file of reasonable size is read; any other, a FIFO, a
@@ -7695,7 +7700,12 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
   // (Round 71, Opus: tokei reads `hidden` and `no_ignore*` from a `tokei.toml` or `.tokeirc` where it runs, in the home
   // directory and in the config directory: with one there, every passed-over directory is walked.)
   const tokeiConfig = name === "tokei" && [scope.cwd, os.homedir(), process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")].some((d) => d !== undefined && ["tokei.toml", ".tokeirc"].some((f) => fs.existsSync(path.join(d, f))));
-  const takeBack = tokeiConfig || args.some((a) => /^--(glob|iglob|ignore-file)(=|$)/.test(a) || /^-[A-Za-z0-9.]*g/.test(a));
+  // (Round 72, Opus: rg reads its options from the file `RIPGREP_CONFIG_PATH` names, `--hidden` among them; and fd its
+  // own ignore file in the config directory: with either, every passed-over directory is walked.)
+  const configDir = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  const rgConfig = name === "rg" && process.env.RIPGREP_CONFIG_PATH !== undefined;
+  const fdConfig = (name === "fd" || name === "fdfind") && fs.existsSync(path.join(configDir, "fd", "ignore"));
+  const takeBack = tokeiConfig || rgConfig || fdConfig || args.some((a) => /^--(glob|iglob|ignore-file)(=|$)/.test(a) || /^-[A-Za-z0-9.]*g/.test(a));
   const disguised = disguisedCredentialIn(scope, starts, searcher ? { hidden, noIgnore, takeBack } : false);
   if (typeof disguised === "string") return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
   if (unplaced !== undefined) return classify(unplaced);
