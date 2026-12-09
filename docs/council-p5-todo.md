@@ -447,6 +447,13 @@ one more spelling.
   with `.gitignore -> ../sib/.env` (rg 14.1.1; main 9b29418 allows too); fd reads its ignore files the same way. Now
   rg and fd run the project walk. Opus's note: a runner's options before `--test` or `-m`, `node --no-warnings --test`,
   `python3 -u -m pytest`, made the walk's firm ask a model's call; the walk now looks past them.
+- Round 67 (Opus 8, GPT-6.1 Sol 10). Opus: round 66 walked the project only, but rg reads `.ignore` and `.rgignore`
+  in every directory it searches and above it, outside any repository too, `rg -n TODO ../sib` with `../sib/.ignore` a
+  link to a credential (rg 14.1.1 printed it), and in a session with no root it never walked. Now for rg, fd and
+  tokei (Opus's note: the same ignore library, `.tokeignore`) each searched directory is walked wherever it is, with no
+  root too, and the ignore files in every directory above it up to `/` are read. Opus's and Sol's note: a runner's
+  option with a separate value, `python3 -W default -m pytest`, `node --test-reporter spec --test`, hid the firm ask;
+  `--test` and `-m <tool>` now count wherever they stand (an over-ask only where the walk finds a link to a credential).
 
 ## Review 7: closed before its first round (main 9b29418)
 

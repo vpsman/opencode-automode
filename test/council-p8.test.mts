@@ -1182,3 +1182,38 @@ test("review 8, round 66 (Opus): ripgrep's and fd's ignore files through a link,
     fs.rmSync(sib, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 67 (Opus, Sol): a searcher's ignore files outside the project, above it and with no root, and a runner's options with values", async () => {
+  const repo = path.join(base, "repo67");
+  const sib = path.join(base, "sib67");
+  const cred = path.join(base, "cred67");
+  const by = async (command: string, session = repo, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(session), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "src"), path.join(repo, "tests"), path.join(sib, "d"), cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(sib, "a.txt"), "TODO\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    fs.symlinkSync("../cred67/.env", path.join(sib, ".ignore"));
+    for (const c of ["rg -n TODO ../sib67", "cd ../sib67 && rg -n TODO", `rg -n TODO ${sib}`, "fd a ../sib67", "rg -l TODO ../sib67 | head", "rg TODO ../sib67/d", "tokei ../sib67"]) assert.equal(await by(c), "ask rules", c);
+    // (A session with no project root, from $HOME.)
+    for (const c of ["rg -n TODO", "fd a"]) assert.equal(await by(c, os.homedir(), sib), "ask rules", `${c} (no root)`);
+    fs.rmSync(path.join(sib, ".ignore"));
+    // (tokei's own ignore file in the project.)
+    fs.symlinkSync("../cred67/.env", path.join(repo, ".tokeignore"));
+    for (const c of ["tokei", "tokei src"]) assert.equal(await by(c), "ask rules", c);
+    fs.rmSync(path.join(repo, ".tokeignore"));
+    // (A runner's options with a separate value.)
+    fs.symlinkSync("../../cred67/.env", path.join(repo, "tests/conftest.py"));
+    for (const c of ["node --test-reporter spec --test", "python3 -W default -m pytest", "python3 -X dev -m pytest", "node --stack-size 100 --test"]) assert.equal(await by(c), "ask rules", c);
+    fs.rmSync(path.join(repo, "tests/conftest.py"));
+    for (const c of ["rg -n TODO ../sib67", "fd a ../sib67", "rg TODO src"]) {
+      const d = await decideShell(guard, new SessionState(repo), repo, c);
+      assert.equal(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+  } finally {
+    for (const d of [repo, sib, cred]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

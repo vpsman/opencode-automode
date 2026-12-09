@@ -5089,14 +5089,16 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     // `node --test` with `test/b.test.js -> ../conf/.env` (reproduced with node 24); and `python -m compileall`, which
     // quotes the file it cannot compile.)
     // (Round 66, Opus's note: past the runner's own options, `node --no-warnings --test`, `python3 -u -m pytest`.)
-    const m = /^python3?(\.\d+)?$/.test(name) ? args.findIndex((a) => !/^-[A-Za-z]+$/.test(a) || a === "-m") : -1;
-    const asModule = m >= 0 && args[m] === "-m" && /^(pytest|unittest|ruff|mypy|black|isort|build|compileall)$/.test(args[m + 1] ?? "");
-    const t = name === "node" ? args.findIndex((a) => !a.startsWith("-") || a === "--test") : -1;
-    const nodeTest = t >= 0 && args[t] === "--test";
+    // (Round 67, Opus, Sol: an option's separate value before them too, `python3 -W default -m pytest`, `node
+    // --test-reporter spec --test`: wherever they stand, an over-ask only where the walk finds a link to a credential.)
+    const m = /^python3?(\.\d+)?$/.test(name) ? args.findIndex((a, k) => a === "-m" && /^(pytest|unittest|ruff|mypy|black|isort|build|compileall)$/.test(args[k + 1] ?? "")) : -1;
+    const asModule = m >= 0;
+    const t = name === "node" ? args.indexOf("--test") : -1;
+    const nodeTest = t >= 0;
     // (Round 66, Opus: and ripgrep and fd, which read `.gitignore`, `.ignore` and `.rgignore` or `.fdignore` in every
     // directory they search and up to the repository's top, through a link, and print a line that is no glob whole,
     // `rg -n TODO src` with `.gitignore -> ../sib/.env` (reproduced with rg 14.1.1).)
-    const searcher = /^(rg|fd|fdfind)$/.test(name);
+    const searcher = /^(rg|fd|fdfind|tokei)$/.test(name);
     const walk = PROJECT_TOOLS.has(name) || searcher ? projectToolWalk(name, args, scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${args[m + 1]}`, args.slice(m + 2), scope, (k) => dyn(k + m + 2), (k) => globAt(k + m + 2)) : nodeTest ? projectToolWalk("node --test", args.slice(t + 1), scope, (k) => dyn(k + t + 1), (k) => globAt(k + t + 1)) : undefined;
     if (walk) verdict = worst(verdict, walk);
   }
@@ -7361,7 +7363,7 @@ function linkWalksProc(start: string): "proc" | "descriptor" | "loop" | undefine
   return undefined;
 }
 const DISGUISE_WALK_SKIP = /^(\.git|node_modules|target|\.venv|venv|__pycache__|dist|build|out|\.next|\.nuxt|\.tox|\.mypy_cache|\.pytest_cache|\.gradle|coverage)$/;
-function disguisedCredentialIn(scope: Scope, starts: string[] = []): string | { unread: string } | undefined {
+function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher = false): string | { unread: string } | undefined {
   const top = scope.root ?? scope.cwd;
   if (top === undefined) return undefined;
   let budget = 20000;
@@ -7380,6 +7382,25 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = []): string | { 
   // (Round 65, Opus: in an `allowedPaths` directory as in the project, `make -C $O/build -p` with a linked
   // `$O/build/Makefile` (reproduced with make): a start is taken in whichever of them holds it, up to its top.)
   const places = stack.slice();
+  // (Round 67, Opus: a searcher, rg, fd, tokei, reads `.ignore`, `.rgignore`, `.gitignore`, `.fdignore` or `.tokeignore`
+  // in every directory it searches, outside the project too, `rg -n TODO ../sib` with `../sib/.ignore` a link to a
+  // credential (reproduced with rg 14.1.1), and in each directory above one up to `/`: such a directory is walked
+  // whole, and the ignore files above it are read.)
+  if (searcher) {
+    for (const start of [scope.cwd, ...starts]) {
+      if (start === undefined) continue;
+      for (let d = start; ; d = path.dirname(d)) {
+        for (const ignore of [".ignore", ".rgignore", ".gitignore", ".fdignore", ".tokeignore"]) {
+          const p = path.join(d, ignore);
+          try {
+            if (fs.lstatSync(p).isSymbolicLink() && isSecretPath(fs.realpathSync(p))) return p;
+          } catch {}
+        }
+        if (path.dirname(d) === d) break;
+      }
+      if (!places.some((p) => within(start, p)) && isDirAt(start)) stack.push(start);
+    }
+  }
   for (const start of [scope.cwd, ...starts]) {
     const place = start === undefined ? undefined : places.find((p) => within(start, p));
     if (start === undefined || place === undefined) continue;
@@ -7467,7 +7488,8 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
   // (Round 62, Opus: but rustc, which is rustup's proxy, and reads `rust-toolchain.toml` or `rust-toolchain` from where it
   // runs up to `/` before every call, `rustc --version` too, quoting a line it cannot parse (reproduced with rustup
   // 1.29.3): walked as cargo is.)
-  if (!scope.root || /^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+|ccache|shellcheck|shfmt)$/.test(name)) return undefined;
+  const searcher = /^(rg|fd|fdfind|tokei)$/.test(name);
+  if ((!scope.root && !searcher) || /^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+|ccache|shellcheck|shfmt)$/.test(name)) return undefined;
   // (Round 57, Opus: and every place a word of the call names under such a name, whatever the option, `cmake --build
   // build`, `cmake -Bbuild`, `tsc -p web/dist` (reproduced with TypeScript 5.9.3), `uv run --project build/lib`: a word,
   // an option's value after `=`, or a short option's attached value, that names an existing directory, or a file's
@@ -7522,7 +7544,7 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
             for (const start of [fs.realpathSync(place), path.resolve(place)]) if (!starts.includes(start)) starts.push(start);
             const real = fs.realpathSync(place);
             // (Round 65, Opus: within the project or an `allowedPaths` directory, where round 64 took the project only.)
-            if (isDir && !dirs.includes(real) && (within(real, scope.root!) || scope.allowed.some((d) => within(real, d)))) dirs.push(real);
+            if (isDir && !dirs.includes(real) && ((scope.root !== undefined && within(real, scope.root)) || scope.allowed.some((d) => within(real, d)))) dirs.push(real);
           } catch {
             const place = path.dirname(at);
             if (isDirAt(place)) for (const start of [fs.realpathSync(place), path.resolve(place)]) if (!starts.includes(start)) starts.push(start);
@@ -7535,7 +7557,7 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
     // is the decider's.)
     if (pass === 15) unplaced ??= `${name} names directories through more moves than the walk for links to a credential reads`;
   }
-  const disguised = disguisedCredentialIn(scope, starts);
+  const disguised = disguisedCredentialIn(scope, starts, searcher);
   if (typeof disguised === "string") return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
   if (unplaced !== undefined) return classify(unplaced);
   if (disguised) return classify(`${name} reads its default files across the project, and the walk for links to a credential meets ${disguised.unread}`);
