@@ -4393,7 +4393,8 @@ export function codeFiles(name: string, args: string[], cwd: string | undefined)
   // `eslint -c e.mjs`, `prettier --plugin=p.mjs`, `markdownlint -r r.js`, nextest's config, is read
   // for a change time as make's `-f` is.)
   // (Round 89, Sol, Opus: past cargo's global options or a `+toolchain` too.)
-  const options = name === "cargo" && args.includes("nextest") ? CODE_FILE_OPTIONS["cargo-nextest"] : CODE_FILE_OPTIONS[name];
+  // (Review 8, round 64, Opus: an own name only, as round 43's tables, `./constructor -V` threw on the inherited one.)
+  const options = name === "cargo" && args.includes("nextest") ? CODE_FILE_OPTIONS["cargo-nextest"] : Object.hasOwn(CODE_FILE_OPTIONS, name) ? CODE_FILE_OPTIONS[name] : undefined;
   // (eslint's `-f json` is a formatter by name; a path, with a `/` or a leading `.`, is a file.)
   if (options) return options.flatMap(([short, long]) => (short ? valued(args, short, long) : valued(args, "\u0000", long)).filter((w) => !(name === "eslint" && (long === "--format" || long === "--parser") && !/^\.|\//.test(w)))).flatMap((w) => (w.startsWith("=") ? [w, w.slice(1)] : [w])).map((word) => ({ word, dir: cwd }));
   if (SHELLS.has(name)) {

@@ -1091,3 +1091,33 @@ test("review 8, round 63 (Opus): two allow-corpus entries this review sends to t
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 64 (Opus): a pytest node id's directory, a name inherited by every object, and a chain of moves past the walk's reading", async () => {
+  const repo = path.join(base, "repo64");
+  const by = async (command: string) => {
+    const d = await decideShell(guard, new SessionState(repo), repo, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of ["conf", "build/tests", "a/b/c/d/build", "sub"]) fs.mkdirSync(path.join(repo, d), { recursive: true });
+  fs.writeFileSync(path.join(repo, "conf/.env"), "API_KEY=x\n");
+  fs.writeFileSync(path.join(repo, "build/tests/test_x.py"), "def test_a(): pass\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    fs.symlinkSync("../../conf/.env", path.join(repo, "build/tests/conftest.py"));
+    for (const c of ["pytest build/tests/test_x.py::test_a", "pytest -x build/tests/test_x.py::test_a", "pytest -v -k a build/tests/test_x.py::test_a", "python3 -m pytest build/tests/test_x.py::test_a"]) assert.equal(await by(c), "ask rules", c);
+    fs.rmSync(path.join(repo, "build/tests/conftest.py"));
+    assert.equal((await decideShell(guard, new SessionState(repo), repo, "pytest build/tests/test_x.py::test_a")).effect, "allow");
+    // (Inherited names: a decision, not a throw.)
+    for (const c of ["./constructor -V", "constructor", "toString", "valueOf x", "hasOwnProperty", "__proto__ x", "isPrototypeOf"]) assert.notEqual(await by(c), "allow rules", c);
+    // (More moves than the walk reads: the decider's; `..` past the root is no move it follows.)
+    fs.mkdirSync(path.join(repo, ...Array(3).fill("x")), { recursive: true });
+    const three = await decideShell(guard, new SessionState(repo), repo, `make ${"-C x ".repeat(3)}-p`);
+    assert.equal(three.effect, "allow", three.reason);
+    // (A tree that repeats a name past the reading's bound asks, an accepted over-ask.)
+    fs.mkdirSync(path.join(repo, ...Array(17).fill("x")), { recursive: true });
+    assert.notEqual((await decideShell(guard, new SessionState(repo), repo, `make ${"-C x ".repeat(17)}-p`)).effect, "allow");
+    for (const c of ["cd sub && make -C ..", "cd a/b/c/d && make -C .. -C .. -C .. -C ..", "cd a/b/c/d && make -C ../../../.."]) assert.equal((await decideShell(guard, new SessionState(repo), repo, c)).effect, "allow", c);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

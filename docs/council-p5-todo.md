@@ -431,6 +431,13 @@ one more spelling.
   ../..` (round 43): moved out of the corpus into `council-p8.test.mts` as accepted over-asks. Left (non-blocking):
   a disguised link inside a passed-over directory (`build/leak.ts` for tsc, `dist/a.test.js` for `node --test`) is not
   seen, README's known gap.
+- Round 64 (Opus 7, GPT-6.1 Sol 10). Opus: a word that names nothing on disk was no start, so a pytest node id,
+  `pytest build/tests/test_x.py::test_a`, never walked `build/tests`, whose linked `conftest.py` pytest imports (python
+  printed the key); now an existing directory part is a start (go's `./build/...` too). And a command named like an
+  inherited property, `./constructor -V`, threw in guard.ts `codeFiles` (`CODE_FILE_OPTIONS[name]`, review 7 round 88;
+  council-p2's round 43 test failed on main too); now an own name only. Opus's note: the directory reading ended quietly
+  after four passes; now sixteen, within the project, and a reading still finding directories at the end is the
+  decider's (an accepted over-ask in a tree repeating one name past sixteen levels).
 
 ## Review 7: closed before its first round (main 9b29418)
 

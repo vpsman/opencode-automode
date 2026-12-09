@@ -7472,7 +7472,7 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
   // (Round 61, Opus: where the call runs is not known, `cd "$D" && make -p`, the words are not read, but the project is
   // walked from its root as before.)
   const dirs = scope.cwd === undefined ? [] : [scope.cwd];
-  for (let pass = 0; pass < 4; pass++) {
+  for (let pass = 0; pass < 16; pass++) {
     const before = dirs.length;
     for (const from of dirs.slice()) {
       for (const [k, a] of args.entries()) {
@@ -7500,6 +7500,9 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
           }
           if (value === "") continue;
           const at = path.isAbsolute(value) ? value : `${from}/${value}`;
+          // (Round 64, Opus: a word that names nothing on disk but whose directory is there, a pytest node id,
+          // `pytest build/tests/test_x.py::test_a`, which loads `build/tests/conftest.py`, or go's `./build/...`: that
+          // directory.)
           try {
             const isDir = fs.statSync(at).isDirectory();
             const place = isDir ? at : path.dirname(at);
@@ -7507,12 +7510,18 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
             // the tree.)
             for (const start of [fs.realpathSync(place), path.resolve(place)]) if (!starts.includes(start)) starts.push(start);
             const real = fs.realpathSync(place);
-            if (isDir && !dirs.includes(real)) dirs.push(real);
-          } catch {}
+            if (isDir && !dirs.includes(real) && within(real, scope.root!)) dirs.push(real);
+          } catch {
+            const place = path.dirname(at);
+            if (isDirAt(place)) for (const start of [fs.realpathSync(place), path.resolve(place)]) if (!starts.includes(start)) starts.push(start);
+          }
         }
       }
     }
     if (dirs.length === before) break;
+    // (Round 64, Opus's note: a loop that ends while it still finds directories, a chain of more `-C`s than it reads,
+    // is the decider's.)
+    if (pass === 15) unplaced ??= `${name} names directories through more moves than the walk for links to a credential reads`;
   }
   const disguised = disguisedCredentialIn(scope, starts);
   if (typeof disguised === "string") return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
