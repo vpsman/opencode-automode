@@ -454,6 +454,13 @@ one more spelling.
   root too, and the ignore files in every directory above it up to `/` are read. Opus's and Sol's note: a runner's
   option with a separate value, `python3 -W default -m pytest`, `node --test-reporter spec --test`, hid the firm ask;
   `--test` and `-m <tool>` now count wherever they stand (an over-ask only where the walk finds a link to a credential).
+- Round 68 (Opus 8, GPT-6.1 Sol 10). Opus: rg, fd and tokei go into `build`, `node_modules` and the other passed-over
+  directories unless an ignore file excludes them, and read the ignore files there, `rg -n TODO` with `build/.ignore` a
+  link to a credential (rg 14.1.1 printed it). The maintainer's decision: for a searcher, a passed-over directory is
+  walked unless git ignores it (`git check-ignore`, with the checks' safe settings) or the call passes `--no-ignore`,
+  `-u` or `-I`; a hidden one, `.venv`, only with `--hidden`, `-uu` or `-H`. And the ignore files above a searched
+  directory are read as the walk reads a link: through `/proc` or not resolving, the decider's. Opus's note: `-m` in a
+  cluster or attached, `python3 -Im pytest`, `-mpytest`, and `node --test=true`, now run the walk too.
 
 ## Review 7: closed before its first round (main 9b29418)
 

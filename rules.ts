@@ -30,6 +30,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 
 export type Action = "allow" | "classify" | "ask" | "deny";
 export interface Verdict {
@@ -5091,15 +5092,22 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     // (Round 66, Opus's note: past the runner's own options, `node --no-warnings --test`, `python3 -u -m pytest`.)
     // (Round 67, Opus, Sol: an option's separate value before them too, `python3 -W default -m pytest`, `node
     // --test-reporter spec --test`: wherever they stand, an over-ask only where the walk finds a link to a credential.)
-    const m = /^python3?(\.\d+)?$/.test(name) ? args.findIndex((a, k) => a === "-m" && /^(pytest|unittest|ruff|mypy|black|isort|build|compileall)$/.test(args[k + 1] ?? "")) : -1;
+    // (Round 68, Opus's note: and `-m` in a cluster or with its module attached, `-Im pytest`, `-mpytest`; `--test=true`.)
+    const MODULE_TOOL = /^(pytest|unittest|ruff|mypy|black|isort|build|compileall)$/;
+    const moduleAt = (a: string, k: number): [string, number] | undefined => {
+      const c = /^-([A-Za-z]*)m(.*)$/.exec(a);
+      return c ? (c[2] ? [c[2], k + 1] : [args[k + 1] ?? "", k + 2]) : undefined;
+    };
+    const m = /^python3?(\.\d+)?$/.test(name) ? args.findIndex((a, k) => MODULE_TOOL.test(moduleAt(a, k)?.[0] ?? "")) : -1;
     const asModule = m >= 0;
-    const t = name === "node" ? args.indexOf("--test") : -1;
+    const [moduleName, moduleRest] = asModule ? moduleAt(args[m], m)! : ["", 0];
+    const t = name === "node" ? args.findIndex((a) => a === "--test" || a.startsWith("--test=")) : -1;
     const nodeTest = t >= 0;
     // (Round 66, Opus: and ripgrep and fd, which read `.gitignore`, `.ignore` and `.rgignore` or `.fdignore` in every
     // directory they search and up to the repository's top, through a link, and print a line that is no glob whole,
     // `rg -n TODO src` with `.gitignore -> ../sib/.env` (reproduced with rg 14.1.1).)
     const searcher = /^(rg|fd|fdfind|tokei)$/.test(name);
-    const walk = PROJECT_TOOLS.has(name) || searcher ? projectToolWalk(name, args, scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${args[m + 1]}`, args.slice(m + 2), scope, (k) => dyn(k + m + 2), (k) => globAt(k + m + 2)) : nodeTest ? projectToolWalk("node --test", args.slice(t + 1), scope, (k) => dyn(k + t + 1), (k) => globAt(k + t + 1)) : undefined;
+    const walk = PROJECT_TOOLS.has(name) || searcher ? projectToolWalk(name, args, scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${moduleName}`, args.slice(moduleRest), scope, (k) => dyn(k + moduleRest), (k) => globAt(k + moduleRest)) : nodeTest ? projectToolWalk("node --test", args.slice(t + 1), scope, (k) => dyn(k + t + 1), (k) => globAt(k + t + 1)) : undefined;
     if (walk) verdict = worst(verdict, walk);
   }
   // (Review 8, round 1, Opus: a word built at run time that also holds a `$` that is text, `'t/sub/$id'"$U".test.ts`,
@@ -7363,7 +7371,15 @@ function linkWalksProc(start: string): "proc" | "descriptor" | "loop" | undefine
   return undefined;
 }
 const DISGUISE_WALK_SKIP = /^(\.git|node_modules|target|\.venv|venv|__pycache__|dist|build|out|\.next|\.nuxt|\.tox|\.mypy_cache|\.pytest_cache|\.gradle|coverage)$/;
-function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher = false): string | { unread: string } | undefined {
+// Whether git takes `p` as ignored in the repository around it, with nothing from the repository able to run code here
+// (sandbox.ts's GIT_SAFE settings and environment): false where it says no, or cannot say.
+function gitIgnores(p: string): boolean {
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1" };
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_INDEX_FILE", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_EDITOR"]) delete env[name];
+  const r = spawnSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat", "-C", path.dirname(p), "check-ignore", "-q", "--", path.basename(p)], { stdio: "ignore", timeout: 3000, env });
+  return r.status === 0;
+}
+function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: false | { hidden: boolean; noIgnore: boolean } = false): string | { unread: string } | undefined {
   const top = scope.root ?? scope.cwd;
   if (top === undefined) return undefined;
   let budget = 20000;
@@ -7386,15 +7402,34 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher = f
   // in every directory it searches, outside the project too, `rg -n TODO ../sib` with `../sib/.ignore` a link to a
   // credential (reproduced with rg 14.1.1), and in each directory above one up to `/`: such a directory is walked
   // whole, and the ignore files above it are read.)
+  let above: string | undefined;
   if (searcher) {
     for (const start of [scope.cwd, ...starts]) {
       if (start === undefined) continue;
       for (let d = start; ; d = path.dirname(d)) {
         for (const ignore of [".ignore", ".rgignore", ".gitignore", ".fdignore", ".tokeignore"]) {
           const p = path.join(d, ignore);
+          let linked = false;
           try {
-            if (fs.lstatSync(p).isSymbolicLink() && isSecretPath(fs.realpathSync(p))) return p;
+            linked = fs.lstatSync(p).isSymbolicLink();
           } catch {}
+          if (!linked) continue;
+          // (Round 68, Opus: as the walk below reads a link, through `/proc` or one that does not resolve here the
+          // decider's, `.ignore -> /proc/self/cwd/../cred/.env`, reproduced with rg 14.1.1.)
+          const walk = linkWalksProc(p);
+          if (walk === "descriptor" || walk === "loop") continue;
+          if (walk === "proc") {
+            above ??= `${p}, a link through another process's place in /proc`;
+            continue;
+          }
+          let real: string | undefined;
+          try {
+            real = fs.realpathSync(p);
+          } catch {
+            above ??= `${p}, a link that does not resolve`;
+            continue;
+          }
+          if (isSecretPath(real)) return p;
         }
         if (path.dirname(d) === d) break;
       }
@@ -7465,13 +7500,16 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher = f
           seen.add(real);
           stack.push(real);
         }
-      } else if (e.isDirectory() && !DISGUISE_WALK_SKIP.test(e.name) && !seen.has(p)) {
+      // (Round 68, Opus, the maintainer's decision: a searcher goes into a passed-over directory, `build`, `node_modules`,
+      // unless git ignores it, or a hidden one, `.venv`, with `--hidden`, and reads the ignore files there, `rg -n TODO`
+      // with `build/.ignore` a link to a credential (reproduced with rg 14.1.1): such a directory is walked for it.)
+      } else if (e.isDirectory() && !seen.has(p) && (!DISGUISE_WALK_SKIP.test(e.name) || (searcher && e.name !== ".git" && (!e.name.startsWith(".") || searcher.hidden) && (searcher.noIgnore || !gitIgnores(p))))) {
         seen.add(p);
         stack.push(p);
       }
     }
   }
-  return undefined;
+  return above === undefined ? undefined : { unread: above };
 }
 
 const isDirAt = (p: string) => {
@@ -7557,7 +7595,10 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
     // is the decider's.)
     if (pass === 15) unplaced ??= `${name} names directories through more moves than the walk for links to a credential reads`;
   }
-  const disguised = disguisedCredentialIn(scope, starts, searcher);
+  // (Round 68: what makes a searcher go into a hidden directory, or past the ignore files, as each reads its options.)
+  const hidden = args.some((a) => /^--(hidden|unrestricted)$/.test(a) || /^-u{2,}$/.test(a) || /^-[A-Za-z0-9]*[.H]/.test(a) || (name !== "rg" && /^-[A-Za-z0-9]*u/.test(a)));
+  const noIgnore = args.some((a) => /^--(no-ignore|unrestricted)/.test(a) || /^-[A-Za-z0-9.]*[uI]/.test(a));
+  const disguised = disguisedCredentialIn(scope, starts, searcher ? { hidden, noIgnore } : false);
   if (typeof disguised === "string") return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
   if (unplaced !== undefined) return classify(unplaced);
   if (disguised) return classify(`${name} reads its default files across the project, and the walk for links to a credential meets ${disguised.unread}`);

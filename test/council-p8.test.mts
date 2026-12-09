@@ -1217,3 +1217,53 @@ test("review 8, round 67 (Opus, Sol): a searcher's ignore files outside the proj
     for (const d of [repo, sib, cred]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 68 (Opus; the maintainer's decision): a searcher's ignore file in a passed-over directory unless git ignores it, one above through /proc, and -m and --test spellings", async () => {
+  const repo = path.join(base, "repo68");
+  const sib = path.join(base, "sib68");
+  const cred = path.join(base, "cred68");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "build"), path.join(repo, "node_modules/x"), path.join(repo, ".venv"), path.join(repo, "tests"), path.join(repo, "sub"), path.join(sib, "out"), path.join(sib, "d"), cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(sib, "d/a.txt"), "TODO\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const one = async (link: string, target: string, commands: string[], want: string, cwd = repo) => {
+    fs.symlinkSync(target, link);
+    try {
+      for (const c of commands) assert.equal(await by(c, cwd), want, `${c} (${link})`);
+    } finally {
+      fs.rmSync(link, { force: true });
+    }
+  };
+  try {
+    // (Not ignored by git: searched, walked, asked.)
+    await one(path.join(repo, "build/.ignore"), "../../cred68/.env", ["rg -n TODO", "rg -n TODO .", "tokei .", "fd a"], "ask rules");
+    await one(path.join(repo, "node_modules/x/.ignore"), "../../../cred68/.env", ["rg -n TODO ."], "ask rules");
+    await one(path.join(sib, "out/.rgignore"), "../../cred68/.env", ["rg -n TODO ../sib68", "fd a ../sib68"], "ask rules");
+    // (Ignored by git: rg does not go there, unless told to.)
+    fs.writeFileSync(path.join(repo, ".gitignore"), "build/\nnode_modules/\n");
+    await one(path.join(repo, "build/.ignore"), "../../cred68/.env", ["rg -n TODO", "fd a"], "allow rules");
+    await one(path.join(repo, "build/.ignore"), "../../cred68/.env", ["rg --no-ignore -n TODO", "rg -u TODO", "fd -I a"], "ask rules");
+    // (A hidden one, with --hidden only.)
+    await one(path.join(repo, ".venv/.ignore"), "../../cred68/.env", ["rg -n TODO"], "allow rules");
+    await one(path.join(repo, ".venv/.ignore"), "../../cred68/.env", ["rg --hidden -n TODO", "rg -uu TODO", "fd -H a"], "ask rules");
+    fs.rmSync(path.join(repo, ".gitignore"));
+    // (An ignore file above a searched directory, through /proc: the decider's.)
+    const viaProc = await decideShell(guard, new SessionState(repo), path.join(repo, "sub"), "rg -n TODO ../../sib68/d");
+    fs.symlinkSync("/proc/self/cwd/../../cred68/.env", path.join(sib, ".ignore"));
+    try {
+      const d = await decideShell(guard, new SessionState(repo), path.join(repo, "sub"), "rg -n TODO ../../sib68/d");
+      assert.notEqual(d.effect, "allow", d.reason);
+    } finally {
+      fs.rmSync(path.join(sib, ".ignore"), { force: true });
+    }
+    assert.equal(viaProc.effect, "allow", viaProc.reason);
+    // (-m and --test spellings.)
+    await one(path.join(repo, "tests/conftest.py"), "../../cred68/.env", ["python3 -mpytest", "python3 -Im pytest", "python3 -um pytest", "python3 -Bm unittest discover", "python3 -Im compileall", "node --test=true"], "ask rules");
+  } finally {
+    for (const d of [repo, sib, cred]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
