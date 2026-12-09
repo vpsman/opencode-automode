@@ -5088,9 +5088,16 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     // (Round 61, Opus: and node's test runner, which runs a test file that is a link to a credential and prints it,
     // `node --test` with `test/b.test.js -> ../conf/.env` (reproduced with node 24); and `python -m compileall`, which
     // quotes the file it cannot compile.)
-    const asModule = /^python3?(\.\d+)?$/.test(name) && args[0] === "-m" && /^(pytest|unittest|ruff|mypy|black|isort|build|compileall)$/.test(args[1] ?? "");
-    const nodeTest = name === "node" && args[0] === "--test";
-    const walk = PROJECT_TOOLS.has(name) ? projectToolWalk(name, args, scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${args[1]}`, args.slice(2), scope, (k) => dyn(k + 2), (k) => globAt(k + 2)) : nodeTest ? projectToolWalk("node --test", args.slice(1), scope, (k) => dyn(k + 1), (k) => globAt(k + 1)) : undefined;
+    // (Round 66, Opus's note: past the runner's own options, `node --no-warnings --test`, `python3 -u -m pytest`.)
+    const m = /^python3?(\.\d+)?$/.test(name) ? args.findIndex((a) => !/^-[A-Za-z]+$/.test(a) || a === "-m") : -1;
+    const asModule = m >= 0 && args[m] === "-m" && /^(pytest|unittest|ruff|mypy|black|isort|build|compileall)$/.test(args[m + 1] ?? "");
+    const t = name === "node" ? args.findIndex((a) => !a.startsWith("-") || a === "--test") : -1;
+    const nodeTest = t >= 0 && args[t] === "--test";
+    // (Round 66, Opus: and ripgrep and fd, which read `.gitignore`, `.ignore` and `.rgignore` or `.fdignore` in every
+    // directory they search and up to the repository's top, through a link, and print a line that is no glob whole,
+    // `rg -n TODO src` with `.gitignore -> ../sib/.env` (reproduced with rg 14.1.1).)
+    const searcher = /^(rg|fd|fdfind)$/.test(name);
+    const walk = PROJECT_TOOLS.has(name) || searcher ? projectToolWalk(name, args, scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${args[m + 1]}`, args.slice(m + 2), scope, (k) => dyn(k + m + 2), (k) => globAt(k + m + 2)) : nodeTest ? projectToolWalk("node --test", args.slice(t + 1), scope, (k) => dyn(k + t + 1), (k) => globAt(k + t + 1)) : undefined;
     if (walk) verdict = worst(verdict, walk);
   }
   // (Review 8, round 1, Opus: a word built at run time that also holds a `$` that is text, `'t/sub/$id'"$U".test.ts`,

@@ -5006,7 +5006,6 @@ describe("r4 B5-2: outside the shape, the call goes to the model whole, with one
     "d=$(echo .aws); cd \"$d\"; cut -f1 5",
     "d=$(echo .aws); cd \"$d\"; grep -r -eDECOY",
     "d=$(echo .aws); cd \"$d\"; grep -reDECOY",
-    "d=$(echo .aws); cd \"$d\"; rg -eDECOY",
     "d=$(echo .aws); cd \"$d\"; file -fzzz",
     "d=$(echo .aws); cd \"$d\"; cat ~+/zzz",
     "d=$(echo .aws); cd \"$d\"; cat -- ~+/zzz",
@@ -5020,6 +5019,8 @@ describe("r4 B5-2: outside the shape, the call goes to the model whole, with one
     "cd \"$d\" && git status",
     "cd - >/dev/null; wc -l README.md",
   ]);
+  // (Review 8, round 66: rg walks the project, which here holds `toplink`, a link to a credential: without it.)
+  expectB5("B5-2", "classify", ["d=$(echo .aws); cd \"$d\"; rg -eDECOY"], false);
   // What asked before for a reason of its own still asks.
   // (Council project review 2, round 62: a spelling the rules do not read (`unreadSpelling`) asks.)
   expectB5("B5-2", "ask", ["d=$(echo .aws); cd \"$d\"; tar -cf - -Tzzz"]);

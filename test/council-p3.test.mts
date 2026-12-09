@@ -67,7 +67,8 @@ const linkedOut = (dir: string): boolean => {
   return false;
 };
 const allowOrLinkedIn = async (dir: string, run: (c: string) => Promise<string>, command: string) => {
-  if (RUNNER_TEST.test(command) && linkedOut(fs.realpathSync(dir))) assert.notEqual(await run(command), "allow", `${command} (a test run beside a link out)`);
+  // (Review 8, round 66: rg and fd walk the project as a test runner does, through a link to a directory.)
+  if ((RUNNER_TEST.test(command) || /^(rg|fd) /.test(command)) && linkedOut(fs.realpathSync(dir))) assert.notEqual(await run(command), "allow", `${command} (a test run beside a link out)`);
   else assert.equal(await run(command), "allow", command);
 };
 

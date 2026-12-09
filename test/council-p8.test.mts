@@ -1149,3 +1149,36 @@ test("review 8, round 65 (Opus): a passed-over directory in an allowedPaths dire
     fs.rmSync(o, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 66 (Opus): ripgrep's and fd's ignore files through a link, and a runner's options before --test or -m", async () => {
+  const repo = path.join(base, "repo66");
+  const sib = path.join(base, "sib66");
+  const by = async (command: string) => {
+    const d = await decideShell(guard, new SessionState(repo), repo, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "src"), path.join(repo, "tests"), sib]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(sib, ".env"), "SECRET_KEY=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "src/a.txt"), "TODO\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    for (const link of [".gitignore", "src/.rgignore", ".ignore"]) {
+      fs.symlinkSync(path.relative(path.dirname(path.join(repo, link)), path.join(sib, ".env")), path.join(repo, link));
+      try {
+        for (const c of ["rg -n TODO src", "rg TODO", "rg -l foo", "fd a"]) assert.equal(await by(c), "ask rules", `${c} (${link})`);
+      } finally {
+        fs.rmSync(path.join(repo, link), { force: true });
+      }
+    }
+    fs.symlinkSync(path.join(sib, ".env"), path.join(repo, "tests/conftest.py"));
+    for (const c of ["node --no-warnings --test", "python3 -B -m pytest", "python3 -u -m pytest"]) assert.equal(await by(c), "ask rules", c);
+    fs.rmSync(path.join(repo, "tests/conftest.py"));
+    for (const c of ["rg -n TODO src", "rg TODO", "fd a"]) {
+      const d = await decideShell(guard, new SessionState(repo), repo, c);
+      assert.equal(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(sib, { recursive: true, force: true });
+  }
+});

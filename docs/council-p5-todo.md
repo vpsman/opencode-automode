@@ -442,6 +442,11 @@ one more spelling.
   project only, so a passed-over directory in an `allowedPaths` directory was never walked, `make -C $O/build -p` with
   a linked `$O/build/Makefile` (make printed it), and round 64's bound on moves turned `make -C $O/deep -f
   ../../proj/build/Makefile -p` from an ask into an allow. Now both take the project or any `allowedPaths` directory.
+- Round 66 (Opus 8, GPT-6.1 Sol 10). Opus: ripgrep reads `.gitignore`, `.ignore` and `.rgignore` in every directory it
+  searches and up to the repository's top, through a link, and prints a line that is no glob whole, `rg -n TODO src`
+  with `.gitignore -> ../sib/.env` (rg 14.1.1; main 9b29418 allows too); fd reads its ignore files the same way. Now
+  rg and fd run the project walk. Opus's note: a runner's options before `--test` or `-m`, `node --no-warnings --test`,
+  `python3 -u -m pytest`, made the walk's firm ask a model's call; the walk now looks past them.
 
 ## Review 7: closed before its first round (main 9b29418)
 
