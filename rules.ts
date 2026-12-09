@@ -5107,7 +5107,10 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     // directory they search and up to the repository's top, through a link, and print a line that is no glob whole,
     // `rg -n TODO src` with `.gitignore -> ../sib/.env` (reproduced with rg 14.1.1).)
     const searcher = /^(rg|fd|fdfind|tokei)$/.test(name);
-    const walk = PROJECT_TOOLS.has(name) || searcher ? projectToolWalk(name, args, scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${moduleName}`, args.slice(moduleRest), scope, (k) => dyn(k + moduleRest), (k) => globAt(k + moduleRest)) : nodeTest ? projectToolWalk("node --test", args.slice(t + 1), scope, (k) => dyn(k + t + 1), (k) => globAt(k + t + 1)) : undefined;
+    // (Round 75, Opus: a searcher's own redirect into a file is opened before it runs, `rg -n TODO > .gitignore`: a tree
+    // change for it, alone in its call too.)
+    const ownOut = searcher && cmd.out.some((t) => !/^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/.test(t));
+    const walk = PROJECT_TOOLS.has(name) || searcher ? projectToolWalk(name, args, ownOut ? { ...scope, treeChanged: true } : scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${moduleName}`, args.slice(moduleRest), scope, (k) => dyn(k + moduleRest), (k) => globAt(k + moduleRest)) : nodeTest ? projectToolWalk("node --test", args.slice(t + 1), scope, (k) => dyn(k + t + 1), (k) => globAt(k + t + 1)) : undefined;
     if (walk) verdict = worst(verdict, walk);
   }
   // (Review 8, round 1, Opus: a word built at run time that also holds a `$` that is text, `'t/sub/$id'"$U".test.ts`,
@@ -6028,6 +6031,10 @@ function treeSafeWords(words: string[], depth = 0, multi = false): boolean {
   }
   if (!TREE_SAFE.test(name)) return false;
   if (multi && TREE_TOOLS.test(name) && words.slice(1).some((w) => w.startsWith("-") && w !== "--")) return false;
+  // (Round 75, Opus: and listed readers that write through an option or an operand, `sort -o .gitignore`, `uniq a
+  // .gitignore`, `file -C`: with any option, or uniq with a second operand.)
+  if (multi && /^(sort|uniq|file)$/.test(name) && words.slice(1).some((w) => w.startsWith("-") && w !== "-")) return false;
+  if (multi && name === "uniq" && words.slice(1).filter((w) => !w.startsWith("-") || w === "-").length > 1) return false;
   // (A runner or tool that runs code given on its line, `node -e`, `python -c`, may remove too.)
   if (/^(node|python3?)$/.test(name) && words.some((w) => /^-[ec]$|^--eval|^-[A-Za-z]*[ec]$/.test(w))) return false;
   // (Round 227, Opus: and listed programs that empty a directory: `python3 -m venv --clear w` (any `-m`

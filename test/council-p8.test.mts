@@ -1537,3 +1537,28 @@ test("review 8, round 74 (Opus): a call that changes the tree before a searcher 
     for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 75 (Opus): sort, uniq and file writing through an option or operand, and a searcher's own redirect, change the tree", async () => {
+  const repo = path.join(base, "repo75");
+  const cred = path.join(base, "cred75");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "build"), cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "a.txt"), "TODO\n");
+  fs.writeFileSync(path.join(repo, "x.txt"), "!build/\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  fs.writeFileSync(path.join(repo, ".gitignore"), "build/\n");
+  fs.symlinkSync("../../cred75/.env", path.join(repo, "build/.ignore"));
+  try {
+    for (const c of ["rg -n TODO", "sort a.txt && rg -n TODO", "uniq a.txt; rg -n TODO", "rg -n TODO > /dev/null", "rg -n TODO 2>&1 | head", "rg -n TODO 2>/dev/null"]) assert.equal(await by(c), "allow rules", `${c} control`);
+    for (const c of ["sort -o .gitignore a.txt && rg -n TODO", "sort -uo .gitignore a.txt; rg -n TODO", "sort --output=.gitignore a.txt; rg -n TODO", 'printf "%s\\n" "*.log" | sort -o .gitignore; rg -n TODO', "uniq a.txt .gitignore && rg -n TODO", "uniq x.txt .ignore; rg -n TODO", "rg -n TODO > .gitignore", "rg -n TODO 2> .gitignore", "fd a > .gitignore", "rg -n TODO >> .ignore"]) {
+      const d = await decideShell(guard, new SessionState(repo), repo, c);
+      assert.notEqual(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+  } finally {
+    for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

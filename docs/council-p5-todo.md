@@ -494,6 +494,11 @@ one more spelling.
   stands before the call, and an earlier command may change it, `rm .gitignore && rg -n TODO`, `: > .gitignore; rg
   TODO` (reproduced with rg 14.1.1). In a call that changes the tree (as the runners read it, and now a redirect into a
   file too), every passed-over directory is walked for a searcher.
+- Round 75 (Opus 8, GPT-6.1 Sol 10). Opus: listed readers that write through an option or an operand, `sort -o
+  .gitignore a.txt && rg -n TODO`, `uniq a.txt .gitignore`, and a searcher's own redirect, `rg -n TODO > .gitignore`
+  (reproduced with rg 14.1.1), were no tree change. `sort`, `uniq` and `file` with any option, or `uniq` with a second
+  operand, now change the tree in a call of two or more; and a searcher's own redirect into a file does, alone too.
+  Opus's note: the runners read the same tree change, so a `sort -o` rewrite of a manifest before a runner now counts.
 
 ## Review 7: closed before its first round (main 9b29418)
 
