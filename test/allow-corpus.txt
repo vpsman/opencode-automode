@@ -151,9 +151,6 @@ git remote update
 git bisect start
 ====
 ## 27
-git apply --index p.diff
-====
-## 27
 git symbolic-ref HEAD refs/heads/main
 ====
 ## 27 (without tag.gpgSign; the signing case is a scenario in decide.test.mts)

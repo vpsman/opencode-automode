@@ -569,6 +569,13 @@ one more spelling.
   `coverage/`), the README's known gap; `goModDeclaresTool` misses a quoted tool path and a `/vN` suffix (moot while
   go runs its own tool first); `go mod tidy`/`vendor` load every main-module package (likely silent); `go doc -http`
   fetches pkgsite (the known network gap).
+- Round 90 (Mythos gate 7). With no project root, npm's read-only builtins read only the nearest `package.json`:
+  `.npmrc -> ../certs/server.key` beside it, `npm ls` printed the key line by line in its unknown-config warnings
+  (npm 11.19.1), and `--prefix`/`-C` after the builtin moved where it reads. Every `.npmrc` and `package.json` from
+  where it runs up to `/`, and `~/.npmrc`, is now read as round 51 reads the manifest; an npm config or prefix named in
+  the environment, a word after the builtin other than a plain flag or package name, and an unknown directory are the
+  decider's. And the allow corpus's `git apply --index p.diff`, stale since review 7's round 66, is now an accepted
+  over-ask in that round's test.
 
 ## Review 7: closed before its first round (main 9b29418)
 

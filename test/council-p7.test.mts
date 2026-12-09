@@ -956,7 +956,9 @@ test("round 66 (Neon): a PEM backup is judged by its name, never by the original
   const files: Record<string, string> = { "ca.pem": cert, "ca.pem.bak": key, "ca.pem~": key, "server.pem.bak~": key };
   try {
     for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(repo, f), t);
-    await all("ask", ["cat ca.pem.bak", "cat ca.pem~", "cat server.pem.bak~", "git apply copy.diff", "git apply --cached copy.diff", "git apply --stat --apply copy.diff", "git am mbox.patch", "git am --continue"]);
+    await all("ask", ["cat ca.pem.bak", "cat ca.pem~", "cat server.pem.bak~", "git apply copy.diff", "git apply --cached copy.diff", "git apply --stat --apply copy.diff", "git apply --index copy.diff", "git am mbox.patch", "git am --continue"]);
+    // (Review 8, round 90, Mythos: `git apply --index` applies too; the allow corpus's entry for it, from before round
+    // 66, is an accepted over-ask here.)
     await all("allow", ["cat ca.pem", "git apply --check copy.diff", "git apply --stat copy.diff", "git am --abort"]);
   } finally {
     for (const f of Object.keys(files)) fs.rmSync(path.join(repo, f), { force: true });

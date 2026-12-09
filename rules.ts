@@ -8002,22 +8002,37 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Review 8, round 51, Opus: npm reads the nearest `package.json` up from where it runs, and quotes it in its parse
     // error, `npm view` with `package.json -> ../.aws/credentials` printed the key's first line (npm 11.19.1): one that
     // is a link is the decider's, and an ask where it leads to a credential.)
-    if (k >= 0 && scope.cwd !== undefined) {
+    // (Review 8, round 90, Mythos: and npm reads `.npmrc` up from where it runs, and `~/.npmrc`, and warns of each
+    // line it does not know, `.npmrc -> ../certs/server.key` printed whole by `npm ls` (npm 11.19.1); a word after the
+    // builtin moves where it reads, `--prefix np/proj`, `-C np/proj`: with no root, every `.npmrc` and `package.json`
+    // from where it runs up to `/`, and `~/.npmrc`, is read as round 51 reads the manifest; an npm config file named
+    // in the environment, a word after the builtin other than a plain flag or a plain package name, and a call whose
+    // directory is unknown are the decider's.)
+    if (k >= 0) {
+      for (const a of args.slice(k + 1)) {
+        if (!/^(-v|--version|--json|--long|-l|--depth=\d+|--all|-a|--global|-g|--parseable|-p|--help|-h)$/.test(a) && !/^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(@[A-Za-z0-9.^~<>=|*+ -]*)?$/.test(a))
+          return classify(`npm ${args[k]} is given ${a}, which may move the files it reads`);
+      }
+      if (Object.keys(process.env).some((v) => /^npm_config_(userconfig|globalconfig|prefix)$/i.test(v))) return classify("an npm config file or prefix is named in the environment");
+      if (scope.cwd === undefined) return classify(`npm ${args[k]} runs where the check cannot tell`);
+      const files: string[] = [path.join(os.homedir(), ".npmrc")];
       for (let d = scope.cwd; ; d = path.dirname(d)) {
-        const manifest = path.join(d, "package.json");
+        files.push(path.join(d, ".npmrc"), path.join(d, "package.json"));
+        if (path.dirname(d) === d) break;
+      }
+      for (const file of files) {
         let linked = false;
         try {
-          linked = fs.lstatSync(manifest).isSymbolicLink();
+          linked = fs.lstatSync(file).isSymbolicLink();
         } catch {}
         if (linked) {
           let real: string | undefined;
           try {
-            real = fs.realpathSync(manifest);
+            real = fs.realpathSync(file);
           } catch {}
-          if (real !== undefined && isSecretPath(real)) return criticalAsk(`npm reads ${manifest}, a link to a credential`);
-          return classify(`npm reads ${manifest}, a link`);
+          if (real !== undefined && isSecretPath(real)) return criticalAsk(`npm reads ${file}, a link to a credential`);
+          return classify(`npm reads ${file}, a link`);
         }
-        if (path.dirname(d) === d) break;
       }
     }
     return undefined;

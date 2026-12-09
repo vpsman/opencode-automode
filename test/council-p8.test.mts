@@ -1915,3 +1915,36 @@ test("review 8, round 88 (Opus): go tool -C before the name, go tool doc's impor
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 90 (Mythos): with no project root, npm's read-only builtins read .npmrc up to / and ~/.npmrc, and a word after the builtin", async () => {
+  // (The session is started from the home directory, so it has no project root.)
+  const home = os.homedir();
+  const top = path.join(base, "home90");
+  for (const d of ["certs", "np/p5/sub", "np/plain"]) fs.mkdirSync(path.join(top, d), { recursive: true });
+  fs.writeFileSync(path.join(top, "certs/server.key"), "-----BEGIN OPENSSH PRIVATE KEY-----\nx\n-----END OPENSSH PRIVATE KEY-----\n");
+  fs.writeFileSync(path.join(top, "np/p5/package.json"), '{"name":"p5"}\n');
+  fs.writeFileSync(path.join(top, "np/plain/package.json"), '{"name":"plain"}\n');
+  const decide = async (at: string, c: string) => decideShell(guard, new SessionState(home), at, c);
+  const homeRc = path.join(home, ".npmrc");
+  try {
+    const plain = path.join(top, "np/plain");
+    for (const c of ["npm ls", "npm ls --all", "npm view lodash", "npm view @types/node@^20 version", "npm outdated --json", "npm -v"]) {
+      const d = await decide(plain, c);
+      assert.equal(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+    for (const c of ["npm ls --prefix ../p5", "npm ls --prefix=../p5", "npm ls -C ../p5", "npm view ./x"]) {
+      const d = await decide(plain, c);
+      assert.notEqual(d.effect, "allow", `${c}: ${d.by} ${d.reason}`);
+    }
+    fs.symlinkSync("../../certs/server.key", path.join(top, "np/p5/.npmrc"));
+    const p5 = path.join(top, "np/p5");
+    for (const at of [p5, path.join(p5, "sub")]) for (const c of ["npm ls", "npm list --all", "npm outdated", "npm view", "npm why x", "npm ls --help"]) assert.equal((await decide(at, c)).effect, "ask", `${at}: ${c}`);
+    assert.equal((await decide(home, `cd ${p5} && npm ls`)).effect, "ask", "cd then npm ls");
+    // (A linked ~/.npmrc.)
+    fs.symlinkSync(path.join(top, "certs/server.key"), homeRc);
+    assert.equal((await decide(plain, "npm ls")).effect, "ask", "~/.npmrc");
+  } finally {
+    fs.rmSync(homeRc, { force: true });
+    fs.rmSync(top, { recursive: true, force: true });
+  }
+});
