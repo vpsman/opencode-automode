@@ -554,7 +554,12 @@ one more spelling.
   `tl -> $TMPDIR/evil`, which the place reader asks on for `./tl`: as for go test since round 275, a go package word
   that is no local path is the decider's in a project holding any link out of it. A word go reads as no package is
   left out of that: a flag's value (`-o out`), and the words of a subcommand taking none (`env`, `version`, `help`,
-  `telemetry`, `bug`, `tool`, `work`, and `mod` other than `mod why`).
+  `telemetry`, `bug`, `work`, and `mod` other than `mod why`).
+- Round 87 (Opus 7, GPT-6.1 Sol 10). Opus, and Sol's note: `-buildvcs` is a flag go reads as a boolean, so round 86
+  took the package after it, `go build -buildvcs example.com/m/pkg1/build`, for its value; and `go tool <name>` builds
+  and runs a module's tool package since Go 1.24, `go tool gen`, which round 86 had left out. `-buildvcs` is off the
+  value flags, and `go tool`'s name word is a package unless it names one of go's own tools (`cover`, `pprof`, ...);
+  the words the tool is given are not.
 
 ## Review 7: closed before its first round (main 9b29418)
 

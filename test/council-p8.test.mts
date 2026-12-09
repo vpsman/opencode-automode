@@ -1849,3 +1849,37 @@ test("review 8, round 86 (Sol, Opus): a replace's comment, and a go import path 
     for (const d of [repo, sib]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 87 (Opus, Sol's note): -buildvcs takes no value, and go tool runs a module's tool package", async () => {
+  const repo = path.join(base, "repo87");
+  const sib = path.join(base, "sib87");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  const notAllowed = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    assert.notEqual(d.effect, "allow", `${command}: ${d.reason}`);
+  };
+  for (const d of [path.join(repo, "m1"), path.join(repo, "pkg1/build"), path.join(sib, "pkg")]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(repo, "go.mod"), "module example.com/m\n\ntool example.com/m/pkg1/build\n");
+  fs.writeFileSync(path.join(repo, "m1/a.go"), "package m1\n");
+  fs.writeFileSync(path.join(sib, "pkg/a.go"), "package pkg\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  try {
+    assert.equal(await by("go build -buildvcs example.com/m/m1"), "allow rules", "control");
+    assert.equal(await by("go build -o out ."), "allow rules", "control");
+    // (A credential in a passed-over directory, named by import path after -buildvcs, or as a go.mod tool.)
+    fs.writeFileSync(path.join(repo, ".env"), "SECRET=x\n");
+    fs.symlinkSync("../../.env", path.join(repo, "pkg1/build/x.go"));
+    for (const c of ["go build -buildvcs example.com/m/pkg1/build", "go vet -buildvcs example.com/m/...", "go build -buildvcs all", "go tool build", "go tool example.com/m/pkg1/build"]) await notAllowed(c);
+    fs.rmSync(path.join(repo, "pkg1/build/x.go"));
+    // (A link out of the project.)
+    fs.symlinkSync("../sib87/pkg", path.join(repo, "tl"));
+    for (const c of ["go build -buildvcs example.com/m/tl", "go run -buildvcs example.com/m/tl", "go tool example.com/m/tl", "go tool tl"]) await notAllowed(c);
+    // (Go's own tools, and the words a tool is given, are no packages.)
+    for (const c of ["go tool cover -html=c.out", "go tool -n cover", "go tool pprof cpu.out"]) assert.equal(await by(c), "allow rules", c);
+  } finally {
+    for (const d of [repo, sib]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
