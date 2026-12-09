@@ -1019,3 +1019,34 @@ test("review 8, round 60 (Opus): a moved tool's words read from where it moves, 
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 61 (Opus): a short-option cluster's attached place, node --test, and the root walk where the call's directory is unknown", async () => {
+  const repo = path.join(base, "repo61");
+  const by = async (command: string) => {
+    const d = await decideShell(guard, new SessionState(repo), repo, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of ["conf", "src", "build", "test"]) fs.mkdirSync(path.join(repo, d), { recursive: true });
+  fs.writeFileSync(path.join(repo, "conf/.env"), "API_TOKEN=x\n");
+  fs.writeFileSync(path.join(repo, "src/Makefile"), "all:\n\ttrue\n");
+  fs.writeFileSync(path.join(repo, "test/a.test.js"), "require('node:test')('a', () => {});\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const one = async (link: string, commands: string[]) => {
+    fs.symlinkSync(path.relative(path.dirname(path.join(repo, link)), path.join(repo, "conf/.env")), path.join(repo, link));
+    try {
+      for (const c of commands) assert.equal(await by(c), "ask rules", `${c} (${link} -> conf/.env)`);
+    } finally {
+      fs.rmSync(path.join(repo, link), { force: true });
+    }
+  };
+  try {
+    await one("build/Makefile", ["make -pCbuild", "make -sCbuild -p", "make -kCbuild", "make -sCsrc -f ../build/Makefile -p", "make -C src -sf../build/Makefile -p", "ninja -vCsrc -f ../build/Makefile"]);
+    await one("test/b.test.js", ["node --test", "node --test test/"]);
+    await one("Makefile", ['cd "$D" && make -p', "cd ~- && make -p"]);
+    // (Plain, they allow.)
+    fs.writeFileSync(path.join(repo, "build/Makefile"), "all:\n\ttrue\n");
+    for (const c of ["make -pCbuild", "make -sCsrc -f ../build/Makefile -p", "node --test"]) assert.equal((await decideShell(guard, new SessionState(repo), repo, c)).effect, "allow", c);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

@@ -5085,8 +5085,12 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // a linked `pyproject.toml`, `Gemfile` or `meson.build`, made the firm ask a model's call; a tool run as a module,
   // `python -m pytest`, too.)
   {
-    const asModule = /^python3?(\.\d+)?$/.test(name) && args[0] === "-m" && /^(pytest|unittest|ruff|mypy|black|isort|build)$/.test(args[1] ?? "");
-    const walk = PROJECT_TOOLS.has(name) ? projectToolWalk(name, args, scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${args[1]}`, args.slice(2), scope, (k) => dyn(k + 2), (k) => globAt(k + 2)) : undefined;
+    // (Round 61, Opus: and node's test runner, which runs a test file that is a link to a credential and prints it,
+    // `node --test` with `test/b.test.js -> ../conf/.env` (reproduced with node 24); and `python -m compileall`, which
+    // quotes the file it cannot compile.)
+    const asModule = /^python3?(\.\d+)?$/.test(name) && args[0] === "-m" && /^(pytest|unittest|ruff|mypy|black|isort|build|compileall)$/.test(args[1] ?? "");
+    const nodeTest = name === "node" && args[0] === "--test";
+    const walk = PROJECT_TOOLS.has(name) ? projectToolWalk(name, args, scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${args[1]}`, args.slice(2), scope, (k) => dyn(k + 2), (k) => globAt(k + 2)) : nodeTest ? projectToolWalk("node --test", args.slice(1), scope, (k) => dyn(k + 1), (k) => globAt(k + 1)) : undefined;
     if (walk) verdict = worst(verdict, walk);
   }
   // (Review 8, round 1, Opus: a word built at run time that also holds a `$` that is text, `'t/sub/$id'"$U".test.ts`,
@@ -7462,8 +7466,9 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
   // ../out/build.ninja`: round 59 read them from where the call runs only.)
   const starts: string[] = [];
   let unplaced: string | undefined;
-  if (scope.cwd === undefined) return undefined;
-  const dirs = [scope.cwd];
+  // (Round 61, Opus: where the call runs is not known, `cd "$D" && make -p`, the words are not read, but the project is
+  // walked from its root as before.)
+  const dirs = scope.cwd === undefined ? [] : [scope.cwd];
   for (let pass = 0; pass < 4; pass++) {
     const before = dirs.length;
     for (const from of dirs.slice()) {
@@ -7481,7 +7486,10 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
         const values = [...matched];
         const eq = /^--?[^=]+=(.*)$/.exec(a);
         if (eq) values.push(eq[1]);
-        if (/^-[^-]./.test(a)) values.push(a.slice(2));
+        // (Round 61, Opus, the maintainer's decision: a short-option cluster's value may start after any of its letters,
+        // `make -pCbuild`, `make -sCsrc -f ../build/Makefile -p`, `-sf../build/Makefile` (reproduced with make 4.4.1):
+        // the text after each letter is read.)
+        if (/^-[^-]./.test(a)) for (let i = 2; i < a.length && /^[A-Za-z0-9]$/.test(a[i - 1]); i++) values.push(a.slice(i));
         for (const value of values) {
           if (value.startsWith("~")) {
             unplaced ??= `${name} is given ${a}, a place under a home directory the walk for links to a credential does not name`;

@@ -413,6 +413,12 @@ one more spelling.
   exec -r`, `bundle exec --keep-file-descriptors`, `meson rewrite`) still made its ask a model's call. Now the walk runs
   once at the top of `commandRead` for every project tool (and a tool run as a module), and each word is read from
   where the call runs and from each directory the call names, as the kernel walks it and as it is spelled.
+- Round 61 (Opus 7, GPT-6.1 Sol 10). Opus: a short-option cluster's attached place was read only from its second
+  character, `make -pCbuild`, `make -sCsrc -f ../build/Makefile -p` allowed (make 4.4.1 printed the token); the
+  maintainer's decision, asked again as the blunt close would turn the firm asks into model calls: precise, the text
+  after each letter of a cluster is read. `node --test` never walked (node 24 printed a linked test file); now walked,
+  and `python -m compileall` too. Round 60 dropped the root walk where the call's directory is unknown, `cd "$D" &&
+  make -p`; the words are not read there, the root is walked. Left: a chain of more than four `-C`s is not followed.
 
 ## Review 7: closed before its first round (main 9b29418)
 
