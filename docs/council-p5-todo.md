@@ -490,6 +490,10 @@ one more spelling.
   at all where `core.excludesFile` is set other than in the user's global config. Opus's note, not blocking: `rg
   --hidden` goes into `.git`, which the walk passes over (a link planted there asks, and the sandbox holds `.git`
   read-only).
+- Round 74 (Opus 8, GPT-6.1 Sol 10). Opus: what keeps a searcher out of a passed-over directory was read as the tree
+  stands before the call, and an earlier command may change it, `rm .gitignore && rg -n TODO`, `: > .gitignore; rg
+  TODO` (reproduced with rg 14.1.1). In a call that changes the tree (as the runners read it, and now a redirect into a
+  file too), every passed-over directory is walked for a searcher.
 
 ## Review 7: closed before its first round (main 9b29418)
 

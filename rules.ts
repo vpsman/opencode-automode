@@ -6066,7 +6066,8 @@ function changesTree(parsed: Parsed): boolean {
   // (Round 230: a lone command removes nothing before another: the check reads calls of two or more, and
   // nested code at its own level, `bash -c 'rm x && npm test y'`.)
   if (parsed.cmds.length < 2) return false;
-  return parsed.cmds.some((c) => !treeSafeWords(c.argv, 0, true));
+  // (Round 74, Opus: and a redirect into a file, `: > .gitignore; rg TODO`.)
+  return parsed.cmds.some((c) => !treeSafeWords(c.argv, 0, true) || c.out.some((t) => !/^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/.test(t)));
 }
 
 function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
@@ -7718,7 +7719,10 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
   const configDir = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
   const rgConfig = name === "rg" && process.env.RIPGREP_CONFIG_PATH !== undefined;
   const fdConfig = (name === "fd" || name === "fdfind") && fs.existsSync(path.join(configDir, "fd", "ignore"));
-  const takeBack = tokeiConfig || rgConfig || fdConfig || args.some((a) => /^--(glob|iglob|ignore-file)(=|$)/.test(a) || /^-[A-Za-z0-9.]*g/.test(a));
+  // (Round 74, Opus: what keeps a searcher out of a passed-over directory is read as the tree stands before the call,
+  // and a command earlier in it may change those files, `rm .gitignore && rg -n TODO` (reproduced with rg 14.1.1): in a
+  // call that changes the tree, every passed-over directory is walked, as the runners read it.)
+  const takeBack = !!scope.treeChanged || tokeiConfig || rgConfig || fdConfig || args.some((a) => /^--(glob|iglob|ignore-file)(=|$)/.test(a) || /^-[A-Za-z0-9.]*g/.test(a));
   const disguised = disguisedCredentialIn(scope, starts, searcher ? { hidden, noIgnore, takeBack } : false);
   if (typeof disguised === "string") return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
   if (unplaced !== undefined) return classify(unplaced);

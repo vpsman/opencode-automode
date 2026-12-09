@@ -1513,3 +1513,27 @@ test("review 8, round 73 (Opus; the maintainer's decision): git's verdict from a
     for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 74 (Opus): a call that changes the tree before a searcher walks every passed-over directory", async () => {
+  const repo = path.join(base, "repo74");
+  const cred = path.join(base, "cred74");
+  const by = async (command: string, cwd = repo) => {
+    const d = await decideShell(guard, new SessionState(repo), cwd, command);
+    return `${d.effect} ${d.by}`;
+  };
+  for (const d of [path.join(repo, "build"), path.join(repo, "src"), cred]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(cred, ".env"), "DB_PASSWORD=Zx8[q\n");
+  fs.writeFileSync(path.join(repo, "a.txt"), "TODO\n");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  fs.writeFileSync(path.join(repo, ".gitignore"), "build/\n");
+  fs.symlinkSync("../../cred74/.env", path.join(repo, "build/.ignore"));
+  try {
+    for (const c of ["rg -n TODO", "ls && rg -n TODO", "rg -n TODO | head", "fd a", "tokei"]) assert.equal(await by(c), "allow rules", `${c} control`);
+    for (const c of ["rm .gitignore && rg -n TODO", "rm -f .gitignore; rg -n TODO", "mv .gitignore g.txt && rg -n TODO", 'printf "x\\n" > .gitignore && rg -n TODO', 'echo "*.log" > .gitignore && rg -n TODO', ": > .gitignore; rg TODO", "sed -i d .gitignore && rg -n TODO", "cp a.txt .gitignore && rg -n TODO", "truncate -s0 .gitignore && rg TODO", 'echo "!build/" > .ignore && rg -n TODO', "rm .gitignore && fd a", "rm .gitignore && tokei"]) {
+      const d = await decideShell(guard, new SessionState(repo), repo, c);
+      assert.notEqual(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+  } finally {
+    for (const d of [repo, cred]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
