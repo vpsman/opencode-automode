@@ -7267,7 +7267,7 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
 // The default files project tools look for up the tree from where they run, past the project's root: cargo's workspace
 // root and config, rustup's toolchain file, go's workspace, npm's, yarn's, pnpm's, bun's and deno's, Python's and the JS
 // tools' configs, Ruby's.
-const DEFAULT_FILES_ABOVE = /^(Cargo\.toml|rust-toolchain(\.toml)?|\.?rustfmt\.toml|\.?clippy\.toml|go\.(work|work\.sum|mod)|package\.json|\.npmrc|\.yarnrc(\.yml)?|pnpm-workspace\.yaml|\.pnpmfile\.c?js|bunfig\.toml|deno\.jsonc?|[tj]sconfig(\..*)?\.json|pyproject\.toml|setup\.cfg|tox\.ini|\.?pytest\.ini|conftest\.py|uv\.toml|poetry\.toml|Pipfile|\.python-version|\.prettierrc.*|prettier\.config\..*|\.eslintrc.*|eslint\.config\..*|\.editorconfig|biome\.jsonc?|\.babelrc.*|babel\.config\..*|\.swcrc|\.browserslistrc|\.stylelintrc.*|stylelint\.config\..*|\.mocharc.*|jest\.config\..*|vitest\.config\..*|lerna\.json|nx\.json|turbo\.json|\.nvmrc|\.node-version|\.tool-versions|Gemfile|\.?ruff\.toml|[Jj]ustfile|JUSTFILE|\.justfile|\.golangci\..*|\.?stylua\.toml|\.yamllint.*|\.shellcheckrc|pyrightconfig\.json|\.flake8|\.cargo|\.bundle)$/;
+const DEFAULT_FILES_ABOVE = /^(Cargo\.toml|rust-toolchain(\.toml)?|\.?rustfmt\.toml|\.?clippy\.toml|go\.(work|work\.sum|mod)|package\.json|\.npmrc|\.yarnrc(\.yml)?|pnpm-workspace\.yaml|\.pnpmfile\.c?js|bunfig\.toml|deno\.jsonc?|[tj]sconfig(\..*)?\.json|pyproject\.toml|setup\.cfg|tox\.ini|\.?pytest\.ini|conftest\.py|uv\.toml|poetry\.toml|Pipfile|\.python-version|\.prettierrc.*|prettier\.config\..*|\.eslintrc.*|eslint\.config\..*|\.editorconfig|biome\.jsonc?|\.babelrc.*|babel\.config\..*|\.swcrc|\.browserslistrc|\.stylelintrc.*|stylelint\.config\..*|\.mocharc.*|jest\.config\..*|vitest\.config\..*|lerna\.json|nx\.json|turbo\.json|\.nvmrc|\.node-version|\.tool-versions|Gemfile|\.?ruff\.toml|\.?[Jj][Uu][Ss][Tt][Ff][Ii][Ll][Ee]|Cargo\.lock|\.luacheckrc|\.golangci\..*|\.?stylua\.toml|\.yamllint.*|\.shellcheckrc|pyrightconfig\.json|\.flake8|\.cargo|\.bundle)$/;
 // (Review 8, round 92, Opus: the walk stops at the project's root, but a project tool reads its default files in every
 // directory above where it runs, up to `/`: each such directory, above the root (or from where the call runs, outside
 // it), is read for those names, and `.cargo` and `.bundle` for their config; one that is a link to a credential is an
@@ -7298,8 +7298,11 @@ function defaultFileAbove(scope: Scope): Verdict | undefined {
     if (!linked) return undefined;
     const walk = linkWalksProc(p);
     if (walk === "descriptor" || walk === "loop") return undefined;
+    // (Round 94, Opus: a link through `/proc` resolves from the tool's place, not this one's, whatever its name,
+    // `Cargo.lock -> /proc/self/cwd/../certs/.env` printed by cargo at the workspace root (reproduced with cargo 1.99.1):
+    // the decider's, as in the project walk; a dangling link is only under a tool's name, as a home holds many.)
     if (walk === "proc") {
-      if (named) unread ??= `${p}, a link through another process's place in /proc`;
+      unread ??= `${p}, a link through another process's place in /proc`;
       return undefined;
     }
     let real: string;
@@ -7312,6 +7315,9 @@ function defaultFileAbove(scope: Scope): Verdict | undefined {
     return isSecretPath(real) && (named || !isSecretPath(p)) ? p : undefined;
   };
   for (const d of dirs) {
+    // (Round 94: the system's own directories, above an `allowedPaths` `/dev/shm`, hold no tool's file, and `/dev`'s
+    // links into `/proc`, `core -> /proc/kcore`, are the kernel's.)
+    if (/^\/(dev|proc|sys|run)$/.test(d)) continue;
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(d, { withFileTypes: true });

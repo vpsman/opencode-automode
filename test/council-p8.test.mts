@@ -2075,3 +2075,34 @@ test("review 8, round 93 (Opus): any disguised link to a credential above the ro
     fs.rmSync(ws, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 94 (Opus): a link through /proc above the root, whatever its name", async () => {
+  const ws = path.join(base, "ws94");
+  const proj = path.join(ws, "proj");
+  for (const d of [path.join(proj, "src"), path.join(ws, "certs")]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(ws, "certs/.env"), "API_TOKEN=sk-live-0123456789abcdef\n");
+  fs.writeFileSync(path.join(ws, "Cargo.toml"), '[workspace]\nmembers = ["proj"]\n');
+  fs.writeFileSync(path.join(proj, "Cargo.toml"), '[package]\nname = "p"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(proj, "src/main.rs"), "fn main() {}\n");
+  execFileSync("git", ["init", "-q", "-b", "main", proj]);
+  const decide = async (c: string) => decideShell(guard, new SessionState(proj), proj, c);
+  try {
+    for (const name of ["Cargo.lock", "notes.cfg"]) {
+      fs.symlinkSync("/proc/self/cwd/../certs/.env", path.join(ws, name));
+      for (const c of ["cargo build", "cargo build --offline", "cargo metadata --format-version 1", "cargo test"]) assert.notEqual((await decide(c)).effect, "allow", `${name}: ${c}`);
+      fs.rmSync(path.join(ws, name));
+    }
+    fs.symlinkSync("certs/.env", path.join(ws, "Cargo.lock"));
+    const d = await decide("cargo build");
+    assert.match(d.reason ?? "", /credential/, `resolvable: ${d.reason}`);
+    fs.rmSync(path.join(ws, "Cargo.lock"));
+    // (just's file under any case, and luacheck's.)
+    for (const name of ["JustFile", ".luacheckrc"]) {
+      fs.symlinkSync("missing", path.join(ws, name));
+      assert.notEqual((await decide("just --list")).effect, "allow", `dangling ${name}`);
+      fs.rmSync(path.join(ws, name));
+    }
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});

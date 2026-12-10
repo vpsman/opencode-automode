@@ -597,6 +597,10 @@ one more spelling.
   directory, any link that resolves to a credential asks where its own name is no credential's (round 49's disguise)
   or is a tool's default name (the list, with ruff, just and Opus's other names added); a dangling or `/proc` link is
   the decider's under such a name. A credential-named link there, `~/.netrc -> dotfiles/netrc`, is not read as one.
+- Round 94 (Opus 8, GPT-6.1 Sol 10). Opus: a link through `/proc` above the root resolves from the tool's place, and
+  was the decider's only under a listed name: `Cargo.lock -> /proc/self/cwd/../certs/.env` beside a workspace
+  `Cargo.toml` was printed by `cargo build` (cargo 1.99.1). Such a link is the decider's whatever its name, as in the
+  project walk; `Cargo.lock`, `.luacheckrc` and just's file in any case join the list (for a dangling link).
 
 ## Review 7: closed before its first round (main 9b29418)
 
