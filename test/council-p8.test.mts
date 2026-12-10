@@ -1972,9 +1972,14 @@ test("review 8, round 91 (Opus, Sol): an npmrc naming a credential, a PREFIX's g
       assert.equal(d.effect, "allow", `${c}: ${d.reason}`);
     }
     // (A plain npmrc naming a credential as another config.)
-    for (const line of [`userconfig=${key}`, `globalconfig=${key}`, `userconfig=\${HOME}/${path.relative(home, key)}`, "userconfig=../../certs/server.key"]) {
+    for (const line of [`userconfig=${key}`, `globalconfig=${key}`, `userconfig=\${HOME}/${path.relative(home, key)}`, "userconfig=../../certs/server.key", "userconfig=../../certs/server.key ;c", "globalconfig = ../../certs/server.key#c"]) {
       fs.writeFileSync(path.join(p5, ".npmrc"), `${line}\n`);
-      for (const c of ["npm ls", "npm view", "npm outdated", "npm -v"]) assert.equal((await decide(p5, c)).effect, "ask", `${line}: ${c}`);
+      for (const c of ["npm ls", "npm view", "npm outdated", "npm -v"]) {
+        // (The firm ask, not the decider's, which also asks with the model off.)
+        const d = await decide(p5, c);
+        assert.equal(d.effect, "ask", `${line}: ${c}`);
+        assert.match(d.reason ?? "", /credential/, `${line}: ${c}: ${d.reason}`);
+      }
     }
     fs.writeFileSync(path.join(p5, ".npmrc"), "userconfig=other.rc\n");
     assert.notEqual((await decide(p5, "npm ls")).effect, "allow", "userconfig naming another file");
@@ -1994,5 +1999,43 @@ test("review 8, round 91 (Opus, Sol): an npmrc naming a credential, a PREFIX's g
     if (savedPrefix === undefined) delete process.env.PREFIX;
     else process.env.PREFIX = savedPrefix;
     for (const d of [top, repo]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("review 8, round 92 (Opus): a project tool's default files above the project root, up to /", async () => {
+  const ws = path.join(base, "ws92");
+  const proj = path.join(ws, "proj");
+  for (const d of [path.join(proj, "src"), path.join(ws, "certs"), path.join(ws, ".cargo")]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(ws, "certs/.env"), "API_TOKEN=sk-live-0123456789abcdef\n");
+  fs.writeFileSync(path.join(proj, "Cargo.toml"), '[package]\nname = "p"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(proj, "src/main.rs"), "fn main() {}\n");
+  fs.writeFileSync(path.join(proj, "go.mod"), "module example.com/p\n");
+  execFileSync("git", ["init", "-q", "-b", "main", proj]);
+  const decide = async (c: string, at = proj) => decideShell(guard, new SessionState(proj), at, c);
+  const cmds = ["cargo build", "cargo test", "cargo check", "cargo fmt --check", "rustc --version", "go build .", "npm test"];
+  try {
+    const before = new Map<string, string>();
+    for (const c of cmds) before.set(c, (await decide(c)).effect);
+    for (const [link, target] of [["Cargo.toml", "certs/.env"], [".cargo/config.toml", "../certs/.env"], ["rust-toolchain", "certs/.env"], ["rust-toolchain.toml", "certs/.env"], ["go.work", "certs/.env"], ["package.json", "certs/.env"]]) {
+      fs.symlinkSync(target, path.join(ws, link));
+      for (const c of cmds) {
+        const d = await decide(c);
+        assert.equal(d.effect, "ask", `${link}: ${c}: ${d.reason}`);
+        assert.match(d.reason ?? "", /credential/, `${link}: ${c}: ${d.reason}`);
+      }
+      assert.equal((await decide("cargo build", path.join(proj, "src"))).effect, "ask", `${link}: from src`);
+      fs.rmSync(path.join(ws, link));
+    }
+    // (A plain file there, and a link to no credential, change nothing.)
+    fs.writeFileSync(path.join(ws, "Cargo.toml"), '[workspace]\nmembers = ["proj"]\n');
+    fs.writeFileSync(path.join(ws, "notes.txt"), "x\n");
+    fs.symlinkSync("notes.txt", path.join(ws, "rust-toolchain"));
+    for (const c of cmds) assert.equal((await decide(c)).effect, before.get(c), `plain: ${c}`);
+    // (A link that does not resolve is the decider's.)
+    fs.rmSync(path.join(ws, "rust-toolchain"));
+    fs.symlinkSync("missing", path.join(ws, "rust-toolchain"));
+    assert.notEqual((await decide("cargo build")).effect, "allow", "dangling");
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
   }
 });

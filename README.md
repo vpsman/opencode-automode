@@ -991,7 +991,10 @@ message), which is why pushes and ssh use deterministic rules instead.
   command of the call changes the tree) reads default files up and down the tree and quotes them in its
   errors, so the rules walk the project for a link, whatever its own name, that leads to a
   credential (`Cargo.toml -> ~/other/.env`, `.npmrc -> certs/server.key`): that asks, whatever else
-  the call holds that would send it to the model. The walk passes over `.git`,
+  the call holds that would send it to the model. Above the project, up to `/`, each directory is
+  read for the tools' own default files (`Cargo.toml`, `.cargo/config.toml`, `rust-toolchain`,
+  `go.work`, `package.json`, `.npmrc`, `pyproject.toml`, the JS tools' configs and the like): one
+  there that is a link to a credential asks too. The walk passes over `.git`,
   dependency directories (`node_modules`, `target`, `.venv`, `venv`, `__pycache__`) and build
   outputs (`dist`, `build`, `out`, `.next`, `.nuxt`, `.tox`, `.mypy_cache`, `.pytest_cache`,
   `.gradle`, `coverage`), but for the directory the tool runs in, any directory a word of the

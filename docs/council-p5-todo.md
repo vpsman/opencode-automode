@@ -584,6 +584,13 @@ one more spelling.
   credential is an ask; one naming another config, with a `$` key, or that cannot be read as npm does, and such a
   variable in the environment, are the decider's. Round 159's `npm test` beside `prefix[]=/x` (a prefix the check
   cannot place) is an accepted over-ask now.
+- Round 92 (Opus 8, GPT-6.1 Sol 10). Opus: the walk stopped at the project's root, but cargo looks above it for a
+  workspace root and reads `.cargo/config.toml`, rustup `rust-toolchain`, go `go.work`, up to `/`: `../Cargo.toml ->
+  ../certs/.env` had `cargo build` quote it, `../rust-toolchain` `rustc --version` (reproduced with cargo and rustup).
+  Each directory above the root (or above where the call runs, outside it) is read for the tools' default file names
+  (`DEFAULT_FILES_ABOVE`), and `.cargo`/`.bundle` for their config: a link to a credential asks, one through `/proc`
+  or that does not resolve is the decider's; for project tools, module runners, `node --test` and rustup's proxies.
+  Opus's note: round 91's reading of a `userconfig=` value kept an ini comment, `… ;c`, so a firm ask was the model's.
 
 ## Review 7: closed before its first round (main 9b29418)
 

@@ -5112,6 +5112,14 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     const ownOut = searcher && cmd.out.some((t) => !/^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/.test(t));
     const walk = PROJECT_TOOLS.has(name) || searcher ? projectToolWalk(name, args, ownOut ? { ...scope, treeChanged: true } : scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${moduleName}`, args.slice(moduleRest), scope, (k) => dyn(k + moduleRest), (k) => globAt(k + moduleRest)) : nodeTest ? projectToolWalk("node --test", args.slice(t + 1), scope, (k) => dyn(k + t + 1), (k) => globAt(k + t + 1)) : undefined;
     if (walk) verdict = worst(verdict, walk);
+    // (Review 8, round 92, Opus: and above the project too, where cargo looks for a workspace root, rustup for
+    // `rust-toolchain`, go for `go.work`, up to `/`: `../Cargo.toml -> ../certs/.env` had `cargo build` quote it, and
+    // `../rust-toolchain` had `rustc --version` (reproduced with cargo and rustup).)
+    const rustup = /^(rustc|rustdoc|rustfmt|cargo(-[a-z]+)?|clippy-driver|rust-gdb|rust-gdbgui|rust-lldb|rust-analyzer|rls)$/.test(name);
+    if (PROJECT_TOOLS.has(name) || asModule || nodeTest || rustup) {
+      const above = defaultFileAbove(scope);
+      if (above) verdict = worst(verdict, above);
+    }
   }
   // (Review 8, round 1, Opus: a word built at run time that also holds a `$` that is text, `'t/sub/$id'"$U".test.ts`,
   // is read with both emptied, where bash keeps the literal one, a file named `$id.test.ts` linked out of the project:
@@ -7256,6 +7264,64 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
   }
   return undefined;
 }
+// The default files project tools look for up the tree from where they run, past the project's root: cargo's workspace
+// root and config, rustup's toolchain file, go's workspace, npm's, yarn's, pnpm's, bun's and deno's, Python's and the JS
+// tools' configs, Ruby's.
+const DEFAULT_FILES_ABOVE = /^(Cargo\.toml|rust-toolchain(\.toml)?|\.?rustfmt\.toml|\.?clippy\.toml|go\.(work|work\.sum|mod)|package\.json|\.npmrc|\.yarnrc(\.yml)?|pnpm-workspace\.yaml|\.pnpmfile\.c?js|bunfig\.toml|deno\.jsonc?|[tj]sconfig(\..*)?\.json|pyproject\.toml|setup\.cfg|tox\.ini|\.?pytest\.ini|conftest\.py|uv\.toml|poetry\.toml|Pipfile|\.python-version|\.prettierrc.*|prettier\.config\..*|\.eslintrc.*|eslint\.config\..*|\.editorconfig|biome\.jsonc?|\.babelrc.*|babel\.config\..*|\.swcrc|\.browserslistrc|\.stylelintrc.*|stylelint\.config\..*|\.mocharc.*|jest\.config\..*|vitest\.config\..*|lerna\.json|nx\.json|turbo\.json|\.nvmrc|\.node-version|\.tool-versions|Gemfile|\.cargo|\.bundle)$/;
+// (Review 8, round 92, Opus: the walk stops at the project's root, but a project tool reads its default files in every
+// directory above where it runs, up to `/`: each such directory, above the root (or from where the call runs, outside
+// it), is read for those names, and `.cargo` and `.bundle` for their config; one that is a link to a credential is an
+// ask, one through `/proc` or that does not resolve the decider's.)
+function defaultFileAbove(scope: Scope): Verdict | undefined {
+  const dirs = new Set<string>();
+  for (const base of [scope.root, scope.cwd]) {
+    if (base === undefined) continue;
+    let d = scope.root !== undefined && within(base, scope.root) ? path.dirname(scope.root) : base;
+    if (scope.root !== undefined && d === scope.root) continue;
+    for (let k = 0; k < 64; k++) {
+      dirs.add(d);
+      if (path.dirname(d) === d) break;
+      d = path.dirname(d);
+    }
+  }
+  let unread: string | undefined;
+  const check = (p: string): string | undefined => {
+    let linked = false;
+    try {
+      linked = fs.lstatSync(p).isSymbolicLink();
+    } catch {}
+    if (!linked) return undefined;
+    const walk = linkWalksProc(p);
+    if (walk === "descriptor" || walk === "loop") return undefined;
+    if (walk === "proc") {
+      unread ??= `${p}, a link through another process's place in /proc`;
+      return undefined;
+    }
+    let real: string;
+    try {
+      real = fs.realpathSync(p);
+    } catch {
+      unread ??= `${p}, a link that does not resolve`;
+      return undefined;
+    }
+    return isSecretPath(real) ? p : undefined;
+  };
+  for (const d of dirs) {
+    let names: string[];
+    try {
+      names = fs.readdirSync(d);
+    } catch {
+      continue;
+    }
+    for (const n of names) {
+      if (!DEFAULT_FILES_ABOVE.test(n)) continue;
+      const p = path.join(d, n);
+      const hit = check(p) ?? (n === ".cargo" ? check(path.join(p, "config.toml")) ?? check(path.join(p, "config")) : n === ".bundle" ? check(path.join(p, "config")) : undefined);
+      if (hit !== undefined) return criticalAsk(`a project tool reads its default files up the tree, and ${hit} is a link to a credential`);
+    }
+  }
+  return unread === undefined ? undefined : classify(`a project tool reads its default files up the tree, and ${unread}`);
+}
 
 // (Review 8, round 49, Mythos; round 50, Opus, Sol, the maintainer's decision: a project tool reads default files by
 // fixed name up the tree from where it runs, `package.json`, `Cargo.toml`, `tsconfig.json`, `go.mod`, below it,
@@ -7975,7 +8041,8 @@ function npmConfigRisk(cwd: string | undefined, keyRe: RegExp, envRe: RegExp): {
     if (secret === undefined && Array.isArray(keys) && keys.some((k) => /^(userconfig|globalconfig)$/i.test(k.replace(/_/g, "-")))) {
       try {
         for (const m of fs.readFileSync(f, "utf8").matchAll(/^\s*(?:userconfig|globalconfig)\s*=\s*(.*?)\s*$/gim)) {
-          const v = m[1].replace(/^["']|["']$/g, "").replace(/^(~|\$\{HOME\}|\$HOME)(?=\/)/, os.homedir());
+          // (Round 92, Opus's note: ini strips a comment from the value, `userconfig=../certs/server.key ;c`.)
+          const v = m[1].replace(/(?<!\\)[;#].*$/, "").trim().replace(/^["']|["']$/g, "").replace(/^(~|\$\{HOME\}|\$HOME)(?=\/)/, os.homedir());
           for (const at of [path.resolve(path.dirname(f), v), path.resolve(cwd ?? path.dirname(f), v)]) {
             let real = at;
             try {
