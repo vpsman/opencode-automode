@@ -616,6 +616,13 @@ one more spelling.
   committed link (README's known gap); a pre-existing `tsconfig.json` `"extends": "./.env"` read by `tsc` ("programs
   run what their config says", declined; a session-written one goes to the model through the write record);
   `cp -al` of a credential directory (the names stay a credential's); `wc --files0-from` (counts only).
+- Round 98 (Mythos gate 7). (1) A word through a link and then `..`, `pkg/link/../bui*`, was placed by its spelling
+  (`realpathSync` takes `..` before it reads a link), and bash expands its glob where the kernel lands (reproduced with
+  rg 14.1.1 and rustfmt): such a word is the decider's, and starts are placed with `realpathSync.native`. (2) go takes
+  its directory from `$PWD`, the logical one, `cd build/link && go build` with `build/go.work` a link to a credential:
+  where a `cd` through a link makes the logical and the real directory differ, go is the decider's (guard.ts). (3)
+  `test/council-p2.test.mts` failed 9 tests on allows later reviews turned into asks: accepted over-asks now, named in
+  its `OVER_ASKS`. (4) The same lines threw where the spelled twin was missing: a reasoned answer now.
 
 ## Review 7: closed before its first round (main 9b29418)
 

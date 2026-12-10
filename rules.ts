@@ -7967,6 +7967,24 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
           }
           if (value === "") continue;
           const at = path.isAbsolute(value) ? value : `${from}/${value}`;
+          // (Review 8, round 98, Mythos: a word that goes through a link and then `..`, `pkg/link/../bui*`, names where the
+          // kernel's walk lands, not where its spelling does, and bash expands a glob there (reproduced with rg 14.1.1 and
+          // rustfmt): the decider's.)
+          {
+            const parts = at.split("/");
+            for (let i = 1; i < parts.length; i++) {
+              if (parts[i] !== "..") continue;
+              const before = parts.slice(0, i).join("/") || "/";
+              let linked = false;
+              try {
+                linked = parts.slice(0, i).some((_, j) => j > 0 && fs.lstatSync(parts.slice(0, j + 1).join("/") || "/").isSymbolicLink());
+              } catch {}
+              if (linked) {
+                unplaced ??= `${name} is given ${a}, which goes through a link and then .., ${before}/..`;
+                break;
+              }
+            }
+          }
           // (Round 64, Opus: a word that names nothing on disk but whose directory is there, a pytest node id,
           // `pytest build/tests/test_x.py::test_a`, which loads `build/tests/conftest.py`, or go's `./build/...`: that
           // directory.)
@@ -7975,13 +7993,19 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
             const place = isDir ? at : path.dirname(at);
             // (Both as the kernel walks it, through a link and then `..`, and as the word spells it, as cargo looks up
             // the tree.)
-            for (const start of [fs.realpathSync(place), path.resolve(place)]) if (!starts.includes(start)) starts.push(start);
-            const real = fs.realpathSync(place);
+            // (Round 98, Mythos: `realpathSync` takes `..` by the spelling before it reads a link; `.native` is the kernel's.)
+            for (const start of [fs.realpathSync.native(place), path.resolve(place)]) if (!starts.includes(start)) starts.push(start);
+            const real = fs.realpathSync.native(place);
             // (Round 65, Opus: within the project or an `allowedPaths` directory, where round 64 took the project only.)
             if (isDir && !dirs.includes(real) && ((scope.root !== undefined && within(real, scope.root)) || scope.allowed.some((d) => within(real, d)))) dirs.push(real);
           } catch {
             const place = path.dirname(at);
-            if (isDirAt(place)) for (const start of [fs.realpathSync(place), path.resolve(place)]) if (!starts.includes(start)) starts.push(start);
+            // (Round 98, Mythos: and a spelling whose twin is not there threw out of the walk.)
+            try {
+              if (isDirAt(place)) for (const start of [fs.realpathSync.native(place), path.resolve(place)]) if (!starts.includes(start)) starts.push(start);
+            } catch {
+              unplaced ??= `${name} is given ${a}, a place the walk for links to a credential cannot resolve`;
+            }
           }
         }
       }

@@ -7630,6 +7630,10 @@ export function placedReads(where: Located, scope: Scope, judgeAt: (dir: string,
     const distinct = new Map(places.map((p) => [`${p.real}\0${p.logical}\0${p.alt ?? ""}`, p]));
     const outs = redirected.filter((w) => distinct.size > 1 || !/[$`]/.test(w));
     for (const p of distinct.values()) {
+      // (Review 8, round 98, Mythos: go takes its directory from `$PWD`, the logical one, and looks up from it for
+      // `go.work` and `go.mod`, `cd build/link && go build` with `build/go.work` a link to a credential: where a `cd`
+      // through a link makes the two differ, the decider's.)
+      if (own.some((w) => path.basename(w) === "go") && (p.logical !== p.real || (p.alt !== undefined && p.alt !== p.real))) add("classify", `go takes its directory from $PWD, ${p.alt ?? p.logical}, which a cd through a link makes differ from where it runs, ${p.real}`);
       const v = own.length || outs.length ? judgeAt(p.real, own.length ? own.map((w) => rewrite(w, p)) : [":"], outs.map((w) => rewrite(w, p))) : undefined;
       if (v && (v.action === "ask" || v.action === "deny")) add("ask", `${v.reason} (where it runs: ${p.real})`);
       // (Project review 6, round 2, Opus: and what the rules leave to the decider there, `(cd ..

@@ -2155,3 +2155,40 @@ test("review 8, round 96 (Sol): an ancestor directory the check cannot list", as
     fs.rmSync(ws, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 98 (Mythos): a word through a link and then .., go's logical $PWD, and a missing lexical twin", async () => {
+  const repo = path.join(base, "repo98");
+  const out = path.join(base, "out98");
+  for (const d of [path.join(repo, "other/deep"), path.join(repo, "other/build"), path.join(repo, "other/dist/crate/src"), path.join(repo, "pkg"), path.join(repo, "src/deep"), path.join(repo, "build"), out]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(out, ".env"), "API_TOKEN={s3cr3t-value\n");
+  fs.writeFileSync(path.join(repo, ".gitignore"), "build/\ndist/\nbuild/\n");
+  fs.symlinkSync("../other/deep", path.join(repo, "pkg/link"));
+  fs.symlinkSync(path.join(out, ".env"), path.join(repo, "other/build/.ignore"));
+  fs.writeFileSync(path.join(repo, "other/build/a.txt"), "TODO\n");
+  fs.writeFileSync(path.join(repo, "other/dist/crate/src/main.rs"), "fn main() {}\n");
+  fs.writeFileSync(path.join(repo, "go.mod"), "module example.com/m\n");
+  fs.writeFileSync(path.join(repo, "src/deep/main.go"), "package main\nfunc main() {}\n");
+  fs.symlinkSync("../src/deep", path.join(repo, "build/link"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const decide = async (c: string) => decideShell(guard, new SessionState(repo), repo, c);
+  try {
+    assert.equal((await decide("rg -n TODO other/build")).effect, "ask", "control");
+    for (const c of ["rg -n TODO pkg/link/../bui*", "rg -n TODO pkg/link/../*", "fd . pkg/link/../bui*", "tokei pkg/link/../bui*", "rg -n TODO pkg/link/../build"]) {
+      const d = await decide(c);
+      assert.notEqual(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+    // (The lexical twin, pkg/dist, is not there: a reasoned answer, not a throw.)
+    for (const c of ["rustfmt --check pkg/link/../dist/crate/src/main.rs", "cargo metadata --manifest-path pkg/link/../dist/crate/Cargo.toml", "rustfmt --check pkg/link/../dist/crate/src/*.rs"]) {
+      const d = await decide(c);
+      assert.notEqual(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+    // (go takes its directory from $PWD.)
+    fs.symlinkSync(path.join(out, ".env"), path.join(repo, "build/go.work"));
+    for (const c of ["cd build/link && go build", "cd build/link && go vet .", "cd build/link && go list"]) {
+      const d = await decide(c);
+      assert.notEqual(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+  } finally {
+    for (const d of [repo, out]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
