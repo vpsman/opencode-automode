@@ -950,7 +950,8 @@ message), which is why pushes and ssh use deterministic rules instead.
   by `out/x` as it is now. In two calls the second is judged on the changed tree. **A program that reads a
   whole directory reads the credential files in it:** `grep -r KEY .`, `git grep --no-index`
   and `git add -A && git diff --cached` are not asks by rule. In both cases the sandbox hides
-  the credential files it found, whatever path leads to them. **The options that read a file
+  the credential files it finds by name, whatever path leads to them; a link with a plain name (`notes.txt`)
+  to a credential file outside the places it searches is not hidden. **The options that read a file
   of names, patterns or code** (`grep -f`, `wc --files0-from`, ...) are a table that is not
   complete, and a file name an `awk` program builds is not read at all; there too it is the
   sandbox that hides the file.

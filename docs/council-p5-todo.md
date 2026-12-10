@@ -634,6 +634,10 @@ one more spelling.
   && rg -n TODO bui*`, is judged as quoted text, so a passed-over directory it matches is never walked (reproduced with
   rg 14.1.1). Closed bluntly: after any move, a searcher's glob is the decider's; `cd src && rg x *.ts` is an accepted
   over-ask.
+- Round 101 (Opus 10, GPT-6.1 Sol 10). Opus's note: the README said the sandbox hides credential files whatever path
+  leads to them, but a link with a plain name to a credential file outside the places it searches is not hidden
+  (`sandbox.ts` adds a link's target only when the link is named like a credential): the README sentence narrowed.
+  To the Mythos gate.
 
 ## Review 7: closed before its first round (main 9b29418)
 
