@@ -612,6 +612,10 @@ one more spelling.
   `gitIn` and `holdsLink` took an unlistable directory as holding no `.git` and no link (`mv ../o/d ./d` with
   `o/d/sub` a clone of mode 311, caught after the call); they read it as unknown now, as sandbox.ts's scanners do (a
   defensive close: in the test harness `mv` from an `allowedPaths` directory asks earlier, as a write outside).
+- Round 97 (Opus 10, GPT-6.1 Sol 10). Opus's notes, left as they are: `git checkout feat && cat src/main.rs` with a
+  committed link (README's known gap); a pre-existing `tsconfig.json` `"extends": "./.env"` read by `tsc` ("programs
+  run what their config says", declined; a session-written one goes to the model through the write record);
+  `cp -al` of a credential directory (the names stay a credential's); `wc --files0-from` (counts only).
 
 ## Review 7: closed before its first round (main 9b29418)
 
