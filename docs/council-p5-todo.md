@@ -638,6 +638,15 @@ one more spelling.
   leads to them, but a link with a plain name to a credential file outside the places it searches is not hidden
   (`sandbox.ts` adds a link's target only when the link is named like a credential): the README sentence narrowed.
   To the Mythos gate.
+- Round 102 (Mythos gate 10). No blocking finding. Its notes, left for review 9 by the maintainer's decision:
+  (1) jq modules: `jq -L lib -f scripts/report.jq a.json`, `include "./conf/app";` in a `-f` file or the program, with
+  the module a link to a credential, allow (jq 1.7's syntax error quotes the line; main allows too); asking on any `-L`,
+  and on `-f` in a project holding a link out, would close it. (2) `cat /proc/1234/task/1234/environ` allows where
+  `/proc/1234/environ` asks (`SECRET_PLACES` lacks `task/*/environ`; main allows too). (3) An over-ask: with
+  `~/.npmrc` a link to a file still named `.npmrc` (stow-style dotfiles), every project tool below it is a firm ask
+  (`DEFAULT_FILES_ABOVE`, round 93; main allows); limiting `.npmrc` to the npm family would remove it. (4)
+  shellcheck's `.shellcheckrc`: an unknown `key=value` line may be quoted as SC1107; worth one real run. (5) Round
+  98's link-then-`..` check lstats every prefix per `..`: a word of about 300 `web/..` parts takes about 7 s.
 
 ## Review 7: closed before its first round (main 9b29418)
 
