@@ -2106,3 +2106,28 @@ test("review 8, round 94 (Opus): a link through /proc above the root, whatever i
     fs.rmSync(ws, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 95 (Opus): a directory in an allowedPaths directory the walk cannot list is the decider's", async () => {
+  const ws = path.join(base, "ws95");
+  const proj = path.join(ws, "proj");
+  const o = path.join(ws, "o");
+  for (const d of [path.join(proj, "src"), path.join(ws, "certs"), path.join(o, "src")]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(ws, "certs/.env"), "API_TOKEN=sk-live-0123456789abcdef\n");
+  fs.writeFileSync(path.join(o, "Cargo.toml"), '[package]\nname = "o"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(o, "package.json"), '{"name":"o","scripts":{"test":"true"}}\n');
+  fs.writeFileSync(path.join(o, "src/lib.rs"), "\n");
+  execFileSync("git", ["init", "-q", "-b", "main", proj]);
+  const g: Guard = { ...guard, allowedPaths: [o] };
+  const decide = async (c: string) => decideShell(g, new SessionState(proj), proj, c);
+  try {
+    for (const c of ["cd ../o && cargo build", "cd ../o && npm test", "cargo build --manifest-path ../o/Cargo.toml"]) assert.equal((await decide(c)).effect, "allow", `control: ${c}`);
+    fs.chmodSync(path.join(o, "src"), 0o311);
+    for (const c of ["cd ../o && cargo build", "cd ../o && cargo test", "cd ../o && npm test", "cargo build --manifest-path ../o/Cargo.toml"]) {
+      const d = await decide(c);
+      assert.notEqual(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+  } finally {
+    fs.chmodSync(path.join(o, "src"), 0o755);
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});

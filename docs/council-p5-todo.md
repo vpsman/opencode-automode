@@ -600,7 +600,12 @@ one more spelling.
 - Round 94 (Opus 8, GPT-6.1 Sol 10). Opus: a link through `/proc` above the root resolves from the tool's place, and
   was the decider's only under a listed name: `Cargo.lock -> /proc/self/cwd/../certs/.env` beside a workspace
   `Cargo.toml` was printed by `cargo build` (cargo 1.99.1). Such a link is the decider's whatever its name, as in the
-  project walk; `Cargo.lock`, `.luacheckrc` and just's file in any case join the list (for a dangling link).
+  project walk; `Cargo.lock`, `.luacheckrc` and just's file in any case join the list (for a dangling link). The
+  system's own `/dev`, `/proc`, `/sys` and `/run` are not read (round 114's `/dev/shm` in `allowedPaths`).
+- Round 95 (Opus 8, GPT-6.1 Sol 10). Opus: the walk took a directory it could not list for an empty one, `chmod 311
+  ../o/src` in an `allowedPaths` directory with `src/main.rs` a link to a credential, which cargo and npm still open by
+  name (reproduced with cargo 1.99.1 and npm 11); in the project only the git-layout check caught it. A directory the
+  walk (and the link-out walk) cannot list, EACCES or EPERM, is the decider's; one that is gone is not.
 
 ## Review 7: closed before its first round (main 9b29418)
 

@@ -7232,7 +7232,10 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      // (Review 8, round 95, Opus: a directory a tool can enter but the walk cannot list, `chmod 311`, hides what is in
+      // it: the decider's; one that is gone is not.)
+      if (/^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? "")) return `${path.relative(root, dir) || dir}, a directory the walk cannot list`;
       continue;
     }
     for (const e of entries) {
@@ -7621,7 +7624,11 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: fa
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      // (Review 8, round 95, Opus: a directory a tool can enter but the walk cannot list, `chmod 311 ../o/src` in an
+      // `allowedPaths` directory with `src/main.rs` a link to a credential (reproduced with cargo 1.99.1 and npm 11):
+      // the decider's; one that is gone is not.)
+      if (/^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? "")) return { unread: `${path.relative(top, dir) || dir}, a directory the walk cannot list` };
       continue;
     }
     for (const e of entries) {
