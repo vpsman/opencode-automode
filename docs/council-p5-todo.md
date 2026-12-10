@@ -623,6 +623,12 @@ one more spelling.
   where a `cd` through a link makes the logical and the real directory differ, go is the decider's (guard.ts). (3)
   `test/council-p2.test.mts` failed 9 tests on allows later reviews turned into asks: accepted over-asks now, named in
   its `OVER_ASKS`. (4) The same lines threw where the spelled twin was missing: a reasoned answer now.
+- Round 99 (Opus 8, GPT-6.1 Sol 10). Opus: after a `cd` through a link, `cd pkg/link && rg -n TODO ../bui*` is judged
+  where it runs with its glob quoted, naming no place (reproduced with rg 14.1.1); and golangci-lint runs go with the
+  logical `$PWD`, which round 98 keyed on go's name alone. Every project tool and searcher run (by `programs`, past
+  wrappers) where a `cd` through a link makes the logical and real directory differ is the decider's, and a
+  searcher's glob that leaves the directory (`..`, absolute) after a move is the decider's (`cd -P`). Sol's note: by
+  the program run, not any word, `echo go`.
 
 ## Review 7: closed before its first round (main 9b29418)
 

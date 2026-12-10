@@ -2192,3 +2192,36 @@ test("review 8, round 98 (Mythos): a word through a link and then .., go's logic
     for (const d of [repo, out]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 99 (Opus; Sol's note): a searcher's glob after a cd through a link, every project tool there, by the program run", async () => {
+  const repo = path.join(base, "repo99");
+  const out = path.join(base, "out99");
+  for (const d of [path.join(repo, "other/deep"), path.join(repo, "other/build"), path.join(repo, "pkg"), path.join(repo, "src/deep"), path.join(repo, "build"), out]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(out, ".env"), "API_TOKEN={s3cr3t-value\n");
+  fs.writeFileSync(path.join(repo, ".gitignore"), "build/\n");
+  fs.symlinkSync("../other/deep", path.join(repo, "pkg/link"));
+  fs.symlinkSync(path.join(out, ".env"), path.join(repo, "other/build/.ignore"));
+  fs.writeFileSync(path.join(repo, "other/build/a.txt"), "TODO\n");
+  fs.writeFileSync(path.join(repo, "go.mod"), "module example.com/m\n");
+  fs.writeFileSync(path.join(repo, "src/deep/main.go"), "package main\n// TODO\nfunc main() {}\n");
+  fs.symlinkSync("../src/deep", path.join(repo, "build/link"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const decide = async (c: string) => decideShell(guard, new SessionState(repo), repo, c);
+  try {
+    for (const c of ["cd src && rg -n TODO deep/*.go", "cd build/link && echo go", "cd build/link && printf '%s\\n' go"]) {
+      const d = await decide(c);
+      assert.equal(d.effect, "allow", `control: ${c}: ${d.reason}`);
+    }
+    for (const c of ["cd pkg/link && rg -n TODO ../bui*", "(cd pkg/link; rg -n TODO ../bui*)", "cd pkg/link && rg -n TODO ../b?ild", "cd pkg/link && rg TODO ../b[u]ild", "cd pkg/link && rg -n TODO ../*", "cd -P pkg/link && rg -n TODO ../bui*", "cd pkg/link && rg -l TODO ../bui*/"]) {
+      const d = await decide(c);
+      assert.notEqual(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+    fs.symlinkSync(path.join(out, ".env"), path.join(repo, "build/go.work"));
+    for (const c of ["cd build/link && golangci-lint run", "cd build/link && golangci-lint run ./...", "(cd build/link && golangci-lint run --fix)", "cd build/link && go build", "cd build/link && timeout 60 go build", "cd build/link && command go vet ."]) {
+      const d = await decide(c);
+      assert.notEqual(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+  } finally {
+    for (const d of [repo, out]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

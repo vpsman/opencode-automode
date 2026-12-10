@@ -16,7 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { npmrcKeys, walkCrossesLink, compilerWordUnread, rustcWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
+import { npmrcKeys, PROJECT_TOOLS, walkCrossesLink, compilerWordUnread, rustcWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
 import { gitArgs, gitEnv } from "./sandbox.ts";
 
 const HOME = os.homedir();
@@ -3563,6 +3563,7 @@ const WRAPPER_WORD = /^(-.*|\d+(\.\d+)?[smhd]?|[A-Z_][A-Z0-9_]*(=.*)?|\{\})$/;
 // now reads wrapper options more strictly, and asks or leaves to the decider where this does not.
 const RULES_KEYWORDS = new Set(["if", "then", "elif", "else", "do", "while", "until", "!", "{", "}"]);
 const RULES_NOOP = new Set(["fi", "done", "esac", "for", "in"]);
+const SEARCHERS = /^(rg|fd|fdfind|tokei)$/;
 const RULES_WRAPPERS = new Set(["env", "nice", "ionice", "timeout", "time", "command", "builtin", "nohup", "setsid", "stdbuf", "exec", "chrt", "taskset"]);
 export const RUNNERS: Record<string, string> = { uv: "run", poetry: "run", pipenv: "run", pdm: "run", hatch: "run", pnpm: "exec", bundle: "exec" };
 const RULES_RUNNER_VALUES = /^(--with|--python|-p|--project|--group|--extra|--env-file|--directory)$/;
@@ -7628,12 +7629,23 @@ export function placedReads(where: Located, scope: Scope, judgeAt: (dir: string,
     }
     if (!where.moves && !named.length) continue;
     const distinct = new Map(places.map((p) => [`${p.real}\0${p.logical}\0${p.alt ?? ""}`, p]));
+    // (Review 8, round 98-99: the programs the command runs, past assignments and wrappers.)
+    const ran = programs(cmd.argv).map((at) => path.basename(cmd.argv[at]));
+    const crossed = (p: Place) => p.logical !== p.real || (p.alt !== undefined && p.alt !== p.real);
+    // (Round 99, Opus: a searcher's word with a glob bash expands where the command runs, `cd pkg/link && rg -n TODO
+    // ../bui*`, is judged below as quoted text, which names no place for the walk (reproduced with rg 14.1.1): the
+    // decider's.)
+    // (Where the move crossed no link the call's own reading expands a glob in its own directory; a `cd -P`, which it
+    // cannot follow, with a glob that leaves it, `../bui*`, is the case.)
+    if (ran.some((b) => SEARCHERS.test(b)) && own.some((w) => /[*?[]/.test(w) && (/(^|\/)\.\.(\/|$)/.test(w) || w.startsWith("/")))) add("classify", `${ran.find((b) => SEARCHERS.test(b))} is given a glob bash expands where the command runs, after a move the check reads by its words`);
     const outs = redirected.filter((w) => distinct.size > 1 || !/[$`]/.test(w));
     for (const p of distinct.values()) {
       // (Review 8, round 98, Mythos: go takes its directory from `$PWD`, the logical one, and looks up from it for
       // `go.work` and `go.mod`, `cd build/link && go build` with `build/go.work` a link to a credential: where a `cd`
       // through a link makes the two differ, the decider's.)
-      if (own.some((w) => path.basename(w) === "go") && (p.logical !== p.real || (p.alt !== undefined && p.alt !== p.real))) add("classify", `go takes its directory from $PWD, ${p.alt ?? p.logical}, which a cd through a link makes differ from where it runs, ${p.real}`);
+      // (Round 99, Opus: and every project tool, golangci-lint running go with that `$PWD`; Sol's note: by the program it
+      // runs, past assignments and wrappers, not any word, `echo go`.)
+      if (crossed(p) && ran.some((b) => PROJECT_TOOLS.has(b) || SEARCHERS.test(b))) add("classify", `${ran.find((b) => PROJECT_TOOLS.has(b) || SEARCHERS.test(b))} may take its directory from $PWD, ${p.alt ?? p.logical}, which a cd through a link makes differ from where it runs, ${p.real}`);
       const v = own.length || outs.length ? judgeAt(p.real, own.length ? own.map((w) => rewrite(w, p)) : [":"], outs.map((w) => rewrite(w, p))) : undefined;
       if (v && (v.action === "ask" || v.action === "deny")) add("ask", `${v.reason} (where it runs: ${p.real})`);
       // (Project review 6, round 2, Opus: and what the rules leave to the decider there, `(cd ..
