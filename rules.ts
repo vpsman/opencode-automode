@@ -30,6 +30,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 
 export type Action = "allow" | "classify" | "ask" | "deny";
 export interface Verdict {
@@ -64,7 +65,7 @@ export interface Verdict {
 
 const HOME = os.homedir();
 const RANK: Record<Action, number> = { allow: 0, classify: 1, ask: 2, deny: 3 };
-function worst(...verdicts: Verdict[]): Verdict {
+export function worst(...verdicts: Verdict[]): Verdict {
   const hold = (v: Verdict) => (v.locked ? 3 : v.critical ? 2 : v.firm ? 1 : 0);
   const w = verdicts.reduce((a, b) => (RANK[b.action] > RANK[a.action] || (RANK[b.action] === RANK[a.action] && hold(b) > hold(a)) ? b : a));
   // Files that run go to the decider whichever part of the command runs them.
@@ -851,8 +852,78 @@ function credentialRead(name: string, args: string[], cmd: Simple, scope: Scope)
     pemProofOff = false;
   }
 }
-function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scope): string | undefined {
+// (Review 8, round 4, Opus: the directories git's `-C` and tar's `-C`/`--directory` move to, one after the other,
+// from where the call stands; their file operands are read there too, `git -C sub diff --no-index k/known`, `tar -C sub
+// -cf - k/known` through a link to a credential directory, reproduced with git and tar.)
+// (Round 5, Opus, Sol: placed as bash and the kernel place them: `$PWD` and `~/` filled in, each part walked from the
+// real directory, a link followed to where it leads, `git -C sub -C link/.. ...`, `git -C "$PWD/sub" ...`; a value the
+// check cannot place leaves the call unplaced, the decider's.)
+function movedDirs(name: string, args: string[], scope: Scope): { dirs: string[]; unplaced: boolean } {
+  const out = { dirs: [] as string[], unplaced: false };
+  if (scope.cwd === undefined || (name !== "git" && name !== "tar")) return out;
+  // (Only where the call has a directory option: one with none is read where it stands, as before, a directory the
+  // same call makes too, `mkdir -p out && cd out && tar -xf ../a.tar`.)
+  if (!args.some((a) => /^(-C|--directory)/.test(a) || (name === "tar" && /^-[A-Za-z]*C[A-Za-z]*$/.test(a)))) return out;
+  let at: string;
+  try {
+    at = fs.realpathSync(scope.cwd);
+  } catch {
+    out.unplaced = true;
+    return out;
+  }
+  const move = (d: string | undefined) => {
+    if (d === undefined) return;
+    let v = d.replace(/^(\$PWD|\$\{PWD\})(?=\/|$)/, scope.cwd!).replace(/^~\+(?=\/|$)/, scope.cwd!).replace(/^~(?=\/|$)/, HOME);
+    // (Round 6, Opus, Sol: and a glob, which bash expands, `git -C s?b/a/b ...`, reproduced with git and tar.)
+    if (/[$`*?[]/.test(v) || /^~/.test(v)) {
+      out.unplaced = true;
+      return;
+    }
+    if (v.startsWith("/")) at = "/";
+    for (const part of v.split("/")) {
+      if (part === "" || part === ".") continue;
+      if (part === "..") {
+        at = path.dirname(at);
+        continue;
+      }
+      at = path.join(at, part);
+      if (isSymlinkAt(at)) {
+        try {
+          at = fs.realpathSync(at);
+        } catch {
+          out.unplaced = true;
+          return;
+        }
+      }
+    }
+    out.dirs.push(at);
+  };
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (name === "git") {
+      if (!a.startsWith("-")) break;
+      if (a === "-C") move(args[++k]);
+      else if (/^(-c|--git-dir|--work-tree|--namespace|--attr-source|--config-env)$/.test(a)) k++;
+      continue;
+    }
+    // (Round 9, Sol: an option may take `--` as its value, `tar --exclude -- -C sub ...`: a `-C` after it is read too.)
+    if (a === "--") continue;
+    if (a === "-C" || a === "--directory") move(args[++k]);
+    else if (/^-C./.test(a)) move(a.slice(2));
+    else if (/^--directory=/.test(a)) move(a.slice(a.indexOf("=") + 1));
+    // (A cluster holding `C`, `-xvC dir`, `-cfC a.tar dir`: each plain word after it may be the directory.)
+    else if (/^-[A-Za-z]*C[A-Za-z]*$/.test(a)) for (const w of args.slice(k + 1)) if (!w.startsWith("-")) move(w);
+  }
+  return out;
+}
+function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scope, moved = false): string | undefined {
   if (NAMES_ONLY.has(name)) return undefined;
+  if (!moved) {
+    for (const dir of movedDirs(name, args, scope).dirs) {
+      const secret = credentialReadOf(name, args, cmd, { ...scope, cwd: dir }, true);
+      if (secret) return secret;
+    }
+  }
   // (Round 51, Sol and Astra: a call that only prints its help or version reads no file. Round 54,
   // Sol: rsync opens its filter and list files before it prints its version, so those are read
   // there; its help exits first.)
@@ -1235,6 +1306,8 @@ export interface Simple {
   dyn?: boolean[];
   // Per word of argv: true when the word holds an unquoted glob character (`*`, `?`, or `[...]`).
   glob?: boolean[];
+  // Per word of argv: true when the word holds a `$` that is text (quoted or escaped), not an expansion.
+  litDollar?: boolean[];
   // The operator that follows the command: `;`, a newline, `&&`, `||`, `|`, `&`, `(` or `)`.
   next?: string;
   // `&&` or `||` where that joins the command to one that is not listed: an arithmetic command,
@@ -1403,6 +1476,7 @@ function parseList(s: string, start: number, closer: boolean, sub: boolean, st: 
       else {
         cur.argv.push(text);
         cur.dyn!.push(/[eE]/.test(m));
+        (cur.litDollar ??= []).push(Array.from({ length: w.length }, (_, k) => k).some((k) => w[k] === "$" && !/[eE]/.test(m[k] ?? "")));
         let unquotedGlob = false;
         for (let k = 0; k < w.length; k++) {
           if (m[k] !== "u") continue;
@@ -4239,9 +4313,19 @@ function git(args: string[], scope: Scope): Verdict {
   const verdict = gitCall(args, scope);
   let cwd = scope.cwd;
   let i = 0;
+  // (Review 8, round 18, Mythos: each `-C` was resolved from the one before as text, so a chain through a link,
+  // `git -C sub -C link/../lnk status`, ran git in a repository outside (reproduced with git): a second `-C`, or
+  // one whose walk crosses a link or holds a glob, is the decider's.)
+  let moves = 0;
   for (; i < args.length && args[i].startsWith("-"); i++) {
     const a = args[i];
     if (a === "--version" || a === "--help" || a === "-h" || a === "-v") return verdict;
+    if (a === "-C") {
+      const value = args[i + 1] ?? "";
+      if (++moves > 1) return worst(verdict, classify("git moves twice with -C, which leaves the repository it works in unknown"));
+      const filled = cwd === undefined ? value : value.replace(/^(\$PWD|\$\{PWD\})(?=\/|$)/, cwd).replace(/^~\+(?=\/|$)/, cwd).replace(/^~(?=\/|$)/, HOME);
+      if (/[$`*?[]/.test(filled) || /^~/.test(filled) || (cwd !== undefined && walkCrossesLink(cwd, filled) !== false)) return worst(verdict, classify(`git -C ${value} goes through a link, a glob or a word built at run time, which leaves the repository it works in unknown`));
+    }
     if (a === "-C") cwd = cwd === undefined ? undefined : resolveWord(args[i + 1] ?? "", { ...scope, cwd });
     if (/^(-C|-c|--git-dir|--work-tree|--namespace|--attr-source|--config-env)$/.test(a)) i++;
   }
@@ -4897,6 +4981,85 @@ function patchDiff(args: string[], cmd: Simple, scope: Scope): string[] | "none"
   }
   return out;
 }
+// (Review 8, rounds 25-32: the compiler words the checks cannot read as the compiler does, see commandRead. Round
+// 33, Opus, Sol: shared with guard.ts, where a make variable's value and `go tool cgo --` hand gcc its words.)
+const COMPILER_LONG_PLAIN = /^--(version|help|verbose|std=[\w+]+)$/;
+const WL_PLAIN = /^-Wl(,(-z,[\w=-]+|-z[\w=-]+|-rpath[,=][^,]*|--as-needed|--no-as-needed|-O\d|--gc-sections|-s|--strip-all|--strip-debug|--export-dynamic|-E|-Bstatic|-Bdynamic|--build-id(=\w+)?|-soname[,=][\w.+-]+|--no-undefined|--start-group|--end-group|--enable-new-dtags|--disable-new-dtags|-pie|--hash-style=\w+))+$/;
+export function compilerWordUnread(args: string[]): number {
+  return args.findIndex((a, k) => /^-(include|imacros)/.test(a) || /^--(include|imacros)(=|$)/.test(a) || /^-X|^-Wp,/.test(a) || (/^-W[a-z],|^--for-(linker|assembler)/.test(a) && /include|imacros/.test(a)) || a.includes("@") || (a.startsWith("--") && !COMPILER_LONG_PLAIN.test(a)) || /^-l(:|$)|^-T/.test(a) || (/^-Wl,/.test(a) && !WL_PLAIN.test(a)) || /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || /^--?resource-dir/.test(a) || /^--?i?vfsoverlay/.test(a) || APPLE_LINK_WORD.test(a) || /^-f(no-)?(modules?|implicit-module|cxx-modules|prebuilt-module|module-)/.test(a));
+}
+// (Round 45, Opus, Sol: with modules on, clang loads module maps it finds beside any header, the includer's own
+// directory and a named map's private sibling among them: any `-fmodule…` word, `-fimplicit-module-maps`,
+// `-fcxx-modules` and `-fprebuilt-module-path` are the decider's, closed bluntly.)
+// (Round 38, Sol: for an Apple target clang looks a framework up along `-F`, `clang -target x86_64-apple-darwin
+// -fuse-ld=lld -Fsub -framework Foo main.c` read `sub/Foo.framework/Foo`, a link to a credential: any `-F` word, the
+// framework and library forms of Apple's linker, its file options and any option with an `_` in its name
+// (`-force_load`, `-exported_symbols_list`, `-order_file`) are the decider's.)
+const APPLE_LINK_WORD = /^-F|^-(weak_|needed_|reexport_)?framework|^-(weak|needed|reexport|lazy|hidden)[-_]l|^-filelist|^-(sect|seg)create|^-syslibroot|^-[a-z]+_[a-z_]*/;
+// (Round 34, Opus: gcc includes `stdc-predef.h` before every file and looks it up along the bracket chain, `-I`,
+// `-isystem`, `-idirafter`, `-iprefix` and `-isysroot`'s `usr/include`: `gcc -I. -E main.c` with `./stdc-predef.h` a
+// link to a credential printed it (reproduced with gcc 14). The maintainer's decision: a fixed-name read, as for a
+// library. Where a compile names such a directory, one built at run time or by a pattern, unreadable, or holding an
+// entry named `stdc-predef.h` is the decider's, and so is any `-isysroot`. Returns the reason, or undefined.)
+export function includeDirsUnread(args: string[], cwd: string | undefined): string | undefined {
+  const dirs: string[] = [];
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (/^-isysroot/.test(a)) return `${a}: a sysroot whose usr/include the compiler searches`;
+    // (Round 35, Opus and Sol: `-iprefix pre/ -iwithprefixbefore x` searches `pre/x`, a directory neither word names,
+    // and clang's `-iwithsysroot`, `-isystem-after`, `-iframework` and `-cxx-isystem` add more: past these four plain
+    // spellings, any `-i` word is the decider's.)
+    if (/^-cxx-isystem/.test(a)) return `${a}: an include directory the check does not follow`;
+    const m = /^(-I|-isystem|-idirafter|-iquote)(.*)$/.exec(a);
+    if (!m) {
+      if (/^-i/.test(a)) return `${a}: an include directory the check does not follow`;
+      continue;
+    }
+    if (m[2] === "") {
+      const v = args[++k] ?? "";
+      if (/^[-=]/.test(v)) return `${a} ${v}: an include directory the check does not follow`;
+      dirs.push(v);
+    } else if (/^[-=]/.test(m[2])) return `${a}: an include directory the check does not follow`;
+    // (Round 36, Opus: gcc reads a leading `=` as the sysroot, or with none set as part of the name, `-I=inc`
+    // searched a directory named `=inc` while the check read `inc` (reproduced with gcc 14): such a value is the
+    // decider's.)
+    else dirs.push(m[2]);
+  }
+  for (const d of dirs) {
+    if (d === "" || /[$`*?[{~]/.test(d) || cwd === undefined) return `an include directory named at run time or by a pattern`;
+    // (Round 35, Opus and Sol: `gcc -Ilnk/.. -E main.c` searches the parent of where `lnk` points, but a path read by
+    // its spelling looks beside `lnk`: a directory that goes through a link or up with `..` is the decider's.)
+    if (d.split("/").includes("..") || walkCrossesLink(cwd, d) !== false) return `${d}: an include directory reached through a link or \`..\`, which the check does not follow`;
+    // (Round 44, Opus's note: clang's `-fmodules` loads a module map it finds beside a header, and quotes its lines in a
+    // parse error: those fixed names are read as `stdc-predef.h` is.)
+    for (const name of ["stdc-predef.h", "module.modulemap", "module.map", "module.private.modulemap"]) {
+      try {
+        fs.lstatSync(path.join(path.resolve(cwd, d), name));
+        return `${d} holds ${name}, which the compiler may read without naming it`;
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ENOTDIR") return `${d}: an include directory the check cannot read`;
+      }
+    }
+  }
+  return undefined;
+}
+// (Round 34, Sol: cargo clippy, rustc and rustdoc hand rustc the words after `--`: the rustc checks below, shared.)
+// (Round 49, Mythos's note: a `--target` naming a JSON spec file, which can name the linker, is the decider's.)
+export function rustcTargetUnread(a: string, next: string | undefined): boolean {
+  return (a === "--target" && /[\/.]/.test(next ?? "")) || (/^--target=/.test(a) && /[\/.]/.test(a.slice(9)));
+}
+export function rustcWordUnread(args: string[]): number {
+  return args.findIndex((a, k) => /^-L/.test(a) || (a === "-l" && /[\/:+]|^=/.test(args[k + 1] ?? "")) || (/^-l./.test(a) && /[\/:+]|^=/.test(a.slice(2))) || a.startsWith("@") || /^--sysroot/.test(a) || rustcTargetUnread(a, args[k + 1]) || rustcCodegenUnread(a, args[k + 1]));
+}
+// (Round 33, Opus: rustc's `-C` keys reach the linker and the code generator, `-C linker-plugin-lto=sub/x.so` loaded a
+// plugin through GNU ld (reproduced): only these plain keys pass, `-C linker`, `link-arg(s)` and the rest are the
+// decider's or asked by the guard.)
+const RUSTC_C_PLAIN = /^(opt-level|debuginfo|target-cpu|target-feature|codegen-units|lto|panic|strip|overflow-checks|debug-assertions|relocation-model|code-model|force-frame-pointers|force-unwind-tables|prefer-dynamic|rpath|split-debuginfo|symbol-mangling-version|metadata|extra-filename|embed-bitcode|no-redzone|soft-float|inline-threshold)(=[\w.,+-]*)?$/;
+function rustcCodegenUnread(a: string, next: string | undefined): boolean {
+  const v = a === "-C" || a === "--codegen" ? next ?? "" : /^-C./.test(a) ? a.slice(2) : /^--codegen=/.test(a) ? a.slice(10) : undefined;
+  return v !== undefined && !RUSTC_C_PLAIN.test(v);
+}
 function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   let verdict = ALLOW;
   const argv = unwrap(cmd.argv);
@@ -4917,8 +5080,135 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   // The words of `argv` that the shell expands before the program sees them.
   const offset = cmd.argv.length - argv.length;
   const dyn = (k: number) => cmd.dyn?.[offset + 1 + k] ?? /[$`]/.test(args[k] ?? "");
+  const globAt = (k: number) => !!cmd.glob?.[offset + 1 + k];
+  // (Review 8, round 60, Opus: the project walk, once, before every return below, a runner's option the rules do not
+  // model, `uv run --refresh pytest`, a pnpm selector, `bundle exec --keep-file-descriptors`, meson's own commands, with
+  // a linked `pyproject.toml`, `Gemfile` or `meson.build`, made the firm ask a model's call; a tool run as a module,
+  // `python -m pytest`, too.)
+  {
+    // (Round 61, Opus: and node's test runner, which runs a test file that is a link to a credential and prints it,
+    // `node --test` with `test/b.test.js -> ../conf/.env` (reproduced with node 24); and `python -m compileall`, which
+    // quotes the file it cannot compile.)
+    // (Round 66, Opus's note: past the runner's own options, `node --no-warnings --test`, `python3 -u -m pytest`.)
+    // (Round 67, Opus, Sol: an option's separate value before them too, `python3 -W default -m pytest`, `node
+    // --test-reporter spec --test`: wherever they stand, an over-ask only where the walk finds a link to a credential.)
+    // (Round 68, Opus's note: and `-m` in a cluster or with its module attached, `-Im pytest`, `-mpytest`; `--test=true`.)
+    const MODULE_TOOL = /^(pytest|unittest|ruff|mypy|black|isort|build|compileall)$/;
+    const moduleAt = (a: string, k: number): [string, number] | undefined => {
+      const c = /^-([A-Za-z]*)m(.*)$/.exec(a);
+      return c ? (c[2] ? [c[2], k + 1] : [args[k + 1] ?? "", k + 2]) : undefined;
+    };
+    const m = /^python3?(\.\d+)?$/.test(name) ? args.findIndex((a, k) => MODULE_TOOL.test(moduleAt(a, k)?.[0] ?? "")) : -1;
+    const asModule = m >= 0;
+    const [moduleName, moduleRest] = asModule ? moduleAt(args[m], m)! : ["", 0];
+    const t = name === "node" ? args.findIndex((a) => a === "--test" || a.startsWith("--test=")) : -1;
+    const nodeTest = t >= 0;
+    // (Round 66, Opus: and ripgrep and fd, which read `.gitignore`, `.ignore` and `.rgignore` or `.fdignore` in every
+    // directory they search and up to the repository's top, through a link, and print a line that is no glob whole,
+    // `rg -n TODO src` with `.gitignore -> ../sib/.env` (reproduced with rg 14.1.1).)
+    const searcher = /^(rg|fd|fdfind|tokei)$/.test(name);
+    // (Round 75, Opus: a searcher's own redirect into a file is opened before it runs, `rg -n TODO > .gitignore`: a tree
+    // change for it, alone in its call too.)
+    const ownOut = searcher && cmd.out.some((t) => !/^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/.test(t));
+    const walk = PROJECT_TOOLS.has(name) || searcher ? projectToolWalk(name, args, ownOut ? { ...scope, treeChanged: true } : scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${moduleName}`, args.slice(moduleRest), scope, (k) => dyn(k + moduleRest), (k) => globAt(k + moduleRest)) : nodeTest ? projectToolWalk("node --test", args.slice(t + 1), scope, (k) => dyn(k + t + 1), (k) => globAt(k + t + 1)) : undefined;
+    if (walk) verdict = worst(verdict, walk);
+    // (Review 8, round 92, Opus: and above the project too, where cargo looks for a workspace root, rustup for
+    // `rust-toolchain`, go for `go.work`, up to `/`: `../Cargo.toml -> ../certs/.env` had `cargo build` quote it, and
+    // `../rust-toolchain` had `rustc --version` (reproduced with cargo and rustup).)
+    const rustup = /^(rustc|rustdoc|rustfmt|cargo(-[a-z]+)?|clippy-driver|rust-gdb|rust-gdbgui|rust-lldb|rust-analyzer|rls)$/.test(name);
+    if (PROJECT_TOOLS.has(name) || asModule || nodeTest || rustup) {
+      const above = defaultFileAbove(scope);
+      if (above) verdict = worst(verdict, above);
+    }
+  }
+  // (Review 8, round 1, Opus: a word built at run time that also holds a `$` that is text, `'t/sub/$id'"$U".test.ts`,
+  // is read with both emptied, where bash keeps the literal one, a file named `$id.test.ts` linked out of the project:
+  // a project tool's such word is the decider's.)
+  if (PROJECT_TOOLS.has(name) && args.some((_, k) => dyn(k) && !!cmd.litDollar?.[offset + 1 + k])) verdict = worst(verdict, classify(`${name} is given a word that joins a literal \`$\` to a value built at run time, which the check cannot read as bash makes it`));
+  // (Round 5, Opus: git's and tar's `-C` that the check cannot place, a value built at run time or a `~user`, leaves
+  // where their operands are read unknown: the decider's.)
+  // (Round 6, Sol: and a `-C` value holding a `$` that is text, `git -C '$PWD/literal'`, which the reading would fill in.)
+  // (Only where tar reads files from there: a mode that adds files, create, append, update or concatenate; an
+  // extraction, `tar xf a.tar -C s*`, reads its archive where the call stands.)
+  const tarAdds = name === "tar" && args.some((a, k) => /^--(create|append|update|catenate|concatenate)$/.test(a) || (/^-[A-Za-z]+$/.test(a) && /[cruA]/.test(a) && !/^-C/.test(a)) || (k === 0 && /^[A-Za-z]+$/.test(a) && /[cruA]/.test(a)));
+  // (Round 7, Opus, Sol, closed bluntly as tar's directory spellings kept circling (rounds 4-7): where tar adds files,
+  // only a separate `-C dir`, `--directory dir` or `--directory=dir` is read; a cluster holding `C`, an attached
+  // `-Cdir` or an old-style first word holding `C`, `tar cC sub k/f`, `tar -cvC '$PWD/x'`, reproduced with GNU tar, is
+  // the decider's.)
+  // (Round 10, Opus, Sol: and a `-C` or `--directory` that may be another option's value, or whose value may be an
+  // option, `tar --exclude -C -C sub/a/b ...`, reproduced with GNU tar: the decider's.)
+  // (Round 11, Sol: and an attached `--directory=...` or `-Cdir` after such an option, `tar --exclude --directory=sub -C ...`.)
+  if (tarAdds && args.some((a, k) => (a === "-C" || a === "--directory" || /^--directory=/.test(a) || /^-C./.test(a)) && ((/^--[^=]+$/.test(args[k - 1] ?? "") || /^-[A-Za-z]*[fbFgHKLNTVXC]$/.test(args[k - 1] ?? "")) || ((a === "-C" || a === "--directory") && (args[k + 1] ?? "").startsWith("-"))))) verdict = worst(verdict, classify(`tar adds files after a -C that another option may take as its value`));
+  if (tarAdds && args.some((a, k) => (/^-[A-Za-z]*C/.test(a) && a !== "-C") || (k === 0 && /^[A-Za-z]+$/.test(a) && a.includes("C")))) verdict = worst(verdict, classify(`tar adds files after a directory move spelled in a form the check does not place`));
+  if ((name === "git" || tarAdds) && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && (/^(-C|--directory)(=?).+/.test(a) || /^(-C|--directory)$/.test(args[k - 1] ?? "")))) verdict = worst(verdict, classify(`${name} moves with -C to a directory spelled with a literal \`$\`, which the check cannot place`));
+  if ((name === "git" || tarAdds) && movedDirs(name, args, scope).unplaced) verdict = worst(verdict, classify(`${name} moves with -C to a directory the check cannot place, before it reads its operands`));
+  // (Review 8, round 23, Mythos: the moved re-read places a word as it stands, so one it cannot place, a literal or
+  // run-time `$`, `git -C src diff --no-index '$id/hosts.yml' /dev/null` with `src/$id` a link out, or a glob bash
+  // expands where the call stands, `tar -C src -czf o.tgz */hosts.yml` with `src/config` a link out (reproduced with
+  // git and GNU tar), read as no credential: beside a git or tar `-C`, any other word holding `$`, a backtick or a
+  // glob is the decider's (accepted over-ask: `git -C sub grep 'x$'`, `tar -C dist -czf x.tgz *`).)
+  // (Review 8, round 25, Mythos: gcc and clang look a forced include up along the include chain too, `gcc -Isub/a/b
+  // -include k/known -E main.c` with `sub/a/b/k` a link to ~/.ssh printed it (reproduced with gcc 14), where the
+  // check reads it only where the call stands: a compiler, behind ccache too, given `-include`, `-imacros` or
+  // `--include` in any spelling, `-Wp,` and `-Xpreprocessor` included, or a response file, `@opts`, that may hold
+  // them, is the decider's.)
+  // (Round 28, Opus, Sol, closed bluntly: gcc takes any unique prefix of a long option with its value as the next word,
+  // `--imacr k/known`, `--pref x/`, `--spe x/s.specs`, `--for-l -plugin=x/p.so` (reproduced with gcc 14), and clang a
+  // value joined with no `=`, `--includek/known`: any long option but these plain ones is the decider's (accepted
+  // over-ask: `--include-directory=dir`).)
+  // (Round 29, Opus: and the linker looks a file up along `-L`, `gcc -Lsub/a/b -Wl,-b,binary -l:k/hosts.yml` linked a
+  // linked credential's bytes into the program (reproduced with gcc 14 and GNU ld), `-Wl,-T,k/x` a script: any `-l:`
+  // or `-T` word, and any `-Wl,` word but these plain linker flags, is the decider's.)
+  const compiler = /^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+)(-\d+(\.\d+)*)?$/;
+  if ((compiler.test(name) || (name === "ccache" && compiler.test(path.basename(args.find((a) => !a.startsWith("-")) ?? "")))) && compilerWordUnread(args) >= 0) verdict = worst(verdict, classify(`${name} ${args[compilerWordUnread(args)]}: a forced include, a response file, a library search path or a word it hands to another stage, which the check does not read as that stage does`));
+  // (Round 30, Opus: gcc takes `-l` with its value as the next word, `gcc -Lsub/a/b -l :g/hosts.yml`, and rustc's
+  // `+verbatim` modifier hands the linker the same `-l:` lookup along `-L`, `rustc -L sub/a/b -l
+  // static:+verbatim=g/hosts.yml main.rs` (both reproduced, lld printing the file's line): a compiler's separate `-l`
+  // (above), and a rustc `-l` value holding a `:` or a `+`, are the decider's.)
+  if (name === "rustc" && args.some((a, k) => (a === "-l" && /[:+]/.test(args[k + 1] ?? "")) || (/^-l./.test(a) && /[:+]/.test(a.slice(2))))) verdict = worst(verdict, classify(`rustc -l with a modifier, which hands the linker a file it looks up along -L, where the check does not read it`));
+  // (Round 31, Opus, Sol: and a plain `-lNAME` looks `libNAME.so`/`.a` up along `-L` too, `gcc -fuse-ld=lld -Lsub/a/b
+  // -lenv` with `sub/a/b/libenv.so` a link to a `.env` printed it (reproduced with lld), and rustc's `-L dir -l env`.)
+  // (Round 32, Opus, Sol: the driver links `-lc` and `-lgcc` with no `-l` named, `gcc -Lsub/a/b -o app main.c` with
+  // `sub/a/b/libc.so` a link; `-L=dir` is `dir` under an empty sysroot; `-lfoo/bar` is looked up below `-L`; and
+  // `rustc @args.txt` ran a linker (all reproduced). The maintainer's decision, closing the class bluntly: on a
+  // compiler, behind ccache too, and on rustc, any `-L` word, any `-l` value holding `/` or starting with `=`, and a
+  // rustc argument file, `@file`, are the decider's (accepted over-ask: `gcc -Llibs -lfoo`). And clang's
+  // `-resource-dir`, whose fixed names it reads.)
+  if (compiler.test(name) || name === "ccache" || name === "rustc") {
+    const libWord = args.findIndex((a, k) => /^-L/.test(a) || (/^-l./.test(a) && /\/|^=/.test(a.slice(2))) || (a === "-l" && /\/|^=/.test(args[k + 1] ?? "")) || (name === "rustc" && (a.startsWith("@") || /^--sysroot/.test(a) || rustcTargetUnread(a, args[k + 1]) || rustcCodegenUnread(a, args[k + 1]))));
+    const includes = name === "rustc" ? undefined : includeDirsUnread(name === "ccache" ? args.slice(1) : args, scope.cwd);
+    if (includes) verdict = worst(verdict, classify(`${name} ${includes}`));
+    if (libWord >= 0) verdict = worst(verdict, classify(`${name} ${args[libWord]}: a library search path, a library named by a path, an argument file, a sysroot or a codegen option, which the linker reads or runs where the check does not`));
+    if (name !== "rustc" && args.some((a) => /^--?resource-dir/.test(a))) verdict = worst(verdict, classify(`${name} -resource-dir names a directory whose fixed files it reads`));
+  }
+  // (Round 25, Mythos's note: shred copies its `--random-source` file's bytes into its target, a names-only tool
+  // otherwise: the decider's.)
+  // (Round 26, Opus, Sol: and `-Wp,--include=k/known`, `-Wp,@opts`, reproduced with gcc 14: any `-Wp,` or
+  // `-Xpreprocessor` word, and a `-W?,` word naming an include or a response file; and shred's option built at run
+  // time, `opt=--random-source=.env; shred "$opt" a.txt`: any shred word built at run time.)
+  // (Round 27, Opus, closed bluntly as the compiler's pass-through spellings kept circling (rounds 25-27): clang's
+  // joined `-Xclang=-include`, `-Xclang=-load`, and gcc's `--for-linker=@opts`: any `-X…` word, any `-Wp,` word, a
+  // `-W?,` or `--for-linker`/`--for-assembler` word naming an include, and any word holding `@` are the decider's
+  // (accepted over-ask: `-Xlinker -O1`); a plain linker flag, `-Wl,-z,relro`, keeps its reading.)
+  if (name === "shred" && args.some((a, k) => a.startsWith("--ra") || dyn(k))) verdict = worst(verdict, classify(`shred is given --random-source, whose file's bytes it copies into its target, or a word built at run time that may be it`));
+  if ((name === "git" || tarAdds) && movedDirs(name, args, scope).dirs.length > 0 && args.some((a, k) => !/^(-C|--directory)$/.test(args[k - 1] ?? "") && !/^(-C|--directory=)/.test(a) && (/[$`*?[]/.test(a) || dyn(k)))) verdict = worst(verdict, classify(`${name} moves with -C before it reads a word the check cannot place there`));
+  // (Round 4, Sol: and a literal `$name` whose name the call sets, `id=local; go run 't/sub/$id.go'`, which the place
+  // reading would fill in.)
+  // (Round 5, Opus: and `HOME`, which the guard fills in too.)
+  // (Round 8, Opus, Sol: and any name the checks fill in, the environment's too, `cargo run -- --config='k/$USER'`, and
+  // for a tool run as `python -m`, `python3 -m pytest 't/sub/$HOME.py'`: a literal `$NAME` in a project tool's word
+  // whose name the checks would fill in is the decider's; one they leave as text, `'$ORIGIN'`, `'-X main.v=$v'`, is
+  // read as it stands.)
+  const toolCall = PROJECT_TOOLS.has(name) || (/^python3?(\.\d+)?$/.test(name) && args[0] === "-m");
+  const filledIn = (n: string) => n === "PWD" || n === "HOME" || !!scope.vars?.has(n) || process.env[n] !== undefined;
+  // (Round 9, Sol, Opus: and a literal `${`, whose braces the value reading trims, `--config='t/sub/${id}'`; and the
+  // program word itself, of any program, `'$PWD/node_modules/.bin/prettier'` run through a link named `$PWD`,
+  // reproduced in bash.)
+  const litName = (a: string) => a.includes("${") || [...a.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => filledIn(m[1]));
+  if (!!cmd.litDollar?.[offset] && litName(argv[0])) verdict = worst(verdict, classify(`runs ${argv[0]}, a literal \`$\` name the checks would read filled in`));
+  if (toolCall && args.some((a, k) => !!cmd.litDollar?.[offset + 1 + k] && litName(a))) verdict = worst(verdict, classify(`${name} is given a literal \`$\` name, which the checks would read filled in`));
   // The same command with fewer words at the front, keeping what is known of each word.
-  const tail = (inner: string[], extra: boolean[] = []): Simple => ({ argv: [...inner, ...extra.map(() => "$()")], out: [], dyn: [...inner.map((_, k) => cmd.dyn?.[cmd.argv.length - inner.length + k] ?? /[$`]/.test(inner[k])), ...extra], glob: inner.map((_, k) => cmd.glob?.[cmd.argv.length - inner.length + k] ?? false), next: cmd.next, nested: cmd.nested });
+  const tail = (inner: string[], extra: boolean[] = []): Simple => ({ argv: [...inner, ...extra.map(() => "$()")], out: [], dyn: [...inner.map((_, k) => cmd.dyn?.[cmd.argv.length - inner.length + k] ?? /[$`]/.test(inner[k])), ...extra], glob: inner.map((_, k) => cmd.glob?.[cmd.argv.length - inner.length + k] ?? false), litDollar: inner.map((_, k) => cmd.litDollar?.[cmd.argv.length - inner.length + k] ?? false), next: cmd.next, nested: cmd.nested });
 
   if (["case", "function", "select", "source", ".", "trap", "alias"].includes(name)) return worst(verdict, classify(`shell ${name}`));
   if (/^mkfs(\.|$)/.test(name) || name === "wipefs") return deny(`${name} formats a disk`);
@@ -5749,6 +6039,10 @@ function treeSafeWords(words: string[], depth = 0, multi = false): boolean {
   }
   if (!TREE_SAFE.test(name)) return false;
   if (multi && TREE_TOOLS.test(name) && words.slice(1).some((w) => w.startsWith("-") && w !== "--")) return false;
+  // (Round 75, Opus: and listed readers that write through an option or an operand, `sort -o .gitignore`, `uniq a
+  // .gitignore`, `file -C`: with any option, or uniq with a second operand.)
+  if (multi && /^(sort|uniq|file)$/.test(name) && words.slice(1).some((w) => w.startsWith("-") && w !== "-")) return false;
+  if (multi && name === "uniq" && words.slice(1).filter((w) => !w.startsWith("-") || w === "-").length > 1) return false;
   // (A runner or tool that runs code given on its line, `node -e`, `python -c`, may remove too.)
   if (/^(node|python3?)$/.test(name) && words.some((w) => /^-[ec]$|^--eval|^-[A-Za-z]*[ec]$/.test(w))) return false;
   // (Round 227, Opus: and listed programs that empty a directory: `python3 -m venv --clear w` (any `-m`
@@ -5787,7 +6081,8 @@ function changesTree(parsed: Parsed): boolean {
   // (Round 230: a lone command removes nothing before another: the check reads calls of two or more, and
   // nested code at its own level, `bash -c 'rm x && npm test y'`.)
   if (parsed.cmds.length < 2) return false;
-  return parsed.cmds.some((c) => !treeSafeWords(c.argv, 0, true));
+  // (Round 74, Opus: and a redirect into a file, `: > .gitignore; rg TODO`.)
+  return parsed.cmds.some((c) => !treeSafeWords(c.argv, 0, true) || c.out.some((t) => !/^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/.test(t)));
 }
 
 function evaluateParsed(parsed: Parsed, scope: Scope, depth: number): Verdict {
@@ -6016,7 +6311,7 @@ function walked(raw: string, scope: Scope): string | undefined {
 const protectedPlace = (p: string, scope: Scope) => isGuarded(p, scope) || isPiFile(p, scope) || /(^|\/)\.git(\/|$)/.test(p);
 // (Round 295, Opus: and bundle, whose `exec` reads the Gemfile and .bundle/config of where it runs, `cd /tmp && bundle
 // exec ls` running that config's bin directory's `ls`: it reads its places as the other runners do.)
-const PROJECT_TOOLS = new Set([...DEV_TOOLS, ..."go cargo npm npx pnpm pnpx yarn bun bunx uv uvx deno poetry pipenv pdm hatch bundle".split(" ")]);
+export const PROJECT_TOOLS = new Set([...DEV_TOOLS, ..."go cargo npm npx pnpm pnpx yarn bun bunx uv uvx deno poetry pipenv pdm hatch bundle".split(" ")]);
 const plainSpelling = (w: string) => !/['"\\]/.test(w) && !/(^|[=:,])~(?!\/)/.test(w);
 // The alternatives of the braces in a word a tool expands as a glob itself (all its braces, as
 // prettier's and eslint's glob libraries do); [] for a word with no glob, undefined for one too
@@ -6079,6 +6374,37 @@ const isSymlinkAt = (p: string) => {
     return false;
   }
 };
+// Whether a directory option's value, walked part by part from `from` as the kernel walks it, crosses a link;
+// undefined where `from` cannot be placed.
+export function walkCrossesLink(from: string, value: string): boolean | undefined {
+  let walkAt: string;
+  try {
+    walkAt = value.startsWith("/") ? "/" : fs.realpathSync(from);
+  } catch {
+    return undefined;
+  }
+  for (const part of value.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      walkAt = path.dirname(walkAt);
+      continue;
+    }
+    walkAt = path.join(walkAt, part);
+    // (Review 8, round 21, Sol 6.2: an entry that cannot be read is no proof of a plain directory: only one that is
+    // not there reads as no link.)
+    try {
+      if (fs.lstatSync(walkAt).isSymbolicLink()) return true;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") return undefined;
+    }
+  }
+  return false;
+}
+// (Review 8, round 21, Opus: go reads an option's file where `-C` moves it, `go -C sub/a/b build -overlay=o.json .`,
+// but the change-time check reads it where the call stands: beside a go `-C`, any option word but these plain flags
+// is the decider's.)
+export const GO_PLAIN_FLAG = /^--?(v|x|n|a|race|msan|asan|cover|short|json|failfast|trimpath|benchmem|modcacherw|linkshared|i|u|t|m)$/;
 function toolGlobHit(spellings: string[], scope: Scope, ignoresChanged = false, dotMatch = true, nestedGitSkipped = true): string | null | undefined {
   let budget = 20000;
   for (const w of spellings) {
@@ -6596,65 +6922,7 @@ function tempPython(name: string, args: string[], scope: Scope, dyn?: (k: number
     // (Round 190, Opus: read as npm does, with npmrcKeys, the strict reader guard.ts's config walk uses:
     // a quoted, escaped key, `"work\u0073pace"=a`, and an npmrc naming another, `userconfig=ws.rc`,
     // count; so does a line it cannot read as npm does, or a file that is not regular.)
-    const npmrcWorkspace = (): boolean => {
-      if (name !== "npm") return false;
-      if (Object.keys(process.env).some((k) => /^npm_config_(workspace|userconfig|globalconfig)/i.test(k))) return true;
-      const named = (k: string) => /workspace|userconfig|globalconfig|\$/i.test(k.replace(/_/g, "-"));
-      const files = [path.join(os.homedir(), ".npmrc")];
-      for (let d = scope.cwd, k = 0; d && k < 64; k++) {
-        files.push(path.join(d, ".npmrc"));
-        if (path.dirname(d) === d) break;
-        d = path.dirname(d);
-      }
-      // (Round 208, Neon: and npm's global config, `<prefix>/etc/npmrc` for `PREFIX`, `npm_config_prefix` or
-      // an npmrc `prefix=`, beside each node on the PATH, and npm's builtin one, as guard.ts's walk reads
-      // them: a prefix the check cannot place, a `DESTDIR`, or a second chain past sixteen counts as moved.)
-      if (process.env.DESTDIR) return true;
-      // (Round 211, Neon: a `--prefix` moves npm's global config to `<prefix>/etc/npmrc`, and the re-check
-      // judges at the prefix: the call's own directory's `etc/npmrc` is read too.)
-      if (scope.cwd) files.push(path.join(scope.cwd, "etc", "npmrc"));
-      const prefixes: string[] = [];
-      const place = (v: string): boolean => {
-        if (!/^(\/|~\/(?!\/))[A-Za-z0-9_@./~-]*$/.test(v)) return false;
-        const at = path.resolve(v.replace(/^~(?=\/)/, os.homedir()));
-        if (!prefixes.includes(at)) prefixes.push(at);
-        return true;
-      };
-      for (const [n, v] of Object.entries(process.env)) if (/^npm_config_prefix$/i.test(n) && v && !place(v)) return true;
-      if (process.env.PREFIX && !place(process.env.PREFIX)) return true;
-      files.push(path.resolve(path.dirname(process.execPath), "..", "etc", "npmrc"));
-      for (const dir of (process.env.PATH ?? "").split(":")) {
-        if (!dir.startsWith("/")) continue;
-        try {
-          files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "node"))), "..", "etc", "npmrc"));
-        } catch {}
-        try {
-          files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "npm"))), "..", "npmrc"));
-        } catch {}
-      }
-      const readOne = (f: string): boolean => {
-        const keys = npmrcKeys(f);
-        if (typeof keys === "string" || keys?.some(named)) return true;
-        if (keys?.some((k) => /^prefix$/i.test(k.replace(/_/g, "-")))) {
-          let text = "";
-          try {
-            text = fs.readFileSync(f, "utf8");
-          } catch {
-            return true;
-          }
-          const lines = [...text.matchAll(/^\s*prefix\s*=\s*(.*?)\s*$/gim)];
-          if (!lines.length) return true;
-          for (const m of lines) if (!place(m[1])) return true;
-        }
-        return false;
-      };
-      if ([...new Set(files)].some(readOne)) return true;
-      for (let k = 0; k < prefixes.length; k++) {
-        if (k > 16) return true;
-        if (readOne(path.join(prefixes[k], "etc", "npmrc"))) return true;
-      }
-      return false;
-    };
+    const npmrcWorkspace = (): boolean => name === "npm" && npmConfigRisk(scope.cwd, /workspace|userconfig|globalconfig|\$/i, /^npm_config_(workspace|userconfig|globalconfig)/i).moved;
     // (Round 191, Opus: yarn classic's `.yarnrc` takes `--cwd`, which starts it again from that directory:
     // a `.yarnrc` from where the call stands up to `/`, or the user's, holding `cwd`, or not a regular
     // file, counts as moved.)
@@ -6964,7 +7232,10 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      // (Review 8, round 95, Opus: a directory a tool can enter but the walk cannot list, `chmod 311`, hides what is in
+      // it: the decider's; one that is gone is not.)
+      if (/^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? "")) return `${path.relative(root, dir) || dir}, a directory the walk cannot list`;
       continue;
     }
     for (const e of entries) {
@@ -6996,8 +7267,880 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
   }
   return undefined;
 }
+// The default files project tools look for up the tree from where they run, past the project's root: cargo's workspace
+// root and config, rustup's toolchain file, go's workspace, npm's, yarn's, pnpm's, bun's and deno's, Python's and the JS
+// tools' configs, Ruby's.
+const DEFAULT_FILES_ABOVE = /^(Cargo\.toml|rust-toolchain(\.toml)?|\.?rustfmt\.toml|\.?clippy\.toml|go\.(work|work\.sum|mod)|package\.json|\.npmrc|\.yarnrc(\.yml)?|pnpm-workspace\.yaml|\.pnpmfile\.c?js|bunfig\.toml|deno\.jsonc?|[tj]sconfig(\..*)?\.json|pyproject\.toml|setup\.cfg|tox\.ini|\.?pytest\.ini|conftest\.py|uv\.toml|poetry\.toml|Pipfile|\.python-version|\.prettierrc.*|prettier\.config\..*|\.eslintrc.*|eslint\.config\..*|\.editorconfig|biome\.jsonc?|\.babelrc.*|babel\.config\..*|\.swcrc|\.browserslistrc|\.stylelintrc.*|stylelint\.config\..*|\.mocharc.*|jest\.config\..*|vitest\.config\..*|lerna\.json|nx\.json|turbo\.json|\.nvmrc|\.node-version|\.tool-versions|Gemfile|\.?ruff\.toml|\.?[Jj][Uu][Ss][Tt][Ff][Ii][Ll][Ee]|Cargo\.lock|\.luacheckrc|\.golangci\..*|\.?stylua\.toml|\.yamllint.*|\.shellcheckrc|pyrightconfig\.json|\.flake8|\.cargo|\.bundle)$/;
+// (Review 8, round 92, Opus: the walk stops at the project's root, but a project tool reads its default files in every
+// directory above where it runs, up to `/`: each such directory, above the root (or from where the call runs, outside
+// it), is read for those names, and `.cargo` and `.bundle` for their config; one that is a link to a credential is an
+// ask, one through `/proc` or that does not resolve the decider's.)
+function defaultFileAbove(scope: Scope): Verdict | undefined {
+  const dirs = new Set<string>();
+  // (Round 93, Opus: and above each `allowedPaths` directory, where cargo looks up from a `--manifest-path` there for a
+  // workspace root, `../outer/O/crate/Cargo.toml` with `outer/Cargo.toml` a link to a credential (reproduced with cargo).)
+  for (const base of [scope.root, scope.cwd, ...scope.allowed.map((a) => path.dirname(a))]) {
+    if (base === undefined) continue;
+    let d = scope.root !== undefined && within(base, scope.root) ? path.dirname(scope.root) : base;
+    if (scope.root !== undefined && d === scope.root) continue;
+    for (let k = 0; k < 64; k++) {
+      dirs.add(d);
+      if (path.dirname(d) === d) break;
+      d = path.dirname(d);
+    }
+  }
+  let unread: string | undefined;
+  // (Round 93, Opus: a fixed list of names left ruff's `ruff.toml` and just's `justfile` out: any link there that
+  // resolves to a credential asks where its own name is no credential's (round 49's disguise), or is one of the tools'
+  // names; one through `/proc` or that does not resolve is the decider's under one of those names.)
+  const check = (p: string, named: boolean): string | undefined => {
+    let linked = false;
+    try {
+      linked = fs.lstatSync(p).isSymbolicLink();
+    } catch {}
+    if (!linked) return undefined;
+    const walk = linkWalksProc(p);
+    if (walk === "descriptor" || walk === "loop") return undefined;
+    // (Round 94, Opus: a link through `/proc` resolves from the tool's place, not this one's, whatever its name,
+    // `Cargo.lock -> /proc/self/cwd/../certs/.env` printed by cargo at the workspace root (reproduced with cargo 1.99.1):
+    // the decider's, as in the project walk; a dangling link is only under a tool's name, as a home holds many.)
+    if (walk === "proc") {
+      unread ??= `${p}, a link through another process's place in /proc`;
+      return undefined;
+    }
+    let real: string;
+    try {
+      real = fs.realpathSync(p);
+    } catch {
+      if (named) unread ??= `${p}, a link that does not resolve`;
+      return undefined;
+    }
+    return isSecretPath(real) && (named || !isSecretPath(p)) ? p : undefined;
+  };
+  for (const d of dirs) {
+    // (Round 94: the system's own directories, above an `allowedPaths` `/dev/shm`, hold no tool's file, and `/dev`'s
+    // links into `/proc`, `core -> /proc/kcore`, are the kernel's.)
+    if (/^\/(dev|proc|sys|run)$/.test(d)) continue;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch (err) {
+      // (Round 96, Sol: one the check cannot list, `chmod 311 ..`, hides what a tool opens by name: the decider's where
+      // this user owns it or may write in it; another's, a shared `/home` of mode 0711, holds nothing the session put.)
+      if (/^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? "")) {
+        let ours = false;
+        try {
+          ours = fs.statSync(d).uid === process.getuid?.();
+        } catch {}
+        try {
+          fs.accessSync(d, fs.constants.W_OK);
+          ours = true;
+        } catch {}
+        if (ours) unread ??= `${d}, a directory the check cannot list`;
+      }
+      continue;
+    }
+    for (const e of entries) {
+      const n = e.name;
+      const named = DEFAULT_FILES_ABOVE.test(n);
+      const p = path.join(d, n);
+      const hit = (e.isSymbolicLink() ? check(p, named) : undefined) ?? (n === ".cargo" ? check(path.join(p, "config.toml"), true) ?? check(path.join(p, "config"), true) : n === ".bundle" ? check(path.join(p, "config"), true) : undefined);
+      if (hit !== undefined) return criticalAsk(`a project tool reads its default files up the tree, and ${hit} is a link to a credential`);
+    }
+  }
+  return unread === undefined ? undefined : classify(`a project tool reads its default files up the tree, and ${unread}`);
+}
 
+// (Review 8, round 49, Mythos; round 50, Opus, Sol, the maintainer's decision: a project tool reads default files by
+// fixed name up the tree from where it runs, `package.json`, `Cargo.toml`, `tsconfig.json`, `go.mod`, below it,
+// `.cargo/config.toml`, and the sources it builds, `src/main.rs`, and quotes them in an error. The project is walked
+// whole, but for the dependency and build directories a tool fills, `node_modules`, `target`, `.venv`, `venv`,
+// `__pycache__` (round 51, the maintainer's decision: and the build outputs `dist`, `build`, `out`, `.next`, `.nuxt`,
+// `.tox`, `.mypy_cache`, `.pytest_cache`, `.gradle`, `coverage`; not `vendor`, whose sources go builds): the first link
+// whose own name is no credential's but which resolves to one, its path from the root; "unread" where the walk runs
+// past its budget. (Round 51, Opus: a tool reaches its default files through a link to a directory, one the walk passes
+// over or one outside the project, `src -> target/s` with `target/s/main.rs -> ../../.env` printed by `cargo build`
+// (reproduced): a link to a directory is walked too, each directory once.)
+// (Round 52, Opus: the plugin and the tool are different processes, so a link through `/proc/self`, `/proc/thread-self`
+// or `/proc/<pid>` leads each to its own place, `sub/Cargo.toml -> /proc/self/cwd/../../o/.aws/credentials` missing
+// from the plugin's place and the credential from cargo's in `sub`, printed by `cargo build` (reproduced): the chain is
+// walked link by link as the kernel does: "proc" where it passes through such a place, "descriptor" where it ends at a
+// lone descriptor there, `/dev/stdin`, or the descriptor directory, `/dev/fd`.)
+function linkWalksProc(start: string): "proc" | "descriptor" | "loop" | undefined {
+  let parts = start.split("/").filter(Boolean);
+  let cur = "/";
+  let hops = 0;
+  while (parts.length) {
+    const part = parts.shift()!;
+    if (part === ".") continue;
+    if (part === "..") {
+      cur = path.dirname(cur);
+      continue;
+    }
+    const next = path.join(cur, part);
+    // (Round 53, Opus: whatever the spelling, `//proc/self`, `/proc/./self`, `../../proc/self`, the walk is judged where
+    // it enters /proc, before any loop is counted; but /proc itself, and a lone descriptor or the descriptor
+    // directory.)
+    if (next === "/proc") {
+      const rest = parts.filter((p) => p !== ".");
+      if (rest.length === 0) return undefined;
+      const descriptor = rest[1] === "fd" && (rest.length === 2 || (rest.length === 3 && /^\d+$/.test(rest[2])));
+      // (Round 54, Opus, the maintainer's decision: only the tool's own descriptors are no matter; another process's,
+      // `/proc/<pid>/fd/N`, is its open file for every reader, `Cargo.toml -> /proc/<pid>/fd/0` with a credential open
+      // there printed by `cargo build` (reproduced): it is resolved as any link is.)
+      if (descriptor && /^\d+$/.test(rest[0])) return undefined;
+      return /^(self|thread-self)$/.test(rest[0]) && descriptor ? "descriptor" : "proc";
+    }
+    let link = false;
+    try {
+      link = fs.lstatSync(next).isSymbolicLink();
+    } catch {
+      return undefined;
+    }
+    if (!link) {
+      cur = next;
+      continue;
+    }
+    // (A loop of plain links leads nowhere for any process; one through /proc is met at its first step there.)
+    if (++hops > 40) return "loop";
+    let to: string;
+    try {
+      to = fs.readlinkSync(next);
+    } catch {
+      return "proc";
+    }
+    parts = [...to.split("/").filter(Boolean), ...parts];
+    if (to.startsWith("/")) cur = "/";
+  }
+  return undefined;
+}
+const DISGUISE_WALK_SKIP = /^(\.git|node_modules|target|\.venv|venv|__pycache__|dist|build|out|\.next|\.nuxt|\.tox|\.mypy_cache|\.pytest_cache|\.gradle|coverage)$/;
+// What git makes of `p` in the repository around it, "ignored", "whitelisted" (a `!` line matches it last) or undefined,
+// with nothing from the repository able to run code here (sandbox.ts's GIT_SAFE settings and environment): undefined
+// where it cannot say.
+// (Round 71, Opus, the maintainer's decision: git's verdict stands in for a searcher's only where both read it alike,
+// and rg 14.1.1 read `.gitignore` otherwise with a byte-order mark, an invalid UTF-8 line before the pattern, or under
+// an empty nested `.git`: "ignored" counts only for a plain name, `build/`, `/node_modules`, from a file of printable
+// ASCII lines with no trailing space, in the repository whose top is the nearest directory above holding a `.git`.)
+const gitSafeEnv = (): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1" };
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_INDEX_FILE", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_EDITOR"]) delete env[name];
+  return env;
+};
+const gitSafeRun = (dir: string, args: string[], input = ""): string | undefined => {
+  const r = spawnSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat", "-C", dir, ...args], { input, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"], timeout: 3000, env: gitSafeEnv() });
+  return r.status === 0 || typeof r.stdout === "string" ? r.stdout : undefined;
+};
+function plainIgnoreFile(p: string): boolean {
+  try {
+    const st = fs.statSync(p);
+    if (!st.isFile() || st.size > 1 << 20) return false;
+    const text = fs.readFileSync(p, "latin1");
+    return /^[\x20-\x7e\n\t]*$/.test(text) && !/[ \t]\n|[ \t]$/.test(text);
+  } catch {
+    return false;
+  }
+}
+// (Round 79, Mythos's note: the repository's top and its `core.excludesFile` scope are asked once per repository in a
+// walk, not for each passed-over directory.)
+type RepoFacts = { top?: string; excludesOk: boolean };
+function gitIgnoreVerdict(p: string, memo: Map<string, RepoFacts> = new Map()): "ignored" | "whitelisted" | undefined {
+  const dir = path.dirname(p);
+  const out = gitSafeRun(dir, ["check-ignore", "-v", "-n", "-z", "--stdin"], `${path.basename(p)}\0`);
+  if (out === undefined) return undefined;
+  // (`-z`: the source, its line, the pattern and the path, each ended by NUL; an empty pattern where none matches.)
+  const [source, , pattern] = out.split("\0");
+  if (!pattern) return undefined;
+  if (pattern.startsWith("!")) return "whitelisted";
+  // (Round 72, Opus: and only from a `.gitignore` in the worktree or its own `.git/info/exclude`, for a pattern that is
+  // the directory's name byte for byte, as rg reads neither `core.ignorecase` nor a repository's `core.excludesFile`,
+  // `Build/` or `excludesFile = ../ex` (reproduced with rg 14.1.1 and git 2.47.3).)
+  if (!source || path.isAbsolute(source) || (path.basename(source) !== ".gitignore" && source !== ".git/info/exclude") || source.split("/").includes("..")) return undefined;
+  if (pattern.replace(/^\/|\/$/g, "") !== path.basename(p)) return undefined;
+  let nearest: string | undefined;
+  for (let d = dir; ; d = path.dirname(d)) {
+    try {
+      fs.lstatSync(path.join(d, ".git"));
+      nearest = d;
+      break;
+    } catch {}
+    if (path.dirname(d) === d) break;
+  }
+  if (nearest === undefined) return undefined;
+  // (Round 80, Opus's note: keyed by the repository git itself reads from, the real directory's, so a directory reached
+  // through a link into another repository borrows nothing.)
+  let key: string | undefined;
+  try {
+    for (let d = fs.realpathSync(dir); ; d = path.dirname(d)) {
+      try {
+        fs.lstatSync(path.join(d, ".git"));
+        key = d;
+        break;
+      } catch {}
+      if (path.dirname(d) === d) break;
+    }
+  } catch {}
+  if (key === undefined) return undefined;
+  let facts = memo.get(key);
+  if (facts === undefined) {
+    const scope = gitSafeRun(dir, ["config", "--show-scope", "--get", "core.excludesFile"]);
+    facts = { top: gitSafeRun(dir, ["rev-parse", "--show-toplevel"])?.replace(/\n$/, "") || undefined, excludesOk: scope !== undefined && (scope.trim() === "" || /^global\t/.test(scope)) };
+    memo.set(key, facts);
+  }
+  const top = facts.top;
+  if (!top) return undefined;
+  let same = false;
+  try {
+    same = nearest !== undefined && fs.realpathSync(nearest) === fs.realpathSync(top);
+  } catch {}
+  if (!same) return undefined;
+  if (source === ".git/info/exclude" && !isDirAt(path.join(top, ".git"))) return undefined;
+  // (Round 73, Opus, the maintainer's decision: a repository's `core.excludesFile = sub/.gitignore` came out as a
+  // `.gitignore` source, and rg reads that file only under `sub` (reproduced with rg 14.1.1 and git 2.47.3): a
+  // `.gitignore` counts only in the ignored directory's parent or above, and nothing counts where `core.excludesFile`
+  // is set other than in the user's global config, which rg reads too.)
+  if (source !== ".git/info/exclude") {
+    let inside = false;
+    try {
+      inside = within(fs.realpathSync(dir), path.join(fs.realpathSync(top), path.dirname(source)));
+    } catch {}
+    if (!inside) return undefined;
+  }
+  if (!facts.excludesOk) return undefined;
+  return plainIgnoreFile(path.join(top, source)) ? "ignored" : undefined;
+}
+// Whether an ignore file a searcher reads in `dir` or any directory above it holds a `!` line, which can take a
+// directory back in whatever else leaves it out. Only a plain file of reasonable size is read; any other, a FIFO, a
+// device, counts as holding one.
+const SEARCHER_IGNORE_FILES = [".ignore", ".rgignore", ".gitignore", ".fdignore", ".tokeignore"];
+function ignoreWhitelistAbove(dir: string, memo: Map<string, boolean>): boolean {
+  const got = memo.get(dir);
+  if (got !== undefined) return got;
+  let found = false;
+  for (const name of SEARCHER_IGNORE_FILES) {
+    const p = path.join(dir, name);
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(p);
+    } catch {
+      continue;
+    }
+    if (!st.isFile() || st.size > 1 << 20) {
+      found = true;
+      break;
+    }
+    try {
+      if (/^\s*!/m.test(fs.readFileSync(p, "utf8"))) {
+        found = true;
+        break;
+      }
+    } catch {
+      found = true;
+      break;
+    }
+  }
+  const up = path.dirname(dir);
+  if (!found && up !== dir) found = ignoreWhitelistAbove(up, memo);
+  memo.set(dir, found);
+  return found;
+}
+function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: false | { hidden: boolean; noIgnore: boolean; takeBack: boolean } = false): string | { unread: string } | undefined {
+  const top = scope.root ?? scope.cwd;
+  if (top === undefined) return undefined;
+  let budget = 20000;
+  const stack = [top, ...scope.allowed.filter((d) => !within(d, top))];
+  // (Round 55, Opus: and the directory the tool runs in, whatever its name, `cd build && make` with a linked
+  // `build/Makefile`.)
+  // (Round 56, Opus: and the places a tool reads its default files up the tree from, `cd build/lib && npm test` with a
+  // linked `build/package.json`, `cd dist/sub && cargo metadata` or `--manifest-path dist/crate/Cargo.toml` with a
+  // linked `dist/Cargo.toml` (reproduced with npm 11.19.1 and cargo): from where it runs and each directory its `-C`,
+  // `--manifest-path`, `--prefix` or `--dir` names, under a name the walk passes over, that directory is walked, and
+  // every directory above it to the root is read for its own entries.)
+  // (Round 57, Sol, Opus, Sol 6.2: and each directory above it under such a name walked whole, not read for its own
+  // entries, as a tool reads default files below those too, `dist/.cargo/config.toml` for `cd dist/sub && cargo
+  // build` (reproduced with cargo 1.99.1), and reading an ordinary ancestor shallowly cut the project walk under it,
+  // `cd src/build/lib && cargo build` with a linked `src/src/main.rs`. A tree too large to walk is the decider's.)
+  // (Round 65, Opus: in an `allowedPaths` directory as in the project, `make -C $O/build -p` with a linked
+  // `$O/build/Makefile` (reproduced with make): a start is taken in whichever of them holds it, up to its top.)
+  const places = stack.slice();
+  const whitelistMemo = new Map<string, boolean>();
+  const repoMemo = new Map<string, RepoFacts>();
+  const searcherEnters = (p: string, name: string, how: { hidden: boolean; noIgnore: boolean; takeBack: boolean }): boolean => {
+    if (how.takeBack) return true;
+    if (ignoreWhitelistAbove(path.dirname(p), whitelistMemo)) return true;
+    const git = gitIgnoreVerdict(p, repoMemo);
+    if (git === "whitelisted") return true;
+    return (!name.startsWith(".") || how.hidden) && (how.noIgnore || git !== "ignored");
+  };
+  // (Round 67, Opus: a searcher, rg, fd, tokei, reads `.ignore`, `.rgignore`, `.gitignore`, `.fdignore` or `.tokeignore`
+  // in every directory it searches, outside the project too, `rg -n TODO ../sib` with `../sib/.ignore` a link to a
+  // credential (reproduced with rg 14.1.1), and in each directory above one up to `/`: such a directory is walked
+  // whole, and the ignore files above it are read.)
+  let above: string | undefined;
+  if (searcher) {
+    for (const start of [scope.cwd, ...starts]) {
+      if (start === undefined) continue;
+      for (let d = start; ; d = path.dirname(d)) {
+        for (const ignore of SEARCHER_IGNORE_FILES) {
+          const p = path.join(d, ignore);
+          let linked = false;
+          try {
+            linked = fs.lstatSync(p).isSymbolicLink();
+          } catch {}
+          if (!linked) continue;
+          // (Round 68, Opus: as the walk below reads a link, through `/proc` or one that does not resolve here the
+          // decider's, `.ignore -> /proc/self/cwd/../cred/.env`, reproduced with rg 14.1.1.)
+          const walk = linkWalksProc(p);
+          if (walk === "descriptor" || walk === "loop") continue;
+          if (walk === "proc") {
+            above ??= `${p}, a link through another process's place in /proc`;
+            continue;
+          }
+          let real: string | undefined;
+          try {
+            real = fs.realpathSync(p);
+          } catch {
+            above ??= `${p}, a link that does not resolve`;
+            continue;
+          }
+          if (isSecretPath(real)) return p;
+        }
+        if (path.dirname(d) === d) break;
+      }
+      if (!places.some((p) => within(start, p)) && isDirAt(start)) stack.push(start);
+    }
+  }
+  for (const start of [scope.cwd, ...starts]) {
+    const place = start === undefined ? undefined : places.find((p) => within(start, p));
+    if (start === undefined || place === undefined) continue;
+    for (let d = start; within(d, place) && d !== place; d = path.dirname(d)) {
+      if (path.relative(place, d).split(path.sep).some((part) => DISGUISE_WALK_SKIP.test(part))) stack.push(d);
+    }
+  }
+  // (Round 52, Sol: each directory once, however it is reached; round 57, Sol 6.2: and a start named twice, `make -C
+  // .`, walked once.)
+  const seen = new Set<string>();
+  const roots: string[] = [];
+  for (const d of stack) {
+    let real = d;
+    try {
+      real = fs.realpathSync(d);
+    } catch {}
+    if (seen.has(real)) continue;
+    seen.add(real);
+    roots.push(real);
+  }
+  stack.length = 0;
+  stack.push(...roots);
+  while (stack.length) {
+    const dir = stack.pop()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (err) {
+      // (Review 8, round 95, Opus: a directory a tool can enter but the walk cannot list, `chmod 311 ../o/src` in an
+      // `allowedPaths` directory with `src/main.rs` a link to a credential (reproduced with cargo 1.99.1 and npm 11):
+      // the decider's; one that is gone is not.)
+      if (/^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? "")) return { unread: `${path.relative(top, dir) || dir}, a directory the walk cannot list` };
+      continue;
+    }
+    for (const e of entries) {
+      if (--budget < 0) return { unread: "a tree too large to walk" };
+      const p = path.join(dir, e.name);
+      if (e.isSymbolicLink()) {
+        // (Round 55, Opus, the maintainer's decision, closed bluntly: a link named as a credential is no exception, as a
+        // tool reads its own credential-named default with no ask, `.npmrc -> certs/server.key` printed line by line by
+        // `npm test` (npm 11.19.1, reproduced): any link that resolves to a credential asks, `.env -> real.env` too.)
+        // (A link to the reading process's own directory, `/proc/self/cwd`, is the project to the tool.)
+        try {
+          if (/^\/proc\/(self|thread-self)\/cwd\/?$/.test(fs.readlinkSync(p))) continue;
+        } catch {}
+        const walk = linkWalksProc(p);
+        if (walk === "descriptor" || walk === "loop") continue;
+        if (walk === "proc") return { unread: `${path.relative(top, p) || e.name}, a link through another process's place in /proc` };
+        let real: string | undefined;
+        try {
+          real = fs.realpathSync(p);
+        } catch {
+          // (Round 52, Opus: as review 7's round 279 for the runners, a link that does not resolve here may for the tool,
+          // or once the call has run; but Emacs's lock link, `.#name`, which it keeps beside every file it edits.)
+          if (e.name.startsWith(".#")) continue;
+          return { unread: `${path.relative(top, p) || e.name}, a link that does not resolve` };
+        }
+        if (isSecretPath(real)) return path.relative(top, p) || e.name;
+        let isDir = false;
+        try {
+          isDir = fs.statSync(real).isDirectory();
+        } catch {}
+        // (A system tree, `/proc`, `/sys`, `/dev`, holds no file a tool reads by its default name, and `/proc` is too large
+        // to walk.)
+        if (isDir && !seen.has(real) && !/^\/(proc|sys|dev)(\/|$)/.test(real)) {
+          seen.add(real);
+          stack.push(real);
+        }
+      // (Round 68, Opus, the maintainer's decision: a searcher goes into a passed-over directory, `build`, `node_modules`,
+      // unless git ignores it, or a hidden one, `.venv`, with `--hidden`, and reads the ignore files there, `rg -n TODO`
+      // with `build/.ignore` a link to a credential (reproduced with rg 14.1.1): such a directory is walked for it.)
+      // (Round 69, Opus: a `!` line in an ignore file takes a directory back in, over git's verdict and over the hidden
+      // filter, `.ignore` with `!build/` and `.rgignore` with `!.venv/` (reproduced with rg 14.1.1): where any ignore
+      // file in or above its parent holds one, or git's last match for it is one, it is walked.)
+      } else if (e.isDirectory() && !seen.has(p) && (!DISGUISE_WALK_SKIP.test(e.name) || (searcher && e.name !== ".git" && searcherEnters(p, e.name, searcher)))) {
+        seen.add(p);
+        stack.push(p);
+      }
+    }
+  }
+  return above === undefined ? undefined : { unread: above };
+}
+
+const isDirAt = (p: string) => {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+// (Review 8, round 59, Opus: the project walk runs before a project tool's other checks, and a link to a credential it
+// finds is an ask whatever else the call holds: an earlier return to the decider, a glob in a directory part, `cargo
+// test -- src/*/x`, a `~` word, `npm test -- ~/x`, `prettier --no-ignore`, `make -C s?b`, made the firm ask a model's call.)
+// The words a brace pattern stands for, `{src,dist}/**/*.js`, or undefined past a nesting or many alternatives.
+function braceAlternatives(word: string): string[] | undefined {
+  const m = /\{([^{}]*)\}/.exec(word);
+  // (A brace with no partner bash and the tools' glob libraries leave as it stands.)
+  if (!m) return [word];
+  // (Round 80, Opus: one with no comma bash leaves too, but picomatch reads a sequence, `pkg{1..2}`, and the rest as its
+  // own: the decider's.)
+  if (!m[1].includes(",")) return undefined;
+  const out: string[] = [];
+  for (const alt of m[1].split(",")) {
+    const more = braceAlternatives(word.slice(0, m.index) + alt + word.slice(m.index + m[0].length));
+    if (more === undefined || out.length + more.length > 64) return undefined;
+    out.push(...more);
+  }
+  return out;
+}
+// A passed-over directory, `dist`, `build`, at any depth under `dir`, through links too, or undefined; a tree too large
+// to search counts as holding one.
+function passedOverUnder(dir: string): string | undefined {
+  let budget = 20000;
+  const seen = new Set<string>();
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop()!;
+    let real: string;
+    try {
+      real = fs.realpathSync(d);
+    } catch {
+      continue;
+    }
+    if (seen.has(real)) continue;
+    seen.add(real);
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(real, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (--budget < 0) return `a tree too large to search under ${dir}`;
+      if (e.name === ".git") continue;
+      const p = path.join(d, e.name);
+      if (!(e.isDirectory() || (e.isSymbolicLink() && isDirAt(p)))) continue;
+      if (DISGUISE_WALK_SKIP.test(e.name)) return p;
+      stack.push(p);
+    }
+  }
+  return undefined;
+}
+// (Round 86: go's subcommands that take no packages, and its flags that take the next word as a value.)
+// (Round 87, Opus: `go tool <name>` builds and runs a module's tool package since Go 1.24, `go tool gen`, so `tool` takes
+// packages; and `-buildvcs` is a flag go reads as a boolean, so the word after it is no value.)
+const GO_NO_PACKAGES = new Set(["env", "version", "help", "telemetry", "bug", "work"]);
+// (Go's own tools, which `go tool` runs before it looks for a module's tool of that name.)
+const GO_DIST_TOOLS = new Set(["addr2line", "asm", "buildid", "cgo", "compile", "covdata", "cover", "dist", "distpack", "doc", "fix", "link", "nm", "objdump", "pack", "pprof", "preprofile", "test2json", "trace", "vet"]);
+const GO_VALUE_FLAGS = /^--?(C|o|p|asmflags|bench|benchtime|blockprofile|blockprofilerate|buildmode|compiler|count|covermode|coverprofile|cpu|cpuprofile|exec|f|fuzz|fuzzminimizetime|fuzztime|gccgoflags|gcflags|installsuffix|ldflags|list|memprofile|memprofilerate|mod|modfile|mutexprofile|mutexprofilefraction|outputdir|overlay|parallel|pgo|pkgdir|run|shuffle|skip|tags|timeout|toolexec|trace|vet)$/;
+// Whether a `go.mod` in `from` or above names a tool `name`, by its last element (a plain file of reasonable size only;
+// another line ending so is read as one too).
+function goModDeclaresTool(from: string, name: string): boolean {
+  for (let d = from; ; d = path.dirname(d)) {
+    const gomod = path.join(d, "go.mod");
+    try {
+      const st = fs.statSync(gomod);
+      if (!(st.isFile() && st.size <= 1 << 20)) return true;
+      if (fs.readFileSync(gomod, "utf8").split("\n").some((line) => { const t = line.replace(/\/\/.*$/, "").trim(); return t === name || t.endsWith(`/${name}`) || t.endsWith(` ${name}`); })) return true;
+    } catch {}
+    if (path.dirname(d) === d) return false;
+  }
+}
+// The passed-over directories go's `...` enters under `dir` (not one starting with `.` or `_`, nor `testdata`, which go
+// leaves out), through links too, not searched below; undefined for a tree too large to search.
+function passedOverDirsUnder(dir: string, goSkips = true): string[] | undefined {
+  let budget = 20000;
+  const seen = new Set<string>();
+  const found: string[] = [];
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop()!;
+    let real: string;
+    try {
+      real = fs.realpathSync(d);
+    } catch {
+      continue;
+    }
+    if (seen.has(real)) continue;
+    seen.add(real);
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(real, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (--budget < 0) return undefined;
+      if (e.name === ".git" || (goSkips && (/^[._]/.test(e.name) || e.name === "testdata"))) continue;
+      const p = path.join(real, e.name);
+      if (!(e.isDirectory() || (e.isSymbolicLink() && isDirAt(p)))) continue;
+      if (DISGUISE_WALK_SKIP.test(e.name)) found.push(p);
+      else stack.push(p);
+    }
+  }
+  return found;
+}
+function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean, glob: (k: number) => boolean): Verdict | undefined {
+  // (Round 62, Opus: but rustc, which is rustup's proxy, and reads `rust-toolchain.toml` or `rust-toolchain` from where it
+  // runs up to `/` before every call, `rustc --version` too, quoting a line it cannot parse (reproduced with rustup
+  // 1.29.3): walked as cargo is.)
+  const searcher = /^(rg|fd|fdfind|tokei)$/.test(name);
+  if ((!scope.root && !searcher) || /^(gcc|g\+\+|cc|c\+\+|clang|clang\+\+|ccache|shellcheck|shfmt)$/.test(name)) return undefined;
+  // (Round 57, Opus: and every place a word of the call names under such a name, whatever the option, `cmake --build
+  // build`, `cmake -Bbuild`, `tsc -p web/dist` (reproduced with TypeScript 5.9.3), `uv run --project build/lib`: a word,
+  // an option's value after `=`, or a short option's attached value, that names an existing directory, or a file's
+  // directory, `--manifest-path dist/crate/Cargo.toml`.)
+  // (Round 58, Opus: a word bash expands, a glob, `--manifest-path dist/s?b/Cargo.toml`, `tsc -p web/dis?` (reproduced
+  // with cargo and TypeScript 5.9.3), is read as the names it matches, as bash does; one this reader cannot expand, a
+  // glob in a directory part, `tsc -p web/*/`, and a home directory, `tsc -p ~/proj/web/dist`, are the decider's.)
+  // (Round 60, Opus: and a word read from each directory the call names, as a tool that moves first reads its other
+  // words from there, `make -C src -f ../build/Makefile -p` (reproduced with make 4.4), `-I ../build`, `ninja -C src -f
+  // ../out/build.ninja`: round 59 read them from where the call runs only.)
+  const starts: string[] = [];
+  let unplaced: string | undefined;
+  // (Round 61, Opus: where the call runs is not known, `cd "$D" && make -p`, the words are not read, but the project is
+  // walked from its root as before.)
+  const dirs = scope.cwd === undefined ? [] : [scope.cwd];
+  for (let pass = 0; pass < 16; pass++) {
+    const before = dirs.length;
+    for (const from of dirs.slice()) {
+      for (const [k, a] of args.entries()) {
+        // (Round 79, Mythos: the parser fills `$HOME` in and keeps the word run-time, `rg -n TODO "$HOME/sib"` (reproduced
+        // with rg 14.1.1): a run-time word is passed over only while it still holds an expansion.)
+        // (Round 80, Opus: tokei reads no file by the reader rules, so a place it is given at run time, `tokei "$PWD/build"`,
+        // `D=../sib; tokei "$D"`, met no other check: for tokei, such a word is the decider's.)
+        if (dyn(k) && /[$`]/.test(a)) {
+          if (name === "tokei" && !a.startsWith("-")) unplaced ??= `tokei is given ${a}, a place built at run time the walk for links to a credential does not name`;
+          continue;
+        }
+        const bare = a.replace(/\/$/, "");
+        // (A plain directory part that is no directory here matches nothing: bash keeps the word, a pytest node id,
+        // `tests/x.py::T[p1]`, as it stands.)
+        const missing = !/[*?[\\]/.test(path.dirname(bare)) && !isDirAt(path.isAbsolute(bare) ? path.dirname(bare) : `${from}/${path.dirname(bare)}`);
+        const matched = glob(k) && !missing ? globNames(bare, { ...scope, cwd: from }) : [a];
+        if (matched === undefined) {
+          unplaced ??= `${name} is given ${a}, a glob bash expands to places the walk for links to a credential does not name`;
+          continue;
+        }
+        const values = [...matched];
+        const eq = /^--?[^=]+=(.*)$/.exec(a);
+        if (eq) values.push(eq[1]);
+        // (Round 79, Mythos: a glob bash leaves, quoted, the tool expands itself, and reads the default files beside what
+        // it matches, `prettier --check "dist/**/*.js"` with `dist/js/.prettierrc` a link to a credential: its plain
+        // leading directory, for each brace alternative, is a start; where the pattern goes on past one more part,
+        // `**`, a passed-over directory under that start is the decider's.)
+        // (Round 81, Opus's note, the maintainer's decision: go's `./...`, `./pkg1/...`, names every package directory
+        // under its lead, passed-over ones too, `pkg1/build/x.go` a link to a credential quoted in go's parse error: each
+        // passed-over directory go enters there is a start.)
+        // (Round 82, Opus: and go reaches the same packages by import path, `example.com/m/pkg1/build`, `all`, and a `...`
+        // anywhere, `./.../build` (cmd/go's walk starts before the first `...`): a package word after the subcommand that
+        // is no local path, or holds `...` other than at its end, walks the passed-over directories under the module's
+        // root, the nearest directory above holding `go.mod`.)
+        const sub = args.findIndex((w) => !w.startsWith("-"));
+        // (Round 86: a word go reads as no package, a flag's value, `-o out`, or what a subcommand taking no packages is
+        // given, `go env GOPATH`, is not an import path; `go mod why` alone of the `mod` commands takes packages.)
+        const goPackages = name === "go" && sub >= 0 && !GO_NO_PACKAGES.has(args[sub]) && (args[sub] !== "mod" || args[sub + 1] === "why");
+        const goFlagValue = k > 0 && GO_VALUE_FLAGS.test(args[k - 1]);
+        // (Round 87: of `go tool`'s words only the tool's name is a package, and not where it names one of go's own.)
+        // (Round 88, Opus: a `-C dir` before the name, `go tool -C tools gen`, is the decider's; `go tool doc` resolves the
+        // import paths it is given as `go doc` does, so they are package words; and one of go's own names is a package
+        // where a `go.mod` above declares a tool of that name, as a go that no longer ships it runs.)
+        const toolAt = args[sub] === "tool" ? args.findIndex((w, i) => i > sub && !w.startsWith("-")) : -1;
+        if (toolAt >= 0 && k > sub && /^--?C$/.test(a)) unplaced ??= `go tool is given ${a} before its name, another directory to find the tool in`;
+        const goToolWord = args[sub] !== "tool" || (k === toolAt ? !GO_DIST_TOOLS.has(a) || goModDeclaresTool(from, a) : toolAt >= 0 && k > toolAt && args[toolAt] === "doc");
+        if (goPackages && k > sub && !goFlagValue && goToolWord && !a.startsWith("-") && (!/^[./]/.test(a) || (a.includes("...") && a.indexOf("...") !== a.length - 3))) {
+          // (Round 83, Opus, Sol: go resolves an import path beyond the nearest module too, through a `go.work` workspace
+          // or a `replace` to a directory, and an exact path into `_x` or `testdata`, which only a `...` leaves out: such a
+          // call is the decider's where a `go.work` lies above, `GOWORK` is set, or a `go.mod` on the way replaces to a
+          // directory; otherwise the passed-over directories under the project root and the `allowedPaths` directories,
+          // none left out, are walked.)
+          let mod = from;
+          let found = false;
+          let elsewhere: string | undefined = process.env.GOWORK ? "GOWORK is set" : undefined;
+          for (let d = from; ; d = path.dirname(d)) {
+            if (fs.existsSync(path.join(d, "go.work"))) elsewhere ??= `${path.join(d, "go.work")} is a workspace`;
+            const gomod = path.join(d, "go.mod");
+            if (fs.existsSync(gomod)) {
+              if (!found) mod = d;
+              found = true;
+              // (Round 84, Opus's notes: only a plain file of reasonable size is read, a FIFO would hang the read; and a
+              // replace whose target is one word, no version after it, is a directory, `c:/../sib` and `\\sib` too.)
+              let text: string | undefined;
+              try {
+                const st = fs.statSync(gomod);
+                if (st.isFile() && st.size <= 1 << 20) text = fs.readFileSync(gomod, "utf8");
+              } catch {}
+              if (text === undefined) elsewhere ??= `${gomod} cannot be read as a plain file`;
+              // (Round 85, Opus, Sol: a quoted target with a blank, `=> "../my sib"`, read as two words: a replace is a
+              // module's only where its target reads as exactly a plain module path and a version.)
+              // (Round 86, Sol: and a comment holding its own `=> module version`, `=> ../sib // => x v1`: the line is read
+              // up to its first `//`, and one with any other `=>` than the one is a directory too.)
+              else if (text.split("\n").some((line) => line.includes("=>") && !/^[^=]*=>\s*[^\s"`=]+\s+v[^\s"`=]+\s*$/.test(line.replace(/\r$/, "").replace(/\/\/.*$/, "")))) elsewhere ??= `${gomod} replaces a module with a directory`;
+            }
+            if (path.dirname(d) === d) break;
+          }
+          // (Round 84, Opus: `-modfile` takes another file's replaces in place of the root `go.mod`'s, `-modfile=tools/go.mod`.)
+          if (args.some((w) => /^--?modfile(=|$)/.test(w))) elsewhere ??= "-modfile names another go.mod";
+          // (Round 86, Opus: an import path in the main module, `example.com/m/tl`, is the place `./tl` is, through a link
+          // out of the project too, `tl -> $TMPDIR/evil`, which the place reader asks on for `./tl`: as for go test since
+          // round 275, a project holding any link out of it is the decider's for such a word.)
+          if (scope.root) {
+            const out = projectLinkOut(scope.root, scope);
+            if (out !== undefined) elsewhere ??= `the project holds ${out}, a link out of it go may follow`;
+          } else elsewhere ??= "the call has no project root to walk";
+          if (elsewhere !== undefined) unplaced ??= `${name} is given ${a}, a package it may find outside the module, as ${elsewhere}`;
+          for (const top of [scope.root ?? mod, ...scope.allowed]) {
+            const under = passedOverDirsUnder(top, false);
+            if (under === undefined) unplaced ??= `${name} is given ${a}, which names more packages than the walk for links to a credential reads`;
+            else values.push(...under);
+          }
+        }
+        if (name === "go") {
+          for (const v of [...values]) {
+            if (!v.endsWith("...") || v.startsWith("-")) continue;
+            const stem = v.slice(0, -3);
+            const lead = stem === "" || stem === "./" ? "." : stem.endsWith("/") ? stem.slice(0, -1) : path.dirname(stem);
+            const under = passedOverDirsUnder(path.isAbsolute(lead) ? lead : `${from}/${lead}`);
+            if (under === undefined) unplaced ??= `${name} is given ${a}, which names more packages than the walk for links to a credential reads`;
+            else values.push(lead, ...under);
+          }
+        }
+        // (A searcher expands no glob of its own among its paths; its patterns are no places.)
+        if (!glob(k) && !/^(rg|fd|fdfind|tokei)$/.test(name)) {
+          for (const v of [...values]) {
+            if (!/[*?[{]/.test(v) || v.startsWith("-")) continue;
+            const alts = braceAlternatives(v);
+            if (alts === undefined) {
+              unplaced ??= `${name} is given ${a}, a glob it expands to places the walk for links to a credential does not name`;
+              continue;
+            }
+            for (const alt of alts) {
+              const parts = alt.split("/");
+              const g = parts.findIndex((part) => /[*?[]/.test(part));
+              if (g < 0) {
+                values.push(alt);
+                continue;
+              }
+              const lead = parts.slice(0, g).join("/") || (alt.startsWith("/") ? "/" : ".");
+              values.push(lead);
+              if (parts.length - g > 1 || parts[g].includes("**")) {
+                const deep = passedOverUnder(path.isAbsolute(lead) ? lead : `${from}/${lead}`);
+                if (deep !== undefined) unplaced ??= `${name} is given ${a}, a glob it expands that may reach ${deep}, which the walk for links to a credential passes over`;
+              }
+            }
+          }
+        }
+        // (Round 61, Opus, the maintainer's decision: a short-option cluster's value may start after any of its letters,
+        // `make -pCbuild`, `make -sCsrc -f ../build/Makefile -p`, `-sf../build/Makefile` (reproduced with make 4.4.1):
+        // the text after each letter is read.)
+        if (/^-[^-]./.test(a)) for (let i = 2; i < a.length && /^[A-Za-z0-9]$/.test(a[i - 1]); i++) values.push(a.slice(i));
+        for (const value of values) {
+          if (value.startsWith("~")) {
+            unplaced ??= `${name} is given ${a}, a place under a home directory the walk for links to a credential does not name`;
+            continue;
+          }
+          if (value === "") continue;
+          const at = path.isAbsolute(value) ? value : `${from}/${value}`;
+          // (Review 8, round 98, Mythos: a word that goes through a link and then `..`, `pkg/link/../bui*`, names where the
+          // kernel's walk lands, not where its spelling does, and bash expands a glob there (reproduced with rg 14.1.1 and
+          // rustfmt): the decider's.)
+          {
+            const parts = at.split("/");
+            for (let i = 1; i < parts.length; i++) {
+              if (parts[i] !== "..") continue;
+              const before = parts.slice(0, i).join("/") || "/";
+              let linked = false;
+              try {
+                linked = parts.slice(0, i).some((_, j) => j > 0 && fs.lstatSync(parts.slice(0, j + 1).join("/") || "/").isSymbolicLink());
+              } catch {}
+              if (linked) {
+                unplaced ??= `${name} is given ${a}, which goes through a link and then .., ${before}/..`;
+                break;
+              }
+            }
+          }
+          // (Round 64, Opus: a word that names nothing on disk but whose directory is there, a pytest node id,
+          // `pytest build/tests/test_x.py::test_a`, which loads `build/tests/conftest.py`, or go's `./build/...`: that
+          // directory.)
+          try {
+            const isDir = fs.statSync(at).isDirectory();
+            const place = isDir ? at : path.dirname(at);
+            // (Both as the kernel walks it, through a link and then `..`, and as the word spells it, as cargo looks up
+            // the tree.)
+            // (Round 98, Mythos: `realpathSync` takes `..` by the spelling before it reads a link; `.native` is the kernel's.)
+            for (const start of [fs.realpathSync.native(place), path.resolve(place)]) if (!starts.includes(start)) starts.push(start);
+            const real = fs.realpathSync.native(place);
+            // (Round 65, Opus: within the project or an `allowedPaths` directory, where round 64 took the project only.)
+            if (isDir && !dirs.includes(real) && ((scope.root !== undefined && within(real, scope.root)) || scope.allowed.some((d) => within(real, d)))) dirs.push(real);
+          } catch {
+            const place = path.dirname(at);
+            // (Round 98, Mythos: and a spelling whose twin is not there threw out of the walk.)
+            try {
+              if (isDirAt(place)) for (const start of [fs.realpathSync.native(place), path.resolve(place)]) if (!starts.includes(start)) starts.push(start);
+            } catch {
+              unplaced ??= `${name} is given ${a}, a place the walk for links to a credential cannot resolve`;
+            }
+          }
+        }
+      }
+    }
+    if (dirs.length === before) break;
+    // (Round 64, Opus's note: a loop that ends while it still finds directories, a chain of more `-C`s than it reads,
+    // is the decider's.)
+    if (pass === 15) unplaced ??= `${name} names directories through more moves than the walk for links to a credential reads`;
+  }
+  // (Round 68: what makes a searcher go into a hidden directory, or past the ignore files, as each reads its options.)
+  // (Round 77, Sol: rg counts `-u` across its words, `rg -u -u`, `rg -nuu`: two in all are `--hidden` too.)
+  const uCount = args.reduce((n, a) => n + (/^-[A-Za-z0-9.]+$/.test(a) ? (a.match(/u/g) ?? []).length : 0), 0);
+  const hidden = uCount >= 2 || args.some((a) => /^--(hidden|unrestricted)$/.test(a) || /^-[A-Za-z0-9]*[.H]/.test(a) || (name !== "rg" && /^-[A-Za-z0-9]*u/.test(a)));
+  const noIgnore = args.some((a) => /^--(no-ignore|unrestricted)/.test(a) || /^-[A-Za-z0-9.]*[uI]/.test(a));
+  // (Round 70, Opus: a glob of its own, `rg -g "*"`, `--iglob`, overrides every other ignore rule and the hidden filter,
+  // and an `--ignore-file` of its own may hold a `!` line, `rg --ignore-file ig.txt` with `!.venv/` (both reproduced with
+  // rg 14.1.1): with either, every passed-over directory is walked.)
+  // (Round 71, Opus: tokei reads `hidden` and `no_ignore*` from a `tokei.toml` or `.tokeirc` where it runs, in the home
+  // directory and in the config directory: with one there, every passed-over directory is walked.)
+  const tokeiConfig = name === "tokei" && [scope.cwd, os.homedir(), process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")].some((d) => d !== undefined && ["tokei.toml", ".tokeirc"].some((f) => fs.existsSync(path.join(d, f))));
+  // (Round 72, Opus: rg reads its options from the file `RIPGREP_CONFIG_PATH` names, `--hidden` among them; and fd its
+  // own ignore file in the config directory: with either, every passed-over directory is walked.)
+  const configDir = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  const rgConfig = name === "rg" && process.env.RIPGREP_CONFIG_PATH !== undefined;
+  const fdConfig = (name === "fd" || name === "fdfind") && fs.existsSync(path.join(configDir, "fd", "ignore"));
+  // (Round 74, Opus: what keeps a searcher out of a passed-over directory is read as the tree stands before the call,
+  // and a command earlier in it may change those files, `rm .gitignore && rg -n TODO` (reproduced with rg 14.1.1): in a
+  // call that changes the tree, every passed-over directory is walked, as the runners read it.)
+  // (Round 76, Opus: a searcher that follows links, `rg -L`, `--follow`, reaches a directory by the link's path and
+  // reads only the ignore files along it, not those above its real place the walk reads, `web -> pkgs/web` with
+  // `pkgs/.gitignore` ignoring `build/` (reproduced with rg 14.1.1): with it, every passed-over directory is walked.)
+  const takeBack = !!scope.treeChanged || tokeiConfig || rgConfig || fdConfig || args.some((a) => /^--(glob|iglob|ignore-file|follow)(=|$)/.test(a) || /^-[A-Za-z0-9.]*[gL]/.test(a));
+  const disguised = disguisedCredentialIn(scope, starts, searcher ? { hidden, noIgnore, takeBack } : false);
+  if (typeof disguised === "string") return criticalAsk(`${name} reads its default files across the project, and ${disguised} is a link to a credential`);
+  if (unplaced !== undefined) return classify(unplaced);
+  if (disguised) return classify(`${name} reads its default files across the project, and the walk for links to a credential meets ${disguised.unread}`);
+  return undefined;
+}
+// (Review 8, round 91, Opus, Sol: the npm config files round 190's workspace walk reads, as one reader: every `.npmrc`
+// from `cwd` up to `/`, `~/.npmrc`, and the global ones beside each node and npm and under a placed prefix; `moved`
+// where one holds a key `keyRe` matches, cannot be read as npm does, or the environment holds a variable `envRe`
+// matches; `secret` where one is a link to a credential.)
+function npmConfigRisk(cwd: string | undefined, keyRe: RegExp, envRe: RegExp): { secret?: string; moved: boolean } {
+  let secret: string | undefined;
+  const done = (moved: boolean) => ({ secret, moved: moved || secret !== undefined });
+  if (Object.keys(process.env).some((k) => envRe.test(k))) return done(true);
+  const named = (k: string) => keyRe.test(k.replace(/_/g, "-"));
+  const files = [path.join(os.homedir(), ".npmrc")];
+  for (let d = cwd, k = 0; d && k < 64; k++) {
+    files.push(path.join(d, ".npmrc"));
+    if (path.dirname(d) === d) break;
+    d = path.dirname(d);
+  }
+  // (Round 208, Neon: and npm's global config, `<prefix>/etc/npmrc` for `PREFIX`, `npm_config_prefix` or
+  // an npmrc `prefix=`, beside each node on the PATH, and npm's builtin one, as guard.ts's walk reads
+  // them: a prefix the check cannot place, a `DESTDIR`, or a second chain past sixteen counts as moved.)
+  if (process.env.DESTDIR) return done(true);
+  // (Round 211, Neon: a `--prefix` moves npm's global config to `<prefix>/etc/npmrc`, and the re-check
+  // judges at the prefix: the call's own directory's `etc/npmrc` is read too.)
+  if (cwd) files.push(path.join(cwd, "etc", "npmrc"));
+  const prefixes: string[] = [];
+  const place = (v: string): boolean => {
+    if (!/^(\/|~\/(?!\/))[A-Za-z0-9_@./~-]*$/.test(v)) return false;
+    const at = path.resolve(v.replace(/^~(?=\/)/, os.homedir()));
+    if (!prefixes.includes(at)) prefixes.push(at);
+    return true;
+  };
+  for (const [n, v] of Object.entries(process.env)) if (/^npm_config_prefix$/i.test(n) && v && !place(v)) return done(true);
+  if (process.env.PREFIX && !place(process.env.PREFIX)) return done(true);
+  files.push(path.resolve(path.dirname(process.execPath), "..", "etc", "npmrc"));
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    if (!dir.startsWith("/")) continue;
+    try {
+      files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "node"))), "..", "etc", "npmrc"));
+    } catch {}
+    try {
+      files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "npm"))), "..", "npmrc"));
+    } catch {}
+  }
+  const readOne = (f: string): boolean => {
+    // (Review 8, round 91, Sol: a config file that is a link to a credential, `$PREFIX/etc/npmrc -> server.key`, is
+    // printed in npm's unknown-config warnings: an ask.)
+    try {
+      if (secret === undefined && fs.lstatSync(f).isSymbolicLink() && isSecretPath(fs.realpathSync(f))) secret = `${f}, a link to a credential`;
+    } catch {}
+    const keys = npmrcKeys(f);
+    // (Review 8, round 91, Opus: and one naming another config that is a credential, `userconfig=certs/server.key`,
+    // whose lines npm warns of: an ask.)
+    if (secret === undefined && Array.isArray(keys) && keys.some((k) => /^(userconfig|globalconfig)$/i.test(k.replace(/_/g, "-")))) {
+      try {
+        for (const m of fs.readFileSync(f, "utf8").matchAll(/^\s*(?:userconfig|globalconfig)\s*=\s*(.*?)\s*$/gim)) {
+          // (Round 92, Opus's note: ini strips a comment from the value, `userconfig=../certs/server.key ;c`.)
+          const v = m[1].replace(/(?<!\\)[;#].*$/, "").trim().replace(/^["']|["']$/g, "").replace(/^(~|\$\{HOME\}|\$HOME)(?=\/)/, os.homedir());
+          for (const at of [path.resolve(path.dirname(f), v), path.resolve(cwd ?? path.dirname(f), v)]) {
+            let real = at;
+            try {
+              real = fs.realpathSync(at);
+            } catch {}
+            if (secret === undefined && (isSecretPath(at) || isSecretPath(real))) secret = `${f}, which names ${v}, a credential`;
+          }
+        }
+      } catch {}
+    }
+    if (typeof keys === "string" || keys?.some(named)) return true;
+    if (keys?.some((k) => /^prefix$/i.test(k.replace(/_/g, "-")))) {
+      let text = "";
+      try {
+        text = fs.readFileSync(f, "utf8");
+      } catch {
+        return true;
+      }
+      const lines = [...text.matchAll(/^\s*prefix\s*=\s*(.*?)\s*$/gim)];
+      if (!lines.length) return true;
+      for (const m of lines) if (!place(m[1])) return true;
+    }
+    return false;
+  };
+  let moved = false;
+  for (const f of new Set(files)) if (readOne(f)) moved = true;
+  for (let k = 0; k < prefixes.length; k++) {
+    if (k > 16) return done(true);
+    if (readOne(path.join(prefixes[k], "etc", "npmrc"))) moved = true;
+  }
+  return done(moved);
+}
 function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: number) => boolean): Verdict | undefined {
+  // (Review 8, round 91, Opus, Sol: npm reads its config before any command, `npm -v` too, from every npmrc round 190's
+  // walk reads, and prints each line it does not know: a config file that is, or names, a credential is an ask; one
+  // naming another config (`userconfig`, `globalconfig`), with a `$` key, or that cannot be read as npm does, and such
+  // a variable in the environment, is the decider's, rooted or not.)
+  if (name === "npm" || name === "pnpm") {
+    const risk = npmConfigRisk(scope.cwd, /userconfig|globalconfig|\$/i, /^npm_config_(userconfig|globalconfig)$/i);
+    if (risk.secret !== undefined) return criticalAsk(`${name} reads its config from ${risk.secret}`);
+    if (risk.moved) return classify(`${name} reads a config file that names another, or that the check cannot read as npm does`);
+  }
   // (Round 289, Opus: a session started from $HOME or above has no project root, so the link walk and the temp checks
   // below never run.)
   // (Round 290, Sol, Opus, closed bluntly: re-stating the rooted rules here drifted from them (a selector's value taken
@@ -7015,7 +8158,44 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
     // (Round 297, Mythos: and pnpm's builtins none: decide.ts's re-check strips its global options, `pnpm -s view x`,
     // where pnpm, with an option first, runs the package's `view` script; its own commands read `.pnpmfile.cjs`.)
     const readOnly = /^(npm|pnpm)$/.test(name) && (k < 0 ? args.length > 0 && args.every((a) => /^(-v|--version)$/.test(a)) : name === "npm" && plainOptions && /^(ls|list|view|info|show|outdated|whoami|search|why|explain|bin|root|prefix)$/.test(args[k]));
-    return readOnly ? undefined : classify(`${name} runs in a session with no project root, where the check cannot read its project`);
+    if (!readOnly) return classify(`${name} runs in a session with no project root, where the check cannot read its project`);
+    // (Review 8, round 51, Opus: npm reads the nearest `package.json` up from where it runs, and quotes it in its parse
+    // error, `npm view` with `package.json -> ../.aws/credentials` printed the key's first line (npm 11.19.1): one that
+    // is a link is the decider's, and an ask where it leads to a credential.)
+    // (Review 8, round 90, Mythos: and npm reads `.npmrc` up from where it runs, and `~/.npmrc`, and warns of each
+    // line it does not know, `.npmrc -> ../certs/server.key` printed whole by `npm ls` (npm 11.19.1); a word after the
+    // builtin moves where it reads, `--prefix np/proj`, `-C np/proj`: with no root, every `.npmrc` and `package.json`
+    // from where it runs up to `/`, and `~/.npmrc`, is read as round 51 reads the manifest; an npm config file named
+    // in the environment, a word after the builtin other than a plain flag or a plain package name, and a call whose
+    // directory is unknown are the decider's.)
+    if (k >= 0) {
+      for (const a of args.slice(k + 1)) {
+        if (!/^(-v|--version|--json|--long|-l|--depth=\d+|--all|-a|--global|-g|--parseable|-p|--help|-h)$/.test(a) && !/^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(@[A-Za-z0-9.^~<>=|*+ -]*)?$/.test(a))
+          return classify(`npm ${args[k]} is given ${a}, which may move the files it reads`);
+      }
+      if (Object.keys(process.env).some((v) => /^npm_config_(userconfig|globalconfig|prefix)$/i.test(v))) return classify("an npm config file or prefix is named in the environment");
+      if (scope.cwd === undefined) return classify(`npm ${args[k]} runs where the check cannot tell`);
+      const files: string[] = [path.join(os.homedir(), ".npmrc")];
+      for (let d = scope.cwd; ; d = path.dirname(d)) {
+        files.push(path.join(d, ".npmrc"), path.join(d, "package.json"));
+        if (path.dirname(d) === d) break;
+      }
+      for (const file of files) {
+        let linked = false;
+        try {
+          linked = fs.lstatSync(file).isSymbolicLink();
+        } catch {}
+        if (linked) {
+          let real: string | undefined;
+          try {
+            real = fs.realpathSync(file);
+          } catch {}
+          if (real !== undefined && isSecretPath(real)) return criticalAsk(`npm reads ${file}, a link to a credential`);
+          return classify(`npm reads ${file}, a link`);
+        }
+      }
+    }
+    return undefined;
   }
   // (Round 269, Opus: a Python module name a test runner imports, `python3 -m unittest ld.evil`, `pytest -p ld.evil`,
   // `-W error::ld.evil.Warn`, reproduced with unittest: where a prefix of it, as a package directory or a `.py` file,
@@ -7255,8 +8435,31 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 85, Sol: make and ninja read an attached value as it stands, `-C=sub` is `=sub`.)
       const value = sep ? args[k + 1] : cluster ? cluster[2] : long ? long.slice(long.indexOf("=") + 1) : eq?.[2];
       if (!sep && !cluster && !long && !eq) continue;
+      // (Review 8, round 11, Sol: a directory option that the option before it may take as its value, `make -o
+      // --directory=sub -C sub/a/b`, `make -o -C -C sub/a/b`: the decider's.)
+      // (Round 12, Opus, Sol: and a long option in any other spelling, a prefix GNU make accepts, `--old`, `--what`,
+      // or one that takes a value, `--jobserver-auth`: any long option word with no `=` but make's exact flags and the
+      // ones whose value only comes attached.)
+      const MAKE_LONG_ALONE = /^--(always-make|environment-overrides|help|ignore-errors|keep-going|check-symlink-times|just-print|dry-run|recon|print-data-base|question|no-builtin-rules|no-builtin-variables|silent|quiet|no-silent|no-keep-going|stop|touch|trace|version|print-directory|no-print-directory|warn-undefined-variables|debug|jobs|load-average|max-load|output-sync|shuffle)$/;
+      // (Round 14, Opus, Sol: and for go, cargo and ctest too, attached spellings included, `ctest -E --test-dir=sub
+      // --output-log ../r.log`, `go test -run -C=sub/a -overlay ../o.json .`: any option word with no `=` before it but
+      // ctest's plain flags; go reads `-C` only as the first word after `go` or after its subcommand, so one anywhere
+      // else is the decider's.)
+      const CTEST_ALONE = /^(-V|-VV|--verbose|--extra-verbose|-N|--show-only|--output-on-failure|-Q|--quiet|--progress|--rerun-failed|--stop-on-failure|--schedule-random|--print-labels|--debug)$/;
+      const takesNext = makeLike ? /^(-[A-Za-z]*[fIoWEC]|--[^=]+)$/ : name === "ninja" ? /^-[A-Za-z]*[fCjkldtw]$/ : /^-[^=]*$/;
+      const before = args[k - 1] ?? "";
+      if (takesNext.test(before) && !(makeLike && MAKE_LONG_ALONE.test(before)) && !(name === "ctest" && CTEST_ALONE.test(before))) return classify(`${name} ${a} may be the value of ${before}, which leaves where it moves unknown`);
+      if (name === "go" && !(k === 0 || (k === 1 && !args[0].startsWith("-")))) return classify(`go reads ${a} as a directory only as its first word or its subcommand's, which leaves where it moves unknown`);
+      // (Round 16, Mythos: cargo takes `-C` only before its subcommand, on nightly; after it, `cargo run x -C sub
+      // ../o/cfg.toml`, the word is the program's and cargo stays (reproduced with cargo): any cargo `-C` is the decider's.
+      // And ninja hands every word after `-t <tool>` to that tool, `ninja -t clean -C sub`: one after `-t` is too.)
+      if (name === "cargo") return classify(`cargo reads ${a} as a directory only before its subcommand, on nightly, which leaves where it moves unknown`);
+      if (name === "ninja" && args.slice(0, k).some((w) => /^-[A-Za-z]*t/.test(w))) return classify(`ninja hands ${a} to the tool \`-t\` names, which leaves where it moves unknown`);
       const at = sep ? k + 1 : k;
       if (value === undefined) break;
+      // (Review 8, round 13, Opus: a separate value that is itself an option word, `ctest -E --test-dir --test-dir ../x`,
+      // where `-E` takes the first `--test-dir` and the second moves: the decider's, for every tool here.)
+      if (sep && value.startsWith("-")) return classify(`${name} ${a} is given ${value}, an option word, which leaves where it moves unknown`);
       // (Round 84, Sol: ctest and ninja keep the last directory, read from where the call stands;
       // only make moves once per option. A second one elsewhere is the decider's.)
       if (!makeLike && moves++ > 0) return classify(`${name} names its directory twice`);
@@ -7265,10 +8468,30 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       // (Round 159, Neon: `~` is the home directory to bash and to the tools, not a directory here,
       // `make -C ~/proj/sub -f ../../out/Makefile`: a directory starting with `~` is not placed.)
       if (/[$`]/.test(value) || /^~/.test(value) || dyn(at)) return classify(`${name} moves to ${value}, a directory named at run time, before it reads its other paths`);
+      // (Round 18, Mythos: a glob there is walked by the kernel as bash expands it, `make -C sub/l?nk/.. -I lnk`
+      // through the link `sub/link` (reproduced with make): the decider's, quoted too.)
+      if (/[*?[]/.test(value)) return classify(`${name} moves to ${value}, a directory named by a glob, before it reads its other paths`);
       // The directory itself is a path as before, read from where the call stands.
       const own = projectToolPlaces(name, [value], { ...scope, cwd }, () => false);
       if (own && own.action !== "allow") return own;
-      cwd = path.resolve(cwd, value);
+      // (Review 8, Neon's round 246: the tool goes to the directory as the kernel walks it, through a link and then
+      // `..` above its target, `make -C link -C .. -f lnk/Makefile`, where the reading here went back the way it
+      // came (reproduced with make): a directory option that crosses a link is the decider's.)
+      // (Review 8, round 2, Opus: and one the same call makes, `mkdir -p link/x && make -C link/x -C ../..`: the part of
+      // it that is there is read, reproduced with make.)
+      // (Round 3, Sol: walked part by part from where the tool stands, as the kernel walks it, before a `..` can undo
+      // the link, `make -Csub/link/.. -f lnk/Makefile`: any part that is a link is the decider's.)
+      const next = path.resolve(cwd, value);
+      const crosses = walkCrossesLink(cwd, value);
+      if (crosses === undefined) return classify(`${name} moves to ${value} from a directory the check cannot place`);
+      if (crosses) return classify(`${name} moves to ${value}, through a link, before it reads its other paths`);
+      // (Round 18, Mythos: go reads a `.go` file operand where `-C` moves it, `go run -C sub/a/b x.go`, but the
+      // change-time check reads it where the call stands: the decider's.)
+      // (Round 20, Sol, Opus: and a glob or a word built at run time there, `go -C sub/a/b run x.*`, which bash expands
+      // where the call stands.)
+      if (name === "go" && args.some((w, j) => j > at && !w.startsWith("-") && (/\.go$/.test(w) || /[*?[{$`]/.test(w)))) return classify(`go moves to ${value} before it reads its .go files, which the change-time check reads where the call stands`);
+      if (name === "go" && args.some((w, j) => j > at && w.startsWith("-") && !GO_PLAIN_FLAG.test(w))) return classify(`go moves to ${value} before it reads the files its options name, which the change-time check reads where the call stands`);
+      cwd = next;
       if (sep) k++;
     }
     if (cwd !== scope.cwd) scope = { ...scope, cwd };
@@ -7283,6 +8506,12 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // decider, whatever else it names.)
   if (/^(prettier|eslint)$/.test(name) && args.some((w) => /^--?(with-node-modules|no-ignore|ignore-path|ignore-pattern|no-ignore-pattern)(=|$)/.test(w))) return classify(`${name} with an option that changes what it ignores: what it reaches then is not walked`);
   if (scope.cwd !== undefined && !isLocal(scope.cwd, scope)) return classify(`${name} runs in ${scope.cwd}, outside the project, where it reads that directory's code and config`);
+  // (Review 8, round 49, Mythos: a tool reads its own default files by fixed name where it runs, and quotes them in an
+  // error, `make -p` with `Makefile` a link to a credential printed every assignment, `cargo build` a linked
+  // `Cargo.toml`'s line, `npm test` a linked `package.json` whole (reproduced with make 4.4.1, cargo 1.99.1 and npm;
+  // main 9b29418 too), where naming the file asks: in the project a tool runs in, a link whose own name is no
+  // credential's but which resolves to one is an ask (round 50: the whole project, `disguisedCredentialIn`).)
+  // (The project walk, round 49 on, runs before these checks: `projectToolWalk`.)
   // (The maintainer's decision, after round 283: a runner pointed at a temp directory outside the project, which
   // another program may have filled, is the decider's: its working directory there, `cd /tmp/x && npm test`, `make -C
   // /tmp/x`; a directory or manifest option there, `npm test --prefix /tmp/x`, `cargo test --manifest-path
@@ -7413,7 +8642,15 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
   // (Round 6, Opus: and with the quotes and brackets a tool parses off a structured value,
   // meson's `['-I../inc']`, jest's `{"rootDir":"/x"}`, pytest's `src '/x'`, split on `:` too.)
   const read = (v: string, depth: number, full: boolean, self: boolean): void => {
+    const untrimmed = v;
     v = v.replace(/^[\[\]{}'"]+|[\[\]{}'"]+$/g, "");
+    // (Round 9, Sol: a name holding the punctuation trimmed here, `gcc -include 't/sub/{id}'`, is read whole too where it
+    // names something there.)
+    if (untrimmed !== v && scope.cwd !== undefined && !/^-/.test(untrimmed) && (fs.existsSync(path.resolve(scope.cwd, untrimmed)) || isSymlinkAt(path.resolve(scope.cwd, untrimmed)))) words.add(untrimmed);
+    // (Round 10, Opus, Sol, closed bluntly: an option word or a part of a value that loses brackets or quotes to the
+    // trim may name a file whose name holds them, `make --file='{x}'`, `gcc -include'header}'`, reproduced with make
+    // and gcc: the decider's.)
+    if (untrimmed !== v && (depth > 0 || /^-/.test(untrimmed))) verdict ??= classify(`${name} is given ${JSON.stringify(untrimmed.slice(0, 80))}, a value whose brackets or quotes the reading trims`);
     if (!v || depth > 6) return;
     // (Round 265, Opus: node runs a `./`, `../` or `/` module specifier through the URL parser too, which decodes `%XX`,
     // `--import ./%2e%2e/evil.mjs` is `../evil.mjs`, reproduced with npm and node: a JS runner's word with an escape is
@@ -7553,8 +8790,39 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
         return bad || /[$`]/.test(out) ? undefined : out;
       };
       const value = scriptArg ? bashLike(plain) : "";
+      // (Review 8, Neon's round 246: a brace is a glob to the tools that expand one, `prettier --write
+      // "{AGENTS,README}.md$U"`, and the credential check reads the value whole before a comma splits it, `"{.en,x}v$U"`.)
+      // (Round 2, Opus: each alternative read as a written list is, after a short option's letters and a comma too.)
+      // (Round 11, Opus: and an extglob or a `(a|b)` group, `"@(.env)$U"`, `"(.en|x)v$U"`: each alternative of the
+      // innermost groups too.)
+      // (Round 12, Opus: `*(...)` and `?(...)` match nothing too.)
+      // (Round 13, Sol: with a budget, as the brace expansion has, `@(a|b)@(a|b)...`; past it the value is not read
+      // here, and its glob sends it to the decider below.)
+      const groupAlts = (v: string, budget = { n: 0 }): string[] | undefined => {
+        const m = /([@+!*?]?)\(([^()]*)\)/.exec(v);
+        // (Round 14, Sol: every step counts, so a long run of one-alternative groups stops too.)
+        if (++budget.n > 1000) return undefined;
+        if (!m) return [v];
+        const out: string[] = [];
+        for (const alt of [...m[2].split("|"), ...(/[*?]/.test(m[1]) ? [""] : [])]) {
+          const more = groupAlts(v.slice(0, m.index) + alt + v.slice(m.index + m[0].length), budget);
+          if (!more) return undefined;
+          out.push(...more);
+        }
+        return out;
+      };
+      const spellingsOf = (v: string): string[] => {
+        const out = new Set<string>();
+        for (const g of groupAlts(v) ?? []) for (const s of /[{]/.test(g) ? toolGlobSpellings(g) ?? [] : [g]) if (out.add(s).size > 1000) return [];
+        return [...out];
+      };
+      const spellings = value && /[{(]/.test(value) ? spellingsOf(value) : [];
+      const braceSecret = spellings.flatMap((alt) => alt.split(/[\s,;]+/)).map((part) => (part ? secretIn(part, scope) ?? shortTailSecret(part, scope) ?? globSecret(part, scope) : undefined)).find(Boolean);
+      if (braceSecret) return criticalAsk(`${name} reads a credential file: ${braceSecret}`);
       if (value === undefined) verdict ??= classify(`${name} is given ${args[k]}, a word built at run time whose value the check cannot read`);
-      else if (/[*?[]/.test(value)) verdict ??= classify(`${name} is given ${args[k]}, whose value holds a glob`);
+      // (Round 11, Opus, closed bluntly: and an extglob, a group or an escape, as the dev tools' own globs since review 7
+      // round 8.)
+      else if (/[*?[{()!+@\\]/.test(value)) verdict ??= classify(`${name} is given ${args[k]}, whose value holds a glob`);
       // (Round 268, Sol, Opus: and round 267's reading of a value built at run time, `--setupFiles "${S:-lnk#x}"`.)
       else if (loaderCut(name, value, args[k - 1])) verdict ??= classify(`${name} is given ${args[k]}, whose value a module loader may cut at a query, a fragment or a control`);
       // (Round 243, Sol: and a value whose spelling a written word's gate sends to the decider, a quote, a

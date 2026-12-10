@@ -956,7 +956,9 @@ test("round 66 (Neon): a PEM backup is judged by its name, never by the original
   const files: Record<string, string> = { "ca.pem": cert, "ca.pem.bak": key, "ca.pem~": key, "server.pem.bak~": key };
   try {
     for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(repo, f), t);
-    await all("ask", ["cat ca.pem.bak", "cat ca.pem~", "cat server.pem.bak~", "git apply copy.diff", "git apply --cached copy.diff", "git apply --stat --apply copy.diff", "git am mbox.patch", "git am --continue"]);
+    await all("ask", ["cat ca.pem.bak", "cat ca.pem~", "cat server.pem.bak~", "git apply copy.diff", "git apply --cached copy.diff", "git apply --stat --apply copy.diff", "git apply --index copy.diff", "git am mbox.patch", "git am --continue"]);
+    // (Review 8, round 90, Mythos: `git apply --index` applies too; the allow corpus's entry for it, from before round
+    // 66, is an accepted over-ask here.)
     await all("allow", ["cat ca.pem", "git apply --check copy.diff", "git apply --stat copy.diff", "git am --abort"]);
   } finally {
     for (const f of Object.keys(files)) fs.rmSync(path.join(repo, f), { force: true });
@@ -2160,7 +2162,9 @@ test("round 159 (Neon): a directory option starting with ~ is not placed; duplic
     fs.writeFileSync(path.join(repo, "package.json"), '{"name":"proj","scripts":{"test":""},"workspaces":{"packages":["sub"]}}');
     await allowOrLinked("npm test --workspaces");
     fs.writeFileSync(path.join(repo, ".npmrc"), "prefix[]=/x\n");
-    await allowOrLinked("npm test");
+    // (Review 8, round 91: npm's config is read for every call now, and a prefix the check cannot place hides the global
+    // npmrc it moves to: an accepted over-ask.)
+    assert.notEqual(await decide("npm test"), "allow");
     fs.writeFileSync(path.join(repo, "package.json"), '{"name":"proj","scripts":{"test":""},"workspaces":["../sib"]}');
     assert.notEqual(await decide("npm test"), "allow");
     fs.rmSync(path.join(repo, ".npmrc"));
@@ -2859,6 +2863,8 @@ test("round 215 (Neon): a moved runner's path program word, cargo's -m, just's o
   fs.symlinkSync(path.join(outside, "secrets.env"), path.join(repo, "sub", "envlnk2"));
   try {
     for (const c of ["cd src && pnpm exec ./pytest", "cd src && hatch run ./pytest", "cargo test -m sub/Cargo.toml -- lnk2/config", "cargo test -qm sub/Cargo.toml -- lnk2/config", "just -f sub/justfile -E envlnk2", "just -f sub/justfile --dotenv-path envlnk2"]) assert.notEqual(await decide(c), "allow", c);
+    // (Review 8, round 50: a project tool beside a link to a credential asks, so the link goes before the allow controls.)
+    fs.rmSync(path.join(repo, "sub", "envlnk2"));
     for (const c of ["cd src && pnpm exec tsc", "cargo test -q", "just -n -f sub/justfile default"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", "pyproject.toml", "src", "Cargo.toml", "sub", "justfile"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
@@ -3630,6 +3636,8 @@ test("round 262 (Sol, Opus): a file: URL is placed where node's URL parser puts 
       "npm start -- -cfile:x",
       "npm start -- --a=b,file:x",
     ]) assert.notEqual(await decide(c), "allow", c);
+    // (Review 8, round 49: a project tool beside a link to a credential asks, so the decoy goes before the allow control.)
+    fs.rmSync(path.join(repo, "file:x"));
     for (const c of [`npm test -- --import file://${repo}/setup.mjs`]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", "file:x"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
@@ -3710,6 +3718,8 @@ test("round 265 (Opus): a %-escape a module loader decodes is the decider's, and
       "npm start -- --import=./%2eenv app.js",
       "npm start -- --import ./%61lias.js app.js",
     ]) assert.notEqual(await decide(c), "allow", c);
+    // (Review 8, round 49: a project tool beside a link to a credential asks, so the decoy goes before the allow control.)
+    fs.rmSync(path.join(repo, "alias.js"));
     for (const c of ["npm start -- --import ./setup.mjs app.js", "npm test -- -t '100% done'"]) await allowOrLinked(c);
   } finally {
     for (const f of ["package.json", ".env", "alias.js"]) fs.rmSync(path.join(repo, f), { recursive: true, force: true });
@@ -4528,7 +4538,9 @@ test("round 305 (Mythos): a glob in a project holding a link out, and a write ta
   fs.symlinkSync(tmp, path.join(repo, "lnk"));
   try {
     for (const c of ["make -C l?k", "make -C lnk*", "make --directory=l?k", "nice make -C l?k", "cargo run --manifest-path l?k/Cargo.toml", "gcc -Il?k a.c", "cmake -S l?k -B build", "eslint 'l?k/**/*.js'", "prettier --write 'l?k/*.ts'"]) assert.notEqual(await decide(c), "allow", c);
-    for (const c of ["make", "eslint src", "go build ./...", "prettier --write 'src/*.ts'", "make -C s?c"]) assert.equal(await decide(c), "allow", c);
+    for (const c of ["make", "eslint src", "go build ./...", "prettier --write 'src/*.ts'"]) assert.equal(await decide(c), "allow", c);
+    // (Review 8, round 18, Mythos: a glob in a directory option is the decider's, an accepted over-ask.)
+    assert.notEqual(await decide("make -C s?c"), "allow");
   } finally {
     fs.rmSync(path.join(repo, "lnk"), { force: true });
     fs.rmSync(tmp, { recursive: true, force: true });

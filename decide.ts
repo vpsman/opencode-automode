@@ -18,6 +18,7 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import {
   bashVerdict,
+  worst,
   parse,
   commitWrites,
   fileVerdict,
@@ -49,6 +50,8 @@ import {
   type Simple,
   type Verdict,
   tempOutsideProject,
+  walkCrossesLink,
+  GO_PLAIN_FLAG,
 } from "./rules.ts";
 import { scoreCommand, type ClassifierConfig } from "./kev.ts";
 import { TEMP_CODE_CACHES, findGitEntries, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
@@ -5401,7 +5404,10 @@ function gitIn(dir: string, follow = false, budget = { left: 4000 }, below = "")
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(path.join(dir, below), { withFileTypes: true });
-  } catch {
+  } catch (err) {
+    // (Review 8, round 96, Opus's note: a directory it cannot list, `chmod 311`, may hold one: unknown, as sandbox.ts's
+    // scanners read it.)
+    if (/^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? "")) return below ? `${below}/.git` : ".git";
     return undefined;
   }
   for (const e of entries) {
@@ -5427,8 +5433,9 @@ function holdsLink(dir: string, budget = { left: 4000 }): boolean {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return false;
+  } catch (err) {
+    // (Review 8, round 96, Opus's note: and one it cannot list may hold a link.)
+    return /^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? "");
   }
   for (const e of entries) {
     if (--budget.left < 0) return true;
@@ -5616,8 +5623,18 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
           if (++moves > 1) placeUnknown = true;
           // (Round 159, Neon: a directory starting with `~` is not placed, `go -C ~/proj/sub fmt ...`.)
           if (/[$`]/.test(value) || /^~/.test(value) || where === undefined) placeUnknown = true;
+          // (Review 8, round 18, Mythos: and one named by a glob, or whose walk crosses a link, `cargo -C sub/l?nk/..`.)
+          else if (/[*?[]/.test(value) || walkCrossesLink(where, m?.[1] === "--manifest-path" ? path.dirname(value) : value) !== false) placeUnknown = true;
           else where = path.resolve(where, m?.[1] === "--manifest-path" ? path.dirname(value) : value);
         }
+        // (Review 8, round 19, Sol: the change-time check reads a file operand where the call stands, so a moved one,
+        // `go -C sub/a/b run x.go`, passed it: a move beside an operand named as a code file gets no allow here.)
+        // (Round 20, Sol, Opus: and one holding a glob or a word built at run time, `go -C sub/a/b run x.*`, which bash
+        // expands where the call stands.)
+        if (moves > 0 && rest.some((w) => !w.startsWith("-") && (/\.(go|py|pyw|[cm]?[jt]sx?|sh|bash|zsh|rb|pl|php|lua|rs)$/.test(w) || /[*?[{$`]/.test(w)))) placeUnknown = true;
+        // (Round 21, Opus: and go reads an option's file there too, `go -C sub/a/b build -overlay=o.json .`: beside a go
+        // move, any option word but a plain flag gets no allow here.)
+        if (moves > 0 && name === "go" && rest.some((w) => w.startsWith("-") && !GO_PLAIN_FLAG.test(w))) placeUnknown = true;
         // (Round 174, Neon: a manager may read an operand from where the call stands, not the moved
         // directory, `npm --prefix src pack ../other`: the words are judged at both, and the allow
         // holds only where both allow; otherwise the stricter verdict.)
@@ -6177,7 +6194,19 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // word by the parser's own mark since round 236, and a quoted literal `$` is read on the call itself.)
   const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,.\/-]+$/.test(w) ? w : /\$\{?[A-Za-z_]|\$\(\)/.test(w) && !/["\\`]|\$\((?!\))/.test(w) ? `"${w}"` : `'${w.replace(/'/g, "'\\''")}'`);
   // (Project review 3, round 5, Mythos: with the files it redirects its output to, when given.)
-  const judgeAt = (dir: string, words: string[], out: string[] = []) => bashVerdict([...words.map(shellWord), ...out.map((w) => `> ${shellWord(w)}`)].join(" "), scopeFor(guard, session, dir, rulesAt));
+  // (Review 8, Neon's round 246: the words come without their quoting, so a single-quoted literal `$name`, a file
+  // named `$id.test.ts`, was read as a variable and emptied, `(cd t/sub && cargo run -- '$id.test.ts')`: a word
+  // holding a `$` is judged both ways, live and literal, and the stricter verdict holds.)
+  // (Only a word with a variable's name is read as a literal too; the parser's `$()` stands for a substitution that ran.)
+  // (A word holding both a literal `$name` and a `$()` is read live only here: the rules' own `litDollar` check, in
+  // commandRead, sends a project tool's such word to the decider on the call itself.)
+  const literalWord = (w: string) => (/\$\{?[A-Za-z_]/.test(w) && !w.includes("$()") ? `'${w.replace(/'/g, "'\\''")}'` : shellWord(w));
+  const judgeRun = (dir: string, words: string[], out: string[], sw: (w: string) => string) => bashVerdict([...words.map(sw), ...out.map((w) => `> ${sw(w)}`)].join(" "), scopeFor(guard, session, dir, rulesAt));
+  const judgeLive = (dir: string, words: string[], out: string[] = []) => judgeRun(dir, words, out, shellWord);
+  const judgeAt = (dir: string, words: string[], out: string[] = []) => {
+    const live = judgeLive(dir, words, out);
+    return [...words, ...out].some((w) => /\$\{?[A-Za-z_]/.test(w) && !w.includes("$()")) ? worst(live, judgeRun(dir, words, out, literalWord)) : live;
+  };
   // B8-4: a protected place a word names by the directory's other name (`/proc/self/cwd`, `~+`),
   // where it lands: read from the project's top down, as writeProblem reads a landed write.
   const landedProtected = (file: string): string | undefined => {
@@ -6186,7 +6215,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     return at === ".git" ? "a path inside or named .git, where git finds hooks and config, which the command may write" : at ? "a file opencode or a git hook loads and runs, which the command may write" : undefined;
   };
   // B11: what a word reads, judged where it leads, and a link made to a credential location.
-  const fromPlaces = stricter(stricter(placedReads(where, scope, judgeAt, landedProtected), inputReads(printed.inputs, text, where, here, scope, printed.judgedInputs)), linkedReads(where, scope, judgeAt, landedProtected));
+  const fromPlaces = stricter(stricter(placedReads(where, scope, judgeAt, landedProtected), inputReads(printed.inputs, text, where, here, scope, printed.judgedInputs)), linkedReads(where, scope, judgeAt, landedProtected, judgeLive));
   const fromWords = stricter(stricter(stricter(argvGuards(cmds, context), expansionProblem(text, cwdKnown ? here : undefined)), stricter(runtimeReads(text, where, scope, (c, args, diff) => gitConfigProblem(c, args, diff) === undefined, printed), fromPlaces)), stricter(arithmeticAssignments(arithmeticSets), optionNamedPath(cmds, (c) => where.places.get(c)?.map((p) => p.real))));
   const combined = !fromText ? fromWords : !fromWords ? fromText : fromText.action === "ask" ? fromText : fromWords.action === "ask" ? fromWords : (fromWords.files ? fromWords : fromText);
   // The rules read a quoted `~` as the home directory, bash does not: their verdict is about other

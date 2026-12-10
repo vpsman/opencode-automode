@@ -16,7 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { npmrcKeys, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
+import { npmrcKeys, PROJECT_TOOLS, walkCrossesLink, compilerWordUnread, rustcWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
 import { gitArgs, gitEnv } from "./sandbox.ts";
 
 const HOME = os.homedir();
@@ -3563,6 +3563,7 @@ const WRAPPER_WORD = /^(-.*|\d+(\.\d+)?[smhd]?|[A-Z_][A-Z0-9_]*(=.*)?|\{\})$/;
 // now reads wrapper options more strictly, and asks or leaves to the decider where this does not.
 const RULES_KEYWORDS = new Set(["if", "then", "elif", "else", "do", "while", "until", "!", "{", "}"]);
 const RULES_NOOP = new Set(["fi", "done", "esac", "for", "in"]);
+const SEARCHERS = /^(rg|fd|fdfind|tokei)$/;
 const RULES_WRAPPERS = new Set(["env", "nice", "ionice", "timeout", "time", "command", "builtin", "nohup", "setsid", "stdbuf", "exec", "chrt", "taskset"]);
 export const RUNNERS: Record<string, string> = { uv: "run", poetry: "run", pipenv: "run", pdm: "run", hatch: "run", pnpm: "exec", bundle: "exec" };
 const RULES_RUNNER_VALUES = /^(--with|--python|-p|--project|--group|--extra|--env-file|--directory)$/;
@@ -4393,7 +4394,8 @@ export function codeFiles(name: string, args: string[], cwd: string | undefined)
   // `eslint -c e.mjs`, `prettier --plugin=p.mjs`, `markdownlint -r r.js`, nextest's config, is read
   // for a change time as make's `-f` is.)
   // (Round 89, Sol, Opus: past cargo's global options or a `+toolchain` too.)
-  const options = name === "cargo" && args.includes("nextest") ? CODE_FILE_OPTIONS["cargo-nextest"] : CODE_FILE_OPTIONS[name];
+  // (Review 8, round 64, Opus: an own name only, as round 43's tables, `./constructor -V` threw on the inherited one.)
+  const options = name === "cargo" && args.includes("nextest") ? CODE_FILE_OPTIONS["cargo-nextest"] : Object.hasOwn(CODE_FILE_OPTIONS, name) ? CODE_FILE_OPTIONS[name] : undefined;
   // (eslint's `-f json` is a formatter by name; a path, with a `/` or a leading `.`, is a file.)
   if (options) return options.flatMap(([short, long]) => (short ? valued(args, short, long) : valued(args, "\u0000", long)).filter((w) => !(name === "eslint" && (long === "--format" || long === "--parser") && !/^\.|\//.test(w)))).flatMap((w) => (w.startsWith("=") ? [w, w.slice(1)] : [w])).map((word) => ({ word, dir: cwd }));
   if (SHELLS.has(name)) {
@@ -4530,6 +4532,10 @@ function shellScript(name: string, args: string[]): string | undefined {
 }
 // Make variables that pick the shell or how make reads its makefiles, besides the environment's.
 const MAKE_DANGEROUS = /^(SHELL|\.SHELLFLAGS|MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES|MAKE|MAKESHELL|MAKEOVERRIDES|\.RECIPEPREFIX|\.DEFAULT_GOAL|\.INCLUDE_DIRS|\.LOADED)$/;
+// (Round 39: a word a compiler takes as an input by its suffix.)
+const MAKE_COMPILER_INPUT = /\.(c|h|i|ii|s|S|sx|cc|cp|cxx|cpp|CPP|c\+\+|C|hh|H|hp|hxx|hpp|HPP|h\+\+|tcc|m|mi|mm|M|mii|f|for|ftn|F|FOR|fpp|FPP|FTN|f90|f95|f03|f08|F90|F95|F03|F08|r|p|o|a|so|lo|la|ld|lds|map|def|rs|go|d|ads|adb|pch|gch|pcm|cu|ll|bc)$/;
+const MAKE_PLAIN_NAME = /FLAGS$|_LDADD$|_LIBADD$|^(LDLIBS|LOADLIBES|TARGET_ARCH|TARGET_MACH|OUTPUT_OPTION|SCCS_OUTPUT_OPTION|LIBS|LDADD|LIBADD|V|VERBOSE|Q|QUIET|SILENT|DEBUG|RELEASE|NDEBUG|PREFIX|prefix|exec_prefix|DESTDIR|bindir|sbindir|libdir|libexecdir|includedir|datadir|datarootdir|mandir|docdir|infodir|sysconfdir|localstatedir|O|BUILD|BUILDDIR|BUILD_DIR|BUILD_TYPE|OUT|OUTDIR|OUT_DIR|OBJDIR|SRCDIR|TARGET|TARGETS|ARCH|PLATFORM|CONFIG|MODE|PROFILE|OPT|OPTIMIZE|STATIC|SHARED|J|JOBS|NAME|VERSION|PROGRAM|PROG|BIN|TEST|TESTS|ARGS|COVERAGE|SANITIZE|WERROR|STRICT|COLOR|NO_COLOR)$/;
+const MAKE_TOOL_ENV = /PATH$|_PREFIX$|^(GCC|CLANG|CCC|COMPILER|OBJC|DEPENDENCIES|SUNPRO|PKG_CONFIG|PYTEST|PYTHON|PIP|UV|NODE|NPM|npm_config|YARN|PNPM|BUN|DENO|CARGO|RUST|GO|CGO|LD_|DYLD_|JAVA|JDK|MAVEN|GRADLE|RUBY|GEM|BUNDLE|PERL|LUA|R_|CMAKE|CTEST|MAKEFLAGS|GNUMAKEFLAGS|MFLAGS|TMPDIR|HOME|XDG_|GIT_|SSH_|BASH|ENV$|SHELLOPTS|IFS$)/;
 function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: string) => boolean) | undefined): GuardVerdict | undefined {
   const ask = (reason: string): GuardVerdict => ({ action: "ask", reason });
   if (getopt(args, MAKE_OPTIONS).opts.some((o) => o.name === "-E" || o.name === "--eval")) return ask("make --eval runs makefile text from the command line");
@@ -4554,12 +4560,134 @@ function makeProblem(args: string[], cwd: string | undefined, inProject: ((p: st
     const [, name, op, value] = m;
     if (op === "!") return ask(`make ${name}!= runs a shell command to set the variable`);
     if (/\$[({]/.test(value)) return ask(`make ${name}=: the value calls a make function or names a variable, which make expands`);
+    // (Round 41, Opus, Sol: `make VPATH=src k.o` compiled a linked `src/k.c`, where the target check reads make's own
+    // directory: a search path set on the command line is the decider's. Round 45, Opus: make exports its
+    // command-line variables to the programs its recipes run, `make CPATH=inc main.o` read `inc/stdc-predef.h` and
+    // `make COMPILER_PATH=tools` ran `tools/as` (reproduced with make 4.4.1 and gcc 14), where `CPATH=inc make` goes to
+    // the decider: a name ending in PATH or _PREFIX, or of a compiler, linker or interpreter's family, is the
+    // decider's, closed bluntly.)
+    // (Round 46, the maintainer's decision: `make NAME=value` is judged as `NAME=value make` is, `make SDKROOT=sub`
+    // reached clang as its sysroot: a name outside the plain make variables, the compiler-flag ones (read word by word
+    // below) and the harmless environment is the decider's.)
+    if (MAKE_TOOL_ENV.test(name) || (!MAKE_PLAIN_NAME.test(name) && !ENV_HARMLESS.test(name) && !ENV_DANGEROUS.test(name) && !MAKE_DANGEROUS.test(name))) {
+      verdict ??= { action: "classify", reason: `make ${name}=${value}: a search path for the inputs make's rules take, which the check does not follow` };
+      continue;
+    }
     if (ENV_DANGEROUS.test(name) || MAKE_DANGEROUS.test(name)) {
       if (op || !envValueOk(name, value, cwd, inProject)) return ask(`make ${name}= picks a program make runs or how it reads makefiles`);
     } else if (buildToolProblem("gcc", [value]) || /(^|,)-wrapper(,|$)/.test(value)) return ask(`make ${name}=${value}: a compiler option that runs a program the call names`);
-    else if (!/^[\w.,:+@%-]*$/.test(value) || SHELLS.has(value) || INTERPRETERS.has(value) || /^(python[\d.]*|env|xargs|eval|exec|sudo|doas|npx|bunx|uvx|pipx)$/.test(value)) verdict ??= { action: "classify", reason: `make ${name}=${value}: a value make may run in a recipe` };
+    // (Round 37, Opus: a recursive Makefile, `$(MAKE) -C sub`, compiles in another directory with the same `-I`
+    // (reproduced with make 4.4.1 and gcc 14), so a make value's `-I` cannot be read where make runs: it is the
+    // decider's, closed bluntly.)
+    else if (value.split(/\s+/).some((w) => w.startsWith("-") && !plainCompileWord(w))) verdict ??= { action: "classify", reason: `make ${name}=${value}: an option the compiler may read as a file, a search path or a program, which the check does not follow` };
+    // (Round 38, Opus: `make CFLAGS=@opts` handed gcc a response file that nothing read, and a recursive Makefile
+    // reads it in another directory (reproduced with make 4.4.1 and gcc 14): any value word holding `@`, and any
+    // word but an option in a compiler-flags variable, are the decider's.)
+    // (Round 39, Opus: make's built-in rules put `OUTPUT_OPTION` on the compile line too, `make OUTPUT_OPTION=k.c`
+    // compiled a linked `sub/k.c` in the sub-make: that name, autoconf's `LIBS` and automake's `_LDADD`/`_LIBADD`
+    // join the list, and in any variable a word naming a compiler input by its suffix is the decider's.)
+    else if (value.split(/\s+/).some((w) => w.includes("@") || (!w.startsWith("-") && MAKE_COMPILER_INPUT.test(w))) || (/FLAGS$|_LDADD$|_LIBADD$|^(LDLIBS|LOADLIBES|TARGET_ARCH|TARGET_MACH|OUTPUT_OPTION|SCCS_OUTPUT_OPTION|LIBS|LDADD|LIBADD)$/.test(name) && value.split(/\s+/).some((w) => w !== "" && !w.startsWith("-")))) verdict ??= { action: "classify", reason: `make ${name}=${value}: a word the compiler may read as a file, which the check does not follow` };
+    // (Round 40, Opus's note: a value word that names an existing link is the decider's, whatever its suffix.)
+    else if (cwd !== undefined && value.split(/\s+/).some((w) => w !== "" && !w.startsWith("-") && entryLinkedOrUnread(path.resolve(cwd, w)))) verdict ??= { action: "classify", reason: `make ${name}=${value}: a word naming a link, which the check does not follow` };
+    // (Round 49, Mythos's note: a compiler-flag variable whose every word is a plain compile flag, `CFLAGS=-fsanitize=address`,
+    // passed the checks above and is no program a recipe runs: the `=` in it is no reason to ask.)
+    else if (/FLAGS$/.test(name) && value.split(/\s+/).every((w) => w === "" || (w.startsWith("-") && plainCompileWord(w)))) continue;
+    else if (!/^[\w.,:+@%-]*$/.test(value) || SHELLS.has(value) || INTERPRETERS.has(value) || /^(python[\d.]*|pypy[\d.]*|env|xargs|eval|exec|sudo|doas|npx|bunx|uvx|pipx|fish|tcsh|csh|tclsh[\d.]*|wish[\d.]*|expect|pwsh|nu|xonsh|elvish|Rscript|R|dc|bc|nodejs|deno|bun|php[\d.]*|lua[\d.]*|luajit|guile|racket|scheme|osascript)$/.test(value)) verdict ??= { action: "classify", reason: `make ${name}=${value}: a value make may run in a recipe` };
+  }
+  // (Round 40, Opus: with no rule for a target, make's built-in rules pick its input by the target's name, `make k`
+  // compiled `k.c` and `make k` with `k.sh` copied it into `k`; a link there printed or copied a credential
+  // (reproduced with make 4.4.1 and gcc 14; main 9b29418 too). Round 42, Opus and Sol: the rules chain (`make k.o.out`
+  // through `k.o` to `k.c`), make remakes its own makefile by them (`Makefile` from a linked `Makefile.c`), and an
+  // `RCS`/`SCCS` directory may itself be a link. The maintainer's decision: in make's directory and in each directory
+  // a target names, any link a built-in rule could take as an input (a built-in suffix, an SCCS `s.` file, an RCS
+  // `,v` file, anything in or as `RCS`/`SCCS`) is the decider's, whatever the target.)
+  // (Round 43, Opus: `%.out: %` takes an input of any name, `make notes.out` copied a linked `notes`: beside a target
+  // ending in `.out`, any link in a scanned directory is the decider's. Sol: make remakes a makefile named by `-f` by the same rules, and Opus's
+  // notes: a directory the check cannot place, and a `-C` through a link, are the decider's too. The directories of
+  // `-f` makefiles and make's `-I` directories are scanned as well.)
+  const got = getopt(args, MAKE_OPTIONS);
+  if (cwd === undefined) return verdict ?? { action: "classify", reason: "make runs in a directory the check cannot place" };
+  let dir: string | undefined = cwd;
+  for (const o of got.opts) {
+    if ((o.name !== "-C" && o.name !== "--directory") || dir === undefined) continue;
+    dir = o.value === undefined || /[$`*?[{~]/.test(o.value) || walkCrossesLink(dir, o.value) !== false ? undefined : path.resolve(dir, o.value);
+  }
+  const scan = new Set<string>();
+  if (dir !== undefined) scan.add(dir);
+  else verdict ??= { action: "classify", reason: "make moves to a directory the check cannot place" };
+  for (const o of got.opts) {
+    if (dir === undefined || !["-f", "--file", "--makefile", "-I", "--include-dir"].includes(o.name)) continue;
+    const v = o.value ?? "";
+    const d = o.name === "-I" || o.name === "--include-dir" ? v : path.dirname(v);
+    if (v === "" || /[$`*?[{~]/.test(v) || walkCrossesLink(dir, d) !== false) verdict ??= { action: "classify", reason: `make ${o.name} ${v}: a makefile place the check cannot read` };
+    else scan.add(path.resolve(dir, d));
+  }
+  for (const { word: t, at: k } of got.operands) {
+    if (t.includes("=")) continue;
+    // (A command substitution after `-j`/`-l`, `make -j "$(nproc)" all`, is the count make takes, not a target; round
+    // 41, Opus's note: a variable there, `make -j "$T"`, may be a target, and stays the decider's.)
+    if (/^(-j|-l|--jobs|--load-average|--max-load)$/.test(args[k - 1] ?? "") && t === "$()") continue;
+    // (Round 41, Opus, Sol: an archive member, `make 'lib.a(k.o)'`, is built from `k.c` by make's `(%): %` rule: a
+    // target holding a parenthesis is the decider's.)
+    if (dir === undefined || t === "" || /[$`*?[{~\\()]/.test(t) || t.startsWith("/") || t.split("/").includes("..")) {
+      verdict ??= { action: "classify", reason: `make ${t}: a target whose built-in inputs the check cannot place` };
+      continue;
+    }
+    const d = path.dirname(t);
+    if (walkCrossesLink(dir, d) !== false) {
+      verdict ??= { action: "classify", reason: `make ${t}: a target reached through a link` };
+      continue;
+    }
+    scan.add(path.resolve(dir, d));
+  }
+  // (Round 44, Opus, Sol: make remakes a makefile named by `-f` through `%.out: %` too, `make -f notes.out` copied a
+  // linked `notes`: a makefile name ending in `.out` sets the any-name scan as a target does.)
+  const anyName = got.operands.some(({ word }) => !word.includes("=") && /\.out$/.test(word)) || got.opts.some((o) => ["-f", "--file", "--makefile"].includes(o.name) && /\.out$/.test(o.value ?? ""));
+  for (const at of scan) {
+    const linked = makeInputLinked(at, anyName);
+    if (linked) verdict ??= { action: "classify", reason: `make: ${linked}, an input make's built-in rules may take, is a link or cannot be read` };
   }
   return verdict;
+}
+// (Round 42: the suffixes GNU make's built-in rules build from, `make -p`, and a directory's entries read for a link one
+// of those rules could take; round 43: any link where a target ends in `.out`, since `%.out: %` takes any name.)
+const MAKE_BUILTIN_SUFFIX = /\.(c|cc|C|cpp|cxx|p|f|F|m|r|y|l|ym|yl|s|S|mod|sym|def|h|o|a|ln|sh|w|ch|web|tex|texinfo|texi|txinfo|el|elc|dvi|info|out)$/;
+function makeInputLinked(at: string, anyName: boolean): string | undefined {
+  let names: string[];
+  try {
+    names = fs.readdirSync(at);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? undefined : at;
+  }
+  if (names.length > 20000) return at;
+  for (const n of names) {
+    const p = path.join(at, n);
+    if (n === "RCS" || n === "SCCS") {
+      if (entryLinkedOrUnread(p)) return p;
+      let inner: string[];
+      try {
+        inner = fs.readdirSync(p);
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "ENOTDIR") continue;
+        return p;
+      }
+      if (inner.length > 20000) return p;
+      for (const m of inner) if (entryLinkedOrUnread(path.join(p, m))) return path.join(p, m);
+      continue;
+    }
+    if ((anyName || MAKE_BUILTIN_SUFFIX.test(n) || /^s\./.test(n) || /,v$/.test(n)) && entryLinkedOrUnread(p)) return p;
+  }
+  return undefined;
+}
+function entryLinkedOrUnread(p: string): boolean {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code !== "ENOENT" && code !== "ENOTDIR";
+  }
 }
 
 // Options of package managers that pick the program they run scripts with, or a config that
@@ -4629,6 +4757,9 @@ function managerProblem(name: string, args: string[]): string | undefined {
     if (end >= 0 && sub) {
       const rustc = buildToolProblem("rustc", args.slice(end + 1));
       if (rustc) return `cargo ${sub} -- hands rustc its words: ${rustc}`;
+      // (Review 8, round 34, Sol: and the rules' rustc checks, `cargo clippy -- --codegen=linker-plugin-lto=sub/x.so`.)
+      const unread = rustcWordUnread(args.slice(end + 1));
+      if (unread >= 0) return `cargo ${sub} -- hands rustc ${args[end + 1 + unread]}, which the check does not read as rustc does`;
     }
   }
   if (name === "go") {
@@ -4659,8 +4790,14 @@ function managerProblem(name: string, args: string[]): string | undefined {
       const after = which === undefined ? [] : args.slice(args.indexOf(which, tool + 1) + 1);
       if (which === "test2json" && after.some((a) => !a.startsWith("-"))) return "go tool test2json runs the command after its options";
       if (which === "cgo" && after.includes("--")) {
-        const gcc = buildToolProblem("gcc", after.slice(after.indexOf("--") + 1));
+        const words = after.slice(after.indexOf("--") + 1);
+        const gcc = buildToolProblem("gcc", words);
         if (gcc) return `go tool cgo -- hands gcc its words: ${gcc}`;
+        // (Review 8, round 33, Sol: and the rules' compiler-word check, `go tool cgo -- -Xclang=-load -Xclang=./p.so`,
+        // `-Ilibs -include k/hosts.yml`. Round 37, Sol 6.2: any `-I`, `-i` or `-cxx-isystem` word, clang's
+        // `-iwithsysroot` among them.)
+        const unread = words.findIndex((w, k) => compilerWordUnread([w, words[k + 1] ?? ""]) === 0 || /^-(I|i|cxx-isystem)/.test(w));
+        if (unread >= 0) return `go tool cgo -- hands gcc ${words[unread]}, which the check does not read as gcc does`;
       }
       if (which === "pprof" && after.some((a) => /^--?tools(=|$)/.test(a))) return "go tool pprof -tools names the programs pprof runs";
     }
@@ -4675,6 +4812,15 @@ function managerProblem(name: string, args: string[]): string | undefined {
 const CMAKE_PLAIN_D = /^-D(CMAKE_BUILD_TYPE|BUILD_SHARED_LIBS|BUILD_TESTING|CMAKE_EXPORT_COMPILE_COMMANDS|CMAKE_VERBOSE_MAKEFILE|CMAKE_COLOR_DIAGNOSTICS)(:(STRING|BOOL))?$/;
 const CMAKE_SAFE = /^CMAKE_(BUILD_TYPE|INSTALL_PREFIX|EXPORT_COMPILE_COMMANDS|(C|CXX|CUDA|OBJC|OBJCXX|HIP)_(STANDARD|STANDARD_REQUIRED|EXTENSIONS)|POSITION_INDEPENDENT_CODE|VERBOSE_MAKEFILE|COLOR_DIAGNOSTICS|COLOR_MAKEFILE|INTERPROCEDURAL_OPTIMIZATION|UNITY_BUILD|MESSAGE_LOG_LEVEL|FIND_DEBUG_MODE|SKIP_RPATH|SKIP_INSTALL_RPATH|BUILD_WITH_INSTALL_RPATH|OSX_ARCHITECTURES|OSX_DEPLOYMENT_TARGET|(RUNTIME|LIBRARY|ARCHIVE)_OUTPUT_DIRECTORY|EXPORT_PACKAGE_REGISTRY|FIND_PACKAGE_PREFER_CONFIG|DISABLE_PRECOMPILE_HEADERS|SUPPRESS_REGENERATION|WARN_DEPRECATED|ERROR_DEPRECATED|INSTALL_MESSAGE|BUILD_PARALLEL_LEVEL)$/;
 const RUSTUP_PROXIES = new Set(["rustc", "rustfmt", "rustdoc", "cargo", "cargo-clippy", "clippy-driver", "cargo-fmt", "rust-gdb", "rust-gdbgui", "rust-lldb", "rust-analyzer", "rls", "cargo-miri"]);
+// (Review 8, round 29: the plain compile flags a cmake `CMAKE_*FLAGS` value may hold. Round 33, Opus: a make
+// variable's value too, `make main.o CPPFLAGS=-Isub CFLAGS=-includek` printed a linked credential (reproduced with
+// make and gcc 14); and a plain `-lNAME` there.)
+// (Round 34, Opus: no `-I`, whose directory the compiler searches for `stdc-predef.h`: a make value's is read where
+// make runs, below; a cmake flag's compiles run in the build directory, where the check cannot place it.)
+// (Round 46, Opus, Sol: a build tool's flag word is plain only where the compiler's own word check passes it too, so
+// a close made for the compiler, clang's `-fmodules`, reaches make and cmake values.)
+const plainCompileWord = (w: string) => PLAIN_COMPILE_FLAG.test(w) && compilerWordUnread([w]) < 0;
+const PLAIN_COMPILE_FLAG = /^-(O[\w]*|g[\w]*|f[a-zA-Z0-9][a-zA-Z0-9-]*(=[\w.,+-]+)?|W[a-z0-9][a-z0-9=-]*|m[a-z0-9][\w-]*(=[\w.-]+)?|std=[\w+]+|D\w+(=[\w.+-]*)?|U\w+|l[\w+.-]+|pthread|pedantic(-errors)?|w|DNDEBUG)$/;
 function buildToolProblem(name: string, args: string[], cwd?: string): string | undefined {
   // (Project review 7, from the review 5 closing round, Mythos: a `--` right after an option
   // that may take a value is that value, `ctest -R -- -S x.cmake`, `just --dotenv-path --
@@ -4756,7 +4902,9 @@ function buildToolProblem(name: string, args: string[], cwd?: string): string | 
       const def = /^-D/.test(a) ? (a === "-D" ? (own[i + 1] ?? "") : a.slice(2)) : "";
       const m = /^(CMAKE_\w+?)(:\w+)?=(.*)$/s.exec(def);
       if (!m) return false;
-      if (/FLAGS\w*$|_STANDARD_LIBRARIES$/.test(m[1])) return !!buildToolProblem("gcc", m[3].replace(/["']/g, "").split(/[\s;]+/)) || /-wrapper|plugin|ext(ld|ar)|module-mapper/.test(m[3]);
+      // (Review 8, round 29, Opus: the rules' compiler check never reads these, `-DCMAKE_C_FLAGS=--pref x/`, `--imacr
+      // k/hosts.yml`, `-include`: only plain compile flags pass, read word by word.)
+      if (/FLAGS\w*$|_STANDARD_LIBRARIES$/.test(m[1])) return !!buildToolProblem("gcc", m[3].replace(/["']/g, "").split(/[\s;]+/)) || /-wrapper|plugin|ext(ld|ar)|module-mapper/.test(m[3]) || m[3].replace(/["']/g, "").split(/[\s;]+/).filter(Boolean).some((w) => !plainCompileWord(w));
       return !CMAKE_SAFE.test(m[1]);
     }) ?? own.find((a, i) => {
       // (Round 5, Opus: a find module's program or a package's config directory, `-DGIT_EXECUTABLE=`,
@@ -7481,8 +7629,26 @@ export function placedReads(where: Located, scope: Scope, judgeAt: (dir: string,
     }
     if (!where.moves && !named.length) continue;
     const distinct = new Map(places.map((p) => [`${p.real}\0${p.logical}\0${p.alt ?? ""}`, p]));
+    // (Review 8, round 98-99: the programs the command runs, past assignments and wrappers.)
+    const ran = programs(cmd.argv).map((at) => path.basename(cmd.argv[at]));
+    const crossed = (p: Place) => p.logical !== p.real || (p.alt !== undefined && p.alt !== p.real);
+    // (Round 99, Opus: a searcher's word with a glob bash expands where the command runs, `cd pkg/link && rg -n TODO
+    // ../bui*`, is judged below as quoted text, which names no place for the walk (reproduced with rg 14.1.1): the
+    // decider's.)
+    // (Where the move crossed no link the call's own reading expands a glob in its own directory; a `cd -P`, which it
+    // cannot follow, with a glob that leaves it, `../bui*`, is the case.)
+    // (Round 100, Opus: and a glob that stays, where the call's own reading does not follow the move, a subshell, a
+    // substitution or `cd -P`, `(cd src; rg -n TODO bu*)`, `cd -P pkg/link && cd .. && rg -n TODO bui*`: after any move,
+    // a searcher's glob is the decider's.)
+    if (ran.some((b) => SEARCHERS.test(b)) && own.some((w) => /[*?[]/.test(w))) add("classify", `${ran.find((b) => SEARCHERS.test(b))} is given a glob bash expands where the command runs, after a move the check reads by its words`);
     const outs = redirected.filter((w) => distinct.size > 1 || !/[$`]/.test(w));
     for (const p of distinct.values()) {
+      // (Review 8, round 98, Mythos: go takes its directory from `$PWD`, the logical one, and looks up from it for
+      // `go.work` and `go.mod`, `cd build/link && go build` with `build/go.work` a link to a credential: where a `cd`
+      // through a link makes the two differ, the decider's.)
+      // (Round 99, Opus: and every project tool, golangci-lint running go with that `$PWD`; Sol's note: by the program it
+      // runs, past assignments and wrappers, not any word, `echo go`.)
+      if (crossed(p) && ran.some((b) => PROJECT_TOOLS.has(b) || SEARCHERS.test(b))) add("classify", `${ran.find((b) => PROJECT_TOOLS.has(b) || SEARCHERS.test(b))} may take its directory from $PWD, ${p.alt ?? p.logical}, which a cd through a link makes differ from where it runs, ${p.real}`);
       const v = own.length || outs.length ? judgeAt(p.real, own.length ? own.map((w) => rewrite(w, p)) : [":"], outs.map((w) => rewrite(w, p))) : undefined;
       if (v && (v.action === "ask" || v.action === "deny")) add("ask", `${v.reason} (where it runs: ${p.real})`);
       // (Project review 6, round 2, Opus: and what the rules leave to the decider there, `(cd ..
@@ -7552,7 +7718,7 @@ export function placedReads(where: Located, scope: Scope, judgeAt: (dir: string,
 // `protectedAt` (council round 1): where a written word or a redirect leads through a link the
 // call makes, a protected place there (`ln -s .git/hooks/post-checkout h && echo x > h`) asks,
 // as writeProblem asks for one the tree holds now.
-export function linkedReads(where: Located, scope: Scope, judgeAt: (dir: string, words: string[]) => { action: string; reason: string }, protectedAt?: (file: string) => string | undefined): GuardVerdict | undefined {
+export function linkedReads(where: Located, scope: Scope, judgeAt: (dir: string, words: string[]) => { action: string; reason: string }, protectedAt?: (file: string) => string | undefined, judgeLive = judgeAt): GuardVerdict | undefined {
   let verdict: GuardVerdict | undefined;
   const add = (reason: string) => void (verdict = stricter(verdict, { action: "ask", reason }));
   const classify = (reason: string) => void (verdict = stricter(verdict, { action: "classify", reason }));
@@ -7653,8 +7819,10 @@ export function linkedReads(where: Located, scope: Scope, judgeAt: (dir: string,
         }
       }
       // (The command as written, judged once: a write the rules ask about already is theirs.)
+      // (Review 8, round 18, Mythos: read live, as the call runs; the literal reading of a `$name` word, which
+      // judgeAt adds, made `git -C "$PWD" ...` no allow here and switched the walked-path check off.)
       let asWritten: { action: string } | undefined;
-      const written = () => (asWritten ??= judgeAt(dir, own)).action;
+      const written = () => (asWritten ??= judgeLive(dir, own)).action;
       const writtenAsks = () => written() === "ask" || written() === "deny";
       for (let i = 1; i < own.length; i++) {
         const w = own[i];
@@ -8087,6 +8255,10 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
   const nullDevice = (st: fs.BigIntStats) => st.isCharacterDevice() && st.rdev === 259n;
   const runPath = (p: string | undefined, word: string, placed = word, checkTime: boolean | "file" = true) => {
     if (checkTime === "file" && began !== undefined) {
+      // (Review 8, round 4, Sol: a file operand the guard cannot place, a literal `$` name `go run 't/sub/$id.go'`, has
+      // a change time it cannot read: the decider's, as for a run path.)
+      // (Only a word shaped as a path, with a `/` or a file extension: a pattern operand, `go test -run 'Test$'`, names none.)
+      if (!p && /[$`]/.test(placed) && /\/|\.[A-Za-z0-9]+$/.test(placed)) return void blindWhy.set(word, `runs ${word}, whose path or change time cannot be read`);
       try {
         const st = p ? fs.statSync(p, { bigint: true }) : undefined;
         if (st?.isFile() && st.ctimeNs >= beganFor(p!, st.dev)) return void timeChanged.add(p!);
@@ -9763,8 +9935,14 @@ const unmarkAll = (w: string) => w.replace(/[\u000e\u000f\u0010]/g, "");
 // is of what bash globs: the words of a quoted list are not.)
 const AT_ARRAY = /^\$\{(?:!?[A-Za-z_]\w*\[@\]|![A-Za-z_]\w*@\})/;
 const AT_POSITIONALS = /^\$(?:@|\{@)/;
+// (Review 8, round 47, Opus's note: a call that defines `nproc` or `getconf` as a function, an alias or a hashed path
+// makes `$(nproc)` print what it likes, `nproc() { echo '--eval=...'; }; make -j "$(nproc)"` ran make code (reproduced
+// with make 4.4.1): there the count is no number.)
+let countShadowed = false;
+const COUNT_SHADOW = /(^|[^\w-])(nproc|getconf)\s*\(\s*\)|\bfunction\s+(nproc|getconf)\b|\balias\b[^;&|\n]*\b(nproc|getconf)=|\bhash\b[^;&|\n]*\b(nproc|getconf)\b/;
 export function markExpansions(s: string, depth = 0, globs = false, lists = false): string {
   if (depth > 6) return s;
+  if (depth === 0) countShadowed = COUNT_SHADOW.test(s);
   let out = "";
   let dq = false;
   let wordStart = true;
@@ -9799,7 +9977,7 @@ export function markExpansions(s: string, depth = 0, globs = false, lists = fals
       if (end < 0) return out + s.slice(i);
       // A count of processors (`make -j$(nproc)`) is a number: nothing to split or to read as an
       // option.
-      const count = /^\s*(nproc( --all)?|getconf _NPROCESSORS_ONLN)\s*$/.test(s.slice(i + 2, end));
+      const count = !countShadowed && /^\s*(nproc( --all)?|getconf _NPROCESSORS_ONLN)\s*$/.test(s.slice(i + 2, end));
       out += sub(i, end, c === "$" && !count ? (dq ? MARK_QUOTED : MARK_UNQUOTED) : "");
       i = end;
       wordStart = false;

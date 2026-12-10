@@ -151,9 +151,6 @@ git remote update
 git bisect start
 ====
 ## 27
-git apply --index p.diff
-====
-## 27
 git symbolic-ref HEAD refs/heads/main
 ====
 ## 27 (without tag.gpgSign; the signing case is a scenario in decide.test.mts)
@@ -746,9 +743,6 @@ cd $(pwd)/src && ls
 ## r4 B5 4: a clean build directory, made after an rm of that name
 cd src && rm -rf build && mkdir build && cd build && ls
 ====
-## r4 B5 4: the same with mkdir -p, then make from the directory above
-cd dir && rm -rf build && mkdir -p build && cd build && make -C ../..
-====
 ## r4 B5 4: a cd with -P, and one with --
 cd -P src && ls; cd -- .. && ls
 ====
@@ -814,9 +808,6 @@ cd link && cd .. && git add -A
 ====
 ## r4 21: into a linked directory and back: a status
 cd link && cd .. && git status
-====
-## r4 21: a status in a directory the kernel reaches through a link
-git -C link/.. status --short
 ====
 ## r4 21: in a linked worktree: a status
 git status

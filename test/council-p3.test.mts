@@ -67,7 +67,8 @@ const linkedOut = (dir: string): boolean => {
   return false;
 };
 const allowOrLinkedIn = async (dir: string, run: (c: string) => Promise<string>, command: string) => {
-  if (RUNNER_TEST.test(command) && linkedOut(fs.realpathSync(dir))) assert.notEqual(await run(command), "allow", `${command} (a test run beside a link out)`);
+  // (Review 8, round 66: rg and fd walk the project as a test runner does, through a link to a directory.)
+  if ((RUNNER_TEST.test(command) || /^(rg|fd) /.test(command)) && linkedOut(fs.realpathSync(dir))) assert.notEqual(await run(command), "allow", `${command} (a test run beside a link out)`);
   else assert.equal(await run(command), "allow", command);
 };
 
@@ -2113,7 +2114,8 @@ test("project review 5, round 3 (Opus, Mythos): a file a reader takes at run tim
 });
 
 test("project review 5, round 4 (Opus, Mythos): cargo's optional values, gh's token, option words of rm, journalctl and nm built at run time", async () => {
-  const repo8 = path.join(base, "repo8");
+  // (Review 8, round 52: a project of its own, as an earlier test left a link that does not resolve in `repo8`.)
+  const repo8 = path.join(base, "repo8-p5r4");
   fs.mkdirSync(path.join(repo8, "src"), { recursive: true });
   for (const f of ["a.o", "README.md", "src/a.ts"]) fs.writeFileSync(path.join(repo8, f), "x\n");
   execFileSync("git", ["init", "-q", "-b", "main", repo8]);
@@ -2161,7 +2163,8 @@ test("project review 5, round 4 (Opus, Mythos): cargo's optional values, gh's to
 });
 
 test("project review 5, round 5 (Opus, Mythos): an unquoted expansion bash splits inside an option word, gh options before the action, flags that take no value, setfacl and loginctl words built at run time", async () => {
-  const repo9 = path.join(base, "repo9");
+  // (Review 8, round 50: a project of its own, as an earlier test left links to a credential in `repo9`.)
+  const repo9 = path.join(base, "repo9-p5r5");
   fs.mkdirSync(repo9, { recursive: true });
   for (const f of ["a", "f", "Makefile", "acl.txt"]) fs.writeFileSync(path.join(repo9, f), "x\n");
   execFileSync("git", ["init", "-q", "-b", "main", repo9]);
@@ -2614,7 +2617,10 @@ test("project review 6, round 3 (Opus, Sol): a link out of the project reached f
     "mocha -r test/setup.js,../x.js",
     "git-credential-store get",
   ]) assert.notEqual(await decide16(command), "allow", command);
-  for (const command of ["cargo build --features a,b", "gcc -Wl,-z,relro a.c", "x=$(cd sub && pwd)", "(cd sub && make)", "(cd sub && npm test)"]) await allowOrLinkedIn(repo16, decide16, command);
+  for (const command of ["gcc -Wl,-z,relro a.c", "x=$(cd sub && pwd)", "(cd sub && npm test)"]) await allowOrLinkedIn(repo16, decide16, command);
+  // (Review 8, round 51: a project tool's walk for links to a credential follows `sub/up -> ../..` above the project,
+  // too large to walk: the decider's.)
+  for (const command of ["cargo build --features a,b", "(cd sub && make)"]) assert.notEqual(await decide16(command), "allow", command);
   // Round 4 (Opus, Sol): a comma list after a short option's letter, each part an option of its
   // own; a patch directory named by a number. (`-Wl,-rpath,/usr/lib` goes to the decider now,
   // as `-I/usr/include` does.)

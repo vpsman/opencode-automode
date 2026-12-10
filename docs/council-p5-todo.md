@@ -5,6 +5,649 @@ precisely, non-blocking by CONTRIBUTING.md "Reviewing the rules", or over-asks w
 was probed on main 927aa35 unless marked. Fix by asking on what the check cannot read; do not read
 one more spelling.
 
+## Review 8 (from main 3255fc8)
+
+- Before round 1, from a late Neon gate of review 7 (its round 246, resumed on the merged review): a build tool's
+  directory option read the way it came back (`make -C link -C .. -f lnk/Makefile`, through `link` and then `..` above
+  its target, running an outside Makefile; reproduced with make): a directory option that crosses a link is the
+  decider's (accepted over-ask: `make -C <in-project link>`). A brace in a word built at run time was no glob
+  (`prettier --write "{AGENTS,README}.md$U"`), and the credential check split it at the comma (`"{.en,x}v$U"`): a brace
+  is a glob there, and each brace alternative meets the credential check. A single-quoted literal `$name`, a file
+  named `$id.test.ts`, was re-read as a variable where the call runs (`(cd t/sub && cargo run -- '$id.test.ts')`, a
+  regression from main 9b29418): decide.ts `judgeAt` judges a word holding `$` both ways and keeps the stricter.
+- Round 1 (Opus 9, Sol 10): a word joining a literal `$name` to a live expansion (`'t/sub/$id'"$U".test.ts`) was read
+  with both emptied, where bash keeps the literal one (main 9b29418 too): the parser marks a word holding a `$` that is
+  text (Simple `litDollar`), and a project tool's word built at run time that holds one is the decider's.
+- Round 2 (Opus 8, Sol 10): the link check took the real path of a directory option only where it was there, so one the
+  same call makes (`mkdir -p link/x && make -C link/x -C ../.. -f lnk/Makefile`, reproduced with make) passed: the part
+  of it that is there is read. And a braced credential after a short option's letter or a comma (`-e"{.en,x}v$U"`) is
+  read as a written list is.
+- Round 3 (Opus 10, Sol 8): the link check read a directory option normalized, so an attached one whose `..` undoes
+  the link passed (`make -Csub/link/.. -f lnk/Makefile`): the option is walked part by part from where the tool stands,
+  as the kernel walks it, and any part that is a link is the decider's.
+- Round 4 (Opus 8, Sol 8), both on main 9b29418 too: git's `-C` and tar's `-C`/`--directory` moved where their file
+  operands are read, but the credential check read them where the call stands (`git -C sub diff --no-index k/known`,
+  `tar -C sub -cf - k/known` through a link to a credential directory, reproduced with git and tar): they are read in
+  each directory those options move to too (rules.ts `movedDirs`). A literal `$` file name the guard cannot place
+  skipped the change-time check (`go run 't/sub/$id.go'`): the decider's, for a word shaped as a path; and a literal
+  `$name` the call also sets (`id=local; go run 't/sub/$id.go'`) is the decider's for a project tool.
+- Round 5 (Opus 7, Sol 8): round 4's `-C` reading skipped a value with `$` or `~` (`git -C "$PWD/sub/a/b"`, `tar -C
+  ~/proj/sub/a/b`, reproduced with git and tar) and normalized a chain through a link (`git -C sub -C link/..`): `$PWD`,
+  `~/`, `~+` are filled in, each part is walked from the real directory with links followed, and a value still not
+  placed is the decider's; the literal-`$name` check counts `HOME`, which the guard fills in (`go run 't/sub/$HOME.go'`).
+- Round 6 (Opus 8, Sol 8): a glob in git's or tar's `-C` was walked as text (`git -C s?b/a/b diff --no-index k/known`,
+  reproduced with git and tar), and a single-quoted `'$PWD/literal'` was filled in: both are the decider's.
+- Round 7 (Opus 8, Sol 8), closed bluntly as tar's directory spellings kept circling (rounds 4-7): an old-style first
+  word holding `C` (`tar cC sub k/f`, reproduced with GNU tar) and a cluster holding `C` (`tar -cvC '$PWD/x'`) were
+  not read as a move: where tar adds files, only a separate `-C dir`, `--directory dir` or `--directory=dir` is read,
+  any other spelling that moves it is the decider's (accepted over-ask: `tar -czC dir -f x.tgz .`).
+- Round 8 (Opus 8, Sol 8): a single-quoted `$NAME` the environment holds was read filled in (`cargo run --
+  --config='k/$USER'`, a regression from main 9b29418), and `python3 -m pytest 't/sub/$HOME.py'` was no project tool:
+  a literal `$NAME` in a project tool's word, or a `python -m` tool's, whose name the checks fill in (`PWD`, `HOME`, a
+  name the call sets, a name the environment holds) is the decider's; one they leave as text (`'$ORIGIN'`,
+  `'-X main.v=$v'`) is read as it stands.
+- Round 9 (Opus 8, Sol 7): tar's `-C` after an option that takes `--` as its value (`tar --exclude -- -C sub ...`) is
+  read; a literal `${` in a project tool's word, and a literal `$` name the checks fill in in any program's own word
+  (`'$PWD/node_modules/.bin/prettier'` through a link named `$PWD`, reproduced in bash; main 9b29418 too), are the
+  decider's; a value whose trimmed punctuation is part of a name there (`gcc -include 't/sub/{id}'`) is read whole too.
+  Left: a redirect to a literal `'$PWD/...'` through such a link is placed filled in (the sandbox holds `.git`
+  read-only at run time).
+- Round 10 (Opus 7, Sol 8), closed bluntly: tar's `-C` that another option may take as its value (`tar --exclude -C -C
+  sub/a/b ...`, reproduced with GNU tar), and a trimmed attached value (`make --file='{x}'`, `gcc -include'header}'`,
+  reproduced with make and gcc): where tar adds files, a `-C`/`--directory` after a long option with no `=` or a
+  value-taking short letter, or with a value starting with `-`, is the decider's; a project tool's option word or
+  value part that loses brackets or quotes to the trim is the decider's.
+- Round 11 (Opus 8, Sol 7): a directory option the option before it may take as its value (`make -o --directory=sub
+  -C sub/a/b`, `tar --exclude --directory=sub -C sub/a/b`) is the decider's, for make, ninja and tar in every spelling;
+  a run-time value holding an extglob, a `(a|b)` group or an escape (`"@(o)pencode.json$U"`) is the decider's, and
+  each group alternative meets the credential check (`"@(.env)$U"`).
+- Round 12 (Opus 8, Sol 8): round 11's make list named exact long options only; a prefix make accepts (`--old`,
+  `--old-f`, `--what`) or a value-taking one (`--jobserver-auth`) took the directory option too (reproduced with GNU
+  make): any long option word with no `=` but make's exact flags and attached-value options is read as taking it
+  (accepted over-ask: an abbreviated flag, `make --sil -C dir`); `*(...)` and `?(...)` meet the credential check with
+  the empty alternative too.
+- Round 13 (Opus 8, Sol 10 on a narrowed pass, GPT-6.2 Sol): an option's value may be a directory option word,
+  `ctest -E --test-dir --test-dir ../x`, which hid the real move (the loop read the first as the move and skipped the
+  second): a separate directory-option value that starts with `-` is the decider's for every tool in the loop
+  (accepted over-ask: `make -C -C dir`); Sol's note, the extglob group expansion had no budget (`@(a|b)` thirty times):
+  it stops at 1,000 spellings as the brace expansion does, and the value's glob sends it to the decider.
+- Round 14 (Opus 8, GPT-6.1 Sol 8, GPT-6.2 Sol 10 on a narrowed pass): round 11's "the option before may take it"
+  read make and ninja only; go, cargo and ctest kept an attached directory option that is another option's value,
+  `ctest -E --test-dir=sub --output-log ../r.log`, `go test -run -C=sub/a -overlay ../o.json .` (main 9b29418 asks
+  on both): for them, any option word with no `=` before it but ctest's plain flags, and go's `-C` anywhere but first
+  after `go` or its subcommand, is the decider's (accepted over-ask: `ctest -j4 --test-dir b`); the group expansion
+  counts every step, not only finished spellings. Note left: past either budget a hidden `.env` is the decider's
+  plain ask, not a credential ask.
+- Round 15 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol gave no score, its passes narrowed to ordinary decisions, so it
+  advises and does not vote, the maintainer's choice): no fix. Notes left: a pipeline or list with no right-hand
+  command (`printf x |`, `ls &&`) allows (bash refuses the whole text before it runs anything; main 9b29418 too);
+  ctest opens `--output-log`/`-O` where the call stands before it moves to `--test-dir`, so a relative log path is
+  read from the wrong place (the sandbox holds the write; main 9b29418 too); round 14's 5,000-group test word takes
+  seconds to decide.
+- Round 16 (Mythos 8): a `-C` among `cargo run`'s program words was read as cargo moving (`cargo run x -C sub
+  ../o/cfg.toml`, `cargo run --manifest-path ../o/Cargo.toml x -C sub`, reproduced with cargo; a regression from main
+  9b29418 since review 7's round 81): cargo takes `-C` only before its subcommand, on nightly, so any cargo `-C` the
+  directory loop reads is the decider's (accepted over-ask: `cargo run x -C dir`; one before the subcommand is judged
+  by the global-options re-check where it moves, `cargo -C sub build`); and a ninja directory option after `-t`
+  (handed to the tool) is too. Notes left: a run-time script argument's plain glob (`".en*$U"`) is the decider's classify, not a
+  credential ask; a directory option crossing a link makes a firm ask (`make -C link -f AGENTS.md`) the decider's.
+- Round 17 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, no score): no fix. Notes left: `ninja -t browse` starts
+  ninja's local HTTP server (README Known gaps, network); `ninja -t msvc -- ...` (a Windows-only tool).
+- Round 18 (Mythos 7): a glob in a build tool's directory option was walked as text (`make -C sub/l?nk/.. -I lnk`,
+  through the link `sub/link`, reproduced with make; main 9b29418 too): any make, ninja, go or ctest directory value
+  holding `*`, `?` or `[` is the decider's, quoted too, and so is one in the global-options re-check (`cargo -C
+  sub/l?nk/..`), with that re-check's value walked for a link as the loop does. Each git `-C` was resolved from the one
+  before as text (`git -C sub -C link/../lnk status` ran an outside repository's fsmonitor, reproduced with git): a
+  second `-C`, or one whose walk crosses a link or still holds `$`, a backtick, a glob or `~user` after `$PWD` and `~/`
+  are filled in, is the decider's (accepted over-asks: `git -C <in-project link>`, `git -C sub -C link`, `git -C
+  l/.. checkout main`, `make -C s?c`, which earlier tests allowed). linkedReads' "as written" verdict
+  is the live reading, not judgeAt's both-ways one, which had switched its walked-path check off beside a `$PWD` word
+  (`git -C "$PWD" -C sub/link/../lnk status`, a regression from main 9b29418 since round 0). go reads a `.go` operand
+  where `-C` moves it, past the change-time check (`go run -C sub/a/b x.go`; main 9b29418 too): the decider's.
+- Round 19 (Opus 10, GPT-6.1 Sol 8; GPT-6.2 Sol advisory, no score): round 18's go close missed `-C` before the
+  subcommand, `go -C sub/a/b run x.go`, which the global-options re-check allowed (main 9b29418 too): a move there
+  beside an operand named as a code file (`.go`, `.py`, `.js`/`.ts` and kin, `.sh`, `.rb`, `.pl`, `.php`, `.lua`,
+  `.rs`) gets no allow. Notes left: `tar -C sub -cf x.tar h/` with `h` a link to $HOME allows where `tar -cf x.tar
+  sub/h/` asks (README Known gaps, a program that reads a whole directory); a committed-looking `.git` file pointing
+  to an outside repository (as a linked worktree's does) is git's own.
+- Round 20 (Opus 10, GPT-6.1 Sol 8; GPT-6.2 Sol's run was stopped by its provider's filter): rounds 18-19 read
+  the operand as written, so a glob bash expands where the call stands passed (`go -C sub/a/b run x.*`, `x.g?`;
+  main 9b29418 too): beside a go `-C`, in the directory loop and in the global-options re-check, an operand holding
+  a glob, a brace, `$` or a backtick is the decider's (accepted over-ask: `pnpm --dir web test "src/*"`). Note
+  left: `go generate` runs what the source says (judged by name).
+- Round 21 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10 on its controls): go reads an option's file where `-C`
+  moves it, `go -C sub/a/b build -overlay=o.json .` (also `-modfile`, `-pgo`, `-coverprofile`; main 9b29418 too),
+  while the change-time check reads it where the call stands: beside a go `-C`, in the directory loop and in the
+  re-check, any option word but a short list of plain flags (`-v`, `-x`, `-race`, `-cover`, `-short`, ...) is the
+  decider's (accepted over-ask: `go -C sub test -run=TestX ./...`). Sol 6.2: the link walk read an entry it could
+  not read (EACCES, ELOOP) as no link; now only a missing one does. Note left: `cd sub/a/b && just` with a changed
+  parent justfile allows (just searches upward; README reads change times of named files only).
+- Round 22 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10): nothing blocking; to the Mythos gate. Notes left: a
+  link into a temp directory asks with `git -C` but allows after `cd` (a temp directory is the session's own).
+- Round 23 (Mythos 8): the moved credential re-read places a word as it stands, so one it cannot place read as no
+  credential: a literal `$`, `git -C src diff --no-index '$id/hosts.yml' /dev/null` with `src/$id` a link out, and a
+  glob bash expands where the call stands, `tar -C src -czf o.tgz */hosts.yml` with `src/config` a link out
+  (reproduced with git and GNU tar; main 9b29418 too): beside a git `-C` or a tar `-C`/`--directory` where it adds
+  files, any other word holding `$`, a backtick or a glob is the decider's (accepted over-ask: `git -C sub grep
+  'x$'`, `tar -C dist -czf x.tgz *`). Note left: an attached orderfile through a credential link, `git -C sub diff
+  -Ok/known`, allows (git prints nothing of it).
+- Round 24 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10): nothing blocking; to the Mythos gate. Note left:
+  `--pathspec-from-file` naming `.env` on content-free git commands (`git add -p`) allows, as the form with no
+  pathspec does.
+- Round 25 (Mythos 8): gcc and clang look a forced include up along the include chain too, `gcc -Isub/a/b -include
+  k/known -E main.c` with `sub/a/b/k` a link to ~/.ssh (reproduced with gcc 14; main 9b29418 too), where the check
+  read it only where the call stands: a compiler, behind ccache too, given `-include`, `-imacros` or `--include` in
+  any spelling (`-Wp,`, `-Xpreprocessor` too) or a response file `@opts` is the decider's. And shred's
+  `--random-source`, which copies a file's bytes into its target (Mythos's note). Notes left: a directory operand
+  to an interpreter, `node sub` running a changed `sub/index.js`, and a changed manifest or config named by an
+  option (`cargo run --manifest-path`, `mypy --config-file`), get no change-time check (README lists the covered
+  forms); `git -C sub grep 'foo.*bar'` is a firm ask (over-ask).
+- Round 26 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol advisory, 10 on its probes): round 25 missed `-Wp,--include=k/known`
+  and `-Wp,--include,k/known` (cc1 takes `--include`) and a response file handed to the preprocessor, `-Wp,@opts`
+  (all reproduced with gcc 14), and shred's option built at run time, `opt=--random-source=.env; shred "$opt" a.txt`:
+  any `-Wp,` or `-Xpreprocessor` word, a `-W?,` word naming an include or a response file, and any shred word built at
+  run time are the decider's. Note left: `shuf --random-source=.env` shows a few bits of the file in its order.
+- Round 27 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10): clang's joined `-Xclang=` spelling,
+  `clang -Isub/a/b -Xclang=-include -Xclang=k/config -E main.c`, and `-Xclang=-load` (a plugin; main 9b29418 too),
+  and gcc's `--for-linker=@opts`. Closed bluntly as the compiler's pass-through spellings kept circling (rounds 25-27):
+  any `-X…` word, any `-Wp,` word, a `-W?,` or `--for-linker`/`--for-assembler` word naming an include, and any word
+  holding `@` are the decider's (accepted over-ask: `-Xlinker -O1`); a plain linker flag, `-Wl,-z,relro`, keeps its
+  reading. shred's run-time reason now says the word may be `--random-source` (Sol 6.2).
+- Round 28 (Opus 7, GPT-6.1 Sol 8; GPT-6.2 Sol advisory, 10 on its probes): gcc takes any unique prefix of a long
+  option with its value as the next word, `gcc -Isub/a/b --imacr k/known -E main.c` printed a linked credential's
+  lines, `gcc --pref x/` ran the project's `x/as`, `--spe x/s.specs` applied a spec, `--for-l -plugin=x/p.so` reached
+  the linker (all reproduced with gcc 14; main 9b29418 too, against README's `-B`/`-specs`/`--prefix` line); clang
+  takes a long option's value joined with no `=`, `clang --include.env -E main.c`. Closed bluntly: on a compiler,
+  behind ccache too, any long option but `--version`, `--help`, `--verbose` and `--std=...` is the decider's
+  (accepted over-ask: `--include-directory=dir`). (Opus's round 29 run saw gcc reject `--imacr k/known -E`; the
+  other prefixes, `--pref`, `--spe`, `--for-l`, reproduced.)
+- Round 29 (Opus 7, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10): the linker looks a file up along `-L`, `gcc -Lsub/a/b
+  -Wl,-b,binary -l:k/hosts.yml -Wl,-b,default -o app main.c` linked a linked credential's bytes into the program
+  (reproduced with gcc 14 and GNU ld; main 9b29418 too), and `-Wl,-T,k/x` a script: any `-l:` or `-T` word, and any
+  `-Wl,` word but a list of plain linker flags (`-z,...`, `-rpath,...`, `--as-needed`, `-O1`, `--gc-sections`, ...),
+  is the decider's. And guard.ts's `CMAKE_*FLAGS` check read only the exact spellings, `cmake -B build
+  "-DCMAKE_C_FLAGS=--pref x/" .` (main 9b29418 too): only plain compile flags (`-O`, `-g`, `-f...`, `-W...`, `-m...`,
+  `-std=`, `-D`, `-U`, `-I`, `-pthread`, `-pedantic`) pass there now. Note left: probes with `TMPDIR` covering the
+  fixture read links into it as the session's own.
+- Round 30 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol advisory, 10): gcc takes `-l` with its value as the next word,
+  `gcc -fuse-ld=lld -Lsub/a/b -l :g/hosts.yml -o app main.c`, and rustc's `+verbatim` modifier hands the linker the
+  same lookup, `rustc -L sub/a/b -l static:+verbatim=g/hosts.yml main.rs` (both reproduced, lld printing the file's
+  line; main 9b29418 too): a compiler's separate `-l`, and a rustc `-l` value holding `:` or `+`, are the decider's.
+  Note left: `cmake -DCMAKE_BUILD_TYPE=$build` asks where `"$build"` allows (over-ask, Sol 6.2).
+- Round 31 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol advisory, 10): a plain `-lNAME` looks `libNAME.so`/`.a` up along
+  `-L` too, `gcc -fuse-ld=lld -Lsub/a/b -lenv -o app main.c` with `sub/a/b/libenv.so` a link to a `.env` printed it
+  (reproduced with lld; main 9b29418 too), and rustc's `-L dir -l env`: where a compiler (behind ccache too) or rustc
+  names a library (`-l`, rustc's `--extern`), each `-L` directory is read, and one named at run time or by a
+  pattern, reached through a link, unreadable, too large, or holding any entry that is a link or neither a file nor
+  a directory, is the decider's. And clang's `-resource-dir` (Opus's note: it reads fixed names under it). Search
+  path variables (`LIBRARY_PATH`, `CPATH`) were already the decider's (not plain variables).
+- Round 32 (Opus 6, GPT-6.1 Sol 8; GPT-6.2 Sol advisory, 10): round 31's directory read ran only where the call
+  named a library, but the driver links `-lc` and `-lgcc` unasked (`gcc -Lsub/a/b -o app main.c`, `rustc -L sub/a/b
+  main.rs` with `sub/a/b/libc.so` a link); `-L=dir` is `dir` under an empty sysroot; `-lfoo/bar` is looked up below
+  `-L`; and `rustc @args.txt` ran a linker (all reproduced; main 9b29418 too). The maintainer's decision, as the class
+  had circled rounds 25-32: on a compiler, behind ccache too, and on rustc, any `-L` word, any `-l` value holding `/`
+  or starting with `=`, and a rustc `@file` are the decider's (accepted over-ask: `gcc -Llibs -lfoo`; round 31's
+  directory read is dropped as this covers it).
+- Round 33 (Opus 6, GPT-6.1 Sol 8; GPT-6.2 Sol advisory, 9): the compiler closes held only for the compiler's own
+  words: a make variable, `make main.o CPPFLAGS=-Isub CFLAGS=-includek` (reproduced with make and gcc 14; also
+  `LDFLAGS=-Lsub`, `-T`, `-l:`, `-Wl,-b,binary`), and `go tool cgo -- -Xclang=-load -Xclang=./p.so` / `-include`
+  (Sol) hand gcc words the older guard.ts check did not read. The rules' compiler-word test is now one exported
+  function, `compilerWordUnread`, used by `commandRead` and by guard.ts for `go tool cgo --`; a make variable's value
+  word starting with `-` must be a plain compile flag (`PLAIN_COMPILE_FLAG`, cmake's list plus `-lNAME`). And rustc:
+  `--sysroot` ran the sysroot's `ld.lld` (reproduced), `-C linker-plugin-lto=sub/x.so` loaded a plugin through GNU ld
+  (reproduced; main 9b29418 too): `--sysroot` and any `-C` key but plain codegen settings (`RUSTC_C_PLAIN`) are the
+  decider's. Sol 6.2: the round 8 test now sets `USER` and `LANG` itself.
+- Round 34 (Opus 7, GPT-6.1 Sol 8; GPT-6.2 Sol's run stopped by its provider's filter): gcc includes
+  `stdc-predef.h` before every file and looks it up along `-I`, `-isystem`, `-idirafter`, `-iprefix` and
+  `-isysroot`, `gcc -I. -E main.c` with `./stdc-predef.h` a link to a credential printed it (reproduced with gcc 14;
+  main 9b29418 too; also through make, cmake and cgo). The maintainer's decision, a fixed-name read as for a
+  library: rules.ts `includeDirsUnread`, where a compile names such a directory, sends one built at run time or by a
+  pattern, unreadable, or holding an entry named `stdc-predef.h`, and any `-isysroot`, to the decider; a make
+  value's `-I` is read where make runs (any make `-C` makes it the decider's); a cmake flag's `-I` and cgo's are the
+  decider's (compiles in the build directory, no place to read). clang's `-ivfsoverlay`/`-vfsoverlay` (a YAML map
+  of any path to another; Opus, not reproduced, no clang here) are the decider's. And `cargo clippy|rustc|rustdoc --`
+  hands rustc words the rules' rustc checks now read (`rustcWordUnread`, Sol: `--codegen=linker-plugin-lto=`).
+- Round 35 (Opus 7, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory): the round 34 check read an include directory by its
+  spelling, but gcc follows links: `gcc -Ilnk/.. -E main.c` searched the parent of the link's target (Opus and Sol,
+  reproduced with gcc 14). An include directory through a link or with a `..` is now the decider's.
+  `-iprefix pre/ -iwithprefixbefore x` searched `pre/x`, which neither word names. Past `-I`, `-isystem`,
+  `-idirafter` and `-iquote` with a real value, any `-i` word goes to the decider, and so does clang's `-cxx-isystem`
+  (`-iwithsysroot`, `-isystem-after`, `-iframework`: Opus's note). make's `-I` relief missed `--dir=`: any make
+  `--d…` word, or a `C` in a short cluster, now makes it the decider's.
+- Round 36 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol 10, advisory): gcc reads a leading `=` in an include directory as
+  the sysroot, or, where none is set, as part of the name. The check stripped the `=`, so `gcc -I=inc -E main.c`
+  searched a directory named `=inc` while the check looked in `inc` (Opus, reproduced with gcc 14). An include value
+  starting with `=`, attached or separate, is now the decider's. Opus's note: a make value is handed to the
+  "runs a program" check as one word, so `CFLAGS="-O2 -B./x"` gets the decider's verdict, not the firm ask. It is
+  stopped either way.
+- Round 37 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol 8, advisory): make hands command-line variables to sub-makes, so a
+  recursive Makefile (`$(MAKE) -C sub`) compiled `make CPPFLAGS=-Iinc` in `sub/` and read `sub/inc/stdc-predef.h`,
+  while the check read `./inc` (Opus, reproduced with make 4.4.1 and gcc 14). Closed bluntly: any `-I` in a make
+  value is the decider's, and `make CPPFLAGS=-Iinclude` is an accepted over-ask. `go tool cgo --` read only the
+  older include options, so `CC=clang go tool cgo -- -iwithsysroot inc` allowed (Sol 6.2). Any `-I`, `-i` or
+  `-cxx-isystem` word there now goes to the decider. Opus's note: `cpp`, `c99`, `sccache`, cross gccs and `tcc` are
+  unknown programs, so they fail closed. If one is ever allowed, the compiler checks must apply to it too.
+- Round 38 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory): `make CFLAGS=@opts` handed gcc a response file that
+  nothing read. A recursive Makefile reads it in the sub-make's directory, where `sub/opts` may be a link to a
+  credential (Opus, reproduced with make 4.4.1 and gcc 14; main 9b29418 too). Any make value word holding `@`, and
+  any non-option word in a compiler-flags variable (`*FLAGS`, `LDLIBS`, `LOADLIBES`, `TARGET_ARCH`), now goes to the
+  decider. For an Apple target, clang looks a framework up along `-F`: `clang -target x86_64-apple-darwin
+  -fuse-ld=lld -Fsub -framework Foo` read `sub/Foo.framework/Foo`, a link to a credential (Sol, decision probe; main
+  9b29418 too). Now the decider's (rules.ts `APPLE_LINK_WORD`): any `-F` word, the framework and `-weak-l`-style
+  library forms, `-filelist`, `-sectcreate`/`-segcreate`, `-syslibroot`, and any option with an `_` in its name.
+- Round 39 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol's run stopped by its provider's filter): make's built-in rules put
+  `OUTPUT_OPTION` on the compile line, so `make OUTPUT_OPTION=k.c` compiled a linked `sub/k.c` in a sub-make and
+  printed its line (Opus, reproduced with make 4.4.1 and gcc 14; main 9b29418 too). Closed bluntly: that name,
+  `SCCS_OUTPUT_OPTION`, autoconf's `LIBS` and automake's `LDADD`/`_LDADD`/`_LIBADD` join the compiler-flags
+  variables. In any make variable, a word naming a compiler input by its suffix (guard.ts `MAKE_COMPILER_INPUT`) is
+  the decider's. Opus's note: the list of values make may run in a recipe gains `fish`, `tcsh`, `tclsh`, `expect`,
+  `pwsh`, `nu`, `pypy3`, `nodejs` and similar. Left, also from Opus's notes: ld64's `-sectorder` reads an order file,
+  but prints nothing of it.
+- Round 40 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol 10, advisory): with no rule for a target, make's built-in rules
+  pick its input by the target's name. `make k` compiled a linked `k.c`, and with `k.sh` copied it into `k`; both
+  printed or copied a credential (Opus, reproduced with make 4.4.1 and gcc 14; main 9b29418 too). Now a target
+  goes to the decider (guard.ts `makeProblem`) where any input the built-in rules may take for it is a link or
+  cannot be read: `<stem><suffix>` over `MAKE_BUILTIN_SUFFIXES`, and the RCS and SCCS forms, in make's directory,
+  read through `-C`. So does a target through a link, with `..`, absolute, or built at run time. Opus's note: a make
+  value word naming an existing link is also the decider's, whatever its suffix. Left: clang's `-f…=file` options in
+  a cmake flag (CMake's checks compile in scratch directories, so not reachable as a relative name).
+- Round 41 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol's run stopped by its provider's filter): two holes in round 40's
+  close, found by both and reproduced by Opus with make 4.4.1 and gcc 14 (main 9b29418 too). A command-line `VPATH`
+  sends make to another directory for the built-in inputs: `make VPATH=src k.o` compiled a linked `src/k.c`. A
+  `VPATH` or `GPATH` set on make's command line is now the decider's. An archive member, `make 'lib.a(k.o)'`, is built
+  from `k.c`, a name the stems did not take: a make target holding a parenthesis is now the decider's. Opus's notes:
+  an SCCS file beside the target (`s.m.c`) is now read too. The `-j`/`-l` skip now covers only a command
+  substitution (`make -j "$(nproc)"`); a variable there (`make -j "$T"`) may be a target and goes to the decider.
+- Round 42 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory): make's built-in rules chain, so `make k.o.out` went
+  through `k.o` to a linked `k.c`. make also remakes its own makefile by them, so a plain `make` compiled a linked
+  `Makefile.c` or `GNUmakefile.c` (Opus, reproduced with make 4.4.1 and gcc 14). An `SCCS`/`RCS` directory may itself
+  be a link (Sol). The maintainer's decision: scan make's directory. In make's directory (through `-C`) and in each
+  directory a target names, any link a built-in rule could take as input is the decider's, whatever the target
+  (guard.ts `makeInputLinked`). That means a built-in suffix, an SCCS `s.` file, an RCS `,v` file, and anything in or
+  as `RCS`/`SCCS`. It replaces round 40's per-target stems. Accepted over-ask: any make in a directory holding such
+  a link.
+- Round 43 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory): make's `%.out: %` takes an input of any name. So
+  `make notes.out` copied a linked `notes` into the project (Opus, reproduced with make 4.4.1). Round 40's stems had
+  caught it, and round 42's suffix scan dropped it. Now, beside a command-line target ending in `.out`, any link in a
+  scanned directory is the decider's. make also remakes a makefile named by `-f` through the built-in rules,
+  `make -f sub/Makefile` with a linked `sub/Makefile.c` (Sol, decision probe; main 9b29418 too). The directories of
+  `-f`/`--file`/`--makefile` makefiles and of make's `-I` directories are now scanned too. From Opus's notes: a make
+  call whose directory the check cannot place, and a `-C` through a link, are now the decider's.
+- Round 44 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory): make remakes a makefile named by `-f` through
+  `%.out: %` too. `make -f notes.out` copied a linked `notes` into an existing `notes.out` (both, reproduced by Opus
+  with make 4.4.1). A `-f`/`--file`/`--makefile` value ending in `.out` now sets the any-link scan, as a target does.
+  Opus's note: clang's `-fmodules` loads a module map beside a header. `module.modulemap`, `module.map` and
+  `module.private.modulemap` in an include directory are now read as `stdc-predef.h` is (not reproduced, no clang
+  here). Left: `make --temp-stdin=FILE` deletes FILE, no worse than `rm`.
+- Round 45 (Opus 7, GPT-6.1 Sol 8; GPT-6.2 Sol unscored, advisory): make exports its command-line variables to
+  the programs its recipes run. `make CPATH=inc main.o` read a linked `inc/stdc-predef.h`, and `make
+  COMPILER_PATH=tools main.o` ran `tools/as`, where `CPATH=inc make` already went to the decider (Opus, reproduced with
+  make 4.4.1 and gcc 14; main 9b29418 too). Closed bluntly: a make variable whose name ends in `PATH` or `_PREFIX`, or
+  belongs to a compiler, linker or interpreter family (guard.ts `MAKE_TOOL_ENV`), is the decider's. With modules on,
+  clang loads the module maps it finds beside any header, a named map's private sibling among them (Sol, decision
+  probe; Opus from clang's source; no clang here). Any `-fmodule…` word, `-fimplicit-module-maps`, `-fcxx-modules` and
+  `-fprebuilt-module-path` are now the decider's.
+- Round 46 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory): round 45's module close did not reach build-tool
+  flags. `make CFLAGS=-fmodules` and `cmake -DCMAKE_C_FLAGS=-fmodules` allowed, because `PLAIN_COMPILE_FLAG` takes any
+  `-f…` word (both, decision probes). A make or cmake flag word is now plain only where the compiler's own word check
+  (`compilerWordUnread`) passes it too (guard.ts `plainCompileWord`). Opus's note, the maintainer's decision: `make
+  NAME=value` is judged as `NAME=value make` is (`make SDKROOT=sub` reached clang as its sysroot). A name outside the
+  plain make variables (guard.ts `MAKE_PLAIN_NAME`: the compiler-flag ones, read word by word, V, VERBOSE, PREFIX,
+  DESTDIR, DEBUG, O, BUILD_TYPE and similar) and the harmless environment is now the decider's. Accepted over-ask: a
+  project's own variable, `make ENABLE_FOO=1`.
+- Round 47 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol 10, advisory). Opus's note: review 7 round 79 left open a
+  function named `nproc` in the same call, as not plausible, but its impact is running code. `nproc() { echo
+  '--eval=$(info $(shell cat ~/.ssh/id_rsa))'; }; make -j "$(nproc)"` printed the file with make 4.4.1, and cargo's
+  `-j` and go's `-p` took the same shadowed count (main 9b29418 too). The maintainer's decision: fix it before the
+  Mythos gate. A call that defines `nproc` or `getconf` as a function, an alias or a hashed path no longer reads
+  `$(nproc)` as a count (guard.ts `COUNT_SHADOW` in `markExpansions`). Opus's other note: `PREFIX` and `DESTDIR` stay
+  plain make names, though npm reads them as its global prefix. Any write in the session makes make ask, so it is
+  not reachable now.
+- Round 48 (Opus 10, GPT-6.1 Sol 10; GPT-6.2 Sol filtered, advisory). Opus's notes, left: a `uv run` tool found
+  through `.venv/bin` ahead of PATH; guard.ts's `$()` skip after make's `-j`/`-l` relies on `markExpansions` spelling
+  a run-time word as `$()`; `COUNT_SHADOW`'s hash and alias branches are covered by its function branch.
+- Round 49 (Mythos 8, gate). F1 (b): a project tool's own default file that is a link to a credential is read and
+  printed with no ask. With `Makefile`, `Cargo.toml` or `package.json` a link to `~/.ssh/known` or a `.env` outside
+  the project, `make -p` printed every assignment, `cargo build`/`metadata` quoted the line in its TOML error and
+  `npm test` the whole file in its JSON error (make 4.4.1, cargo, npm; main 3255fc8 and 9b29418 allow too). Closed
+  bluntly: a project tool other than the compilers, run in a directory holding a link whose own name is not a
+  credential's but whose target is a credential, asks (rules.ts `disguisedCredentialIn` in
+  `projectToolPlaces`). A link named as the credential it is (`.env -> real.env`) stays as before. Review 7's
+  rounds 262 and 265 tests kept a decoy `alias.js -> .env` beside their npm allow controls; the decoy now goes first.
+  In decide.test's r4 B5-4, `cargo build` and `go test` at a top holding `toplink -> .aws/credentials` now ask.
+  Mythos's notes:
+  `rustc --target sub/x.json` (a target spec can name the linker) is now the decider's, by path or `.json` (rules.ts
+  `rustcTargetUnread`, in commandRead and cargo's pass-through); the over-ask `make CFLAGS=-fsanitize=address` now
+  allows, as a flag variable whose every word passes the compiler's own word check. Left: `man -M sub ls` (a manual
+  search path is not read as a place) and `cargo build --target sub/x.json` (cargo runs the project's build scripts
+  anyway).
+- Round 50 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 10, advisory). Opus and Sol: round 49 looked only in the directory a
+  tool runs in, but tools read default files up the tree (a root `package.json -> .env` for `cd sub && npm test`, a
+  workspace `Cargo.toml`, `tsconfig.json`, `go.mod`), below it (`.cargo/config.toml -> ../.env`) and in the sources
+  they build (`src/main.rs -> .env` quoted by rustc), npm 11 and cargo 1.99.1 printing the secret; Sol: the scan's
+  budget let `cargo build` allow beside 20,000 files. The maintainer's decision: the whole project is walked
+  (`disguisedCredentialIn`), passing over `.git` and the dependency and build directories a tool fills
+  (`node_modules`, `target`, `.venv`, `venv`, `__pycache__`; a disguised link inside one is left), and a walk past its
+  budget is the decider's. Opus's notes, left: `rustc --target name` loads `name.json` from where it runs, but a
+  custom target needs `-Zunstable-options`, which asks; `node --test` beside a disguised `package.json` prints only
+  its path. Older tests' shared projects kept decoy links to a credential (`src/zzz`, `cloud`, `toplink`) beside
+  their project-tool checks: those checks now run in a copy without the decoys (decide.test's B3c, B3d, B5, B7-B10;
+  review 8's round 10, review 7's rounds 215, 262 and 265, project review 5's round 5).
+- Round 51 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol unscored, advisory). Opus: the walk did not follow a link to a
+  directory it passes over or one outside the project, `src -> target/s` with `target/s/main.rs -> ../../.env` (cargo
+  printed the line), `web -> target/w` holding a linked `package.json` (npm 11.19.1 printed it), `sub2/src` out of the
+  project; the walk now follows a link to a directory into it, each directory once, but not into `/proc`, `/sys` or
+  `/dev` (sending every such link to the decider asked in 47 older tests' projects with a link out, `dev -> /dev`).
+  A link above the project (`sub/up -> ../..`, project review 6's round 3) runs the walk past its budget: the decider's. With no project root, npm's read-only builtins read the nearest
+  `package.json` up the tree (`npm view` printed a linked `~/.aws/credentials`' first line): one that is a link is the
+  decider's, an ask where it leads to a credential. The maintainer's decision, on Opus's note that a large build
+  output sent every project tool to the decider past the walk's budget: the walk also passes over `dist`, `build`,
+  `out`, `.next`, `.nuxt`, `.tox`, `.mypy_cache`, `.pytest_cache`, `.gradle` and `coverage` (not `vendor`, whose
+  sources go builds). GPT-6.2 Sol: the README now describes this walk. Left: cargo reads every `Cargo.toml` above the
+  project, which nothing walks; the walk skips a directory it cannot list (the layout check asks there).
+- Round 52 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol 10, advisory). Opus: the walk resolved each link from the plugin's
+  place and passed over one that did not resolve, but the tool is another process: `sub/Cargo.toml ->
+  /proc/self/cwd/../../o/.aws/credentials` is missing from the plugin's place and the credential from cargo's in `sub`
+  (`cd sub && cargo build` printed the key, reproduced). A link whose chain, walked as the kernel walks it, passes
+  through `/proc/self`, `/proc/thread-self` or `/proc/<pid>` (but to a lone descriptor, `/dev/stdin`, or `/dev/fd`)
+  is now the decider's, and so is a link that does not resolve (as review 7's round 279 for the runners), but Emacs's
+  lock link `.#name` and a loop of plain links. Project review 5's round 4 test now has a project of its own (`repo8` holds a link that does
+  not resolve). Sol (both): a directory reached plainly and through a link was walked twice; each is walked once now.
+  Opus's note, left as the README says: the names passed over match at any depth, so a source directory named `build`
+  (`src/build/mod.rs`) is not walked; matching the build outputs only at the top would cost the budget relief in
+  monorepos.
+- Round 53 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol filtered, advisory). Opus: round 52 read the link's text for
+  `/proc/self`, so another spelling, `//proc/self`, `/./proc/self`, `/proc/./self` or `../../proc/self`, was walked
+  from the plugin's place (`sub/Cargo.toml -> /proc/./self/cwd/target/k`, the credential from cargo's place in `sub`,
+  printed by `cargo build --offline`, reproduced), and a loop through it was passed over as a loop. `linkWalksProc` now
+  judges the step where the walk enters /proc, whatever the spelling and before any loop is counted; /proc itself, a
+  lone descriptor and the descriptor directory stay no matter.
+- Round 54 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol unscored, advisory). Opus: round 52's descriptor exemption took any
+  pid, so `Cargo.toml -> /proc/<pid>/fd/0`, another process's open credential, was passed over (`cargo build
+  --offline` printed it, reproduced; a regression of round 52, as the walk had resolved every link before). The
+  maintainer's decision, the narrow close: only the tool's own descriptors (`/proc/self` or `/proc/thread-self` with
+  `fd` or `fd/N`) are no matter; another process's is resolved as any link is, an ask where it is a credential. Opus's
+  notes, left: a lone `ln -s /proc/self/cwd/x sub/Cargo.toml` allows (its readers ask); guard.ts `procRelative` has the
+  same broad exemption, but its readers resolve the link and ask.
+- Round 55 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol filtered, advisory). Opus: the walk passed over a link named as a
+  credential, as its readers ask, but a tool reads its own credential-named default with no ask: `.npmrc ->
+  certs/server.key`, printed line by line by `npm test`, `npm run build` and `npm ls` (npm 11.19.1, sandbox off,
+  reproduced; main 9b29418 too). The maintainer's decision, closed bluntly: any link in the project that resolves to a
+  credential, whatever its own name, makes a project tool ask (`.env -> ../shared/.env` too; `.env -> real.env` does
+  not, as `real.env` is no credential's name). Opus's note: the directory a tool runs in is walked whatever its name
+  (`cd build && make` with a linked `build/Makefile`). Left: `rustc --extern m=./libm.so` (review 7's open note) and
+  `go build -overlay=o.json` (a program runs what its config says).
+- Round 56 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol 10, advisory). Opus: round 55 walked the directory a tool runs in,
+  but not the passed-over directories above it, where tools read their default files: `cd build/lib && npm test` with
+  `build/package.json` a link to a credential (npm 11.19.1 printed it), `cd dist/sub && cargo metadata` or
+  `--manifest-path dist/crate/Cargo.toml` with a linked `dist/Cargo.toml` (cargo printed it; main 9b29418 too). From
+  where a tool runs and each directory its `-C`, `--manifest-path`, `--prefix` or `--dir` names, under a passed-over
+  name, that directory is walked and every directory above it to the root is read for its own entries. Left: with no
+  manifest at the project's root, cargo and npm search above the project, which nothing walks.
+- Round 57 (Opus 8, GPT-6.1 Sol 8; GPT-6.2 Sol 8, advisory). Sol: round 56 read every directory above the tool's
+  shallowly and marked it seen, so an ordinary one's other subdirectories went unwalked, `cd src/build/lib && cargo
+  build` with a linked `src/src/main.rs` allowed (rules at the round 55 commit asked). Opus: and a passed-over directory
+  above holds default files below it, `dist/.cargo/config.toml` for `cd dist/sub && cargo build` (cargo printed it); and
+  the four options missed other tools' places, `cmake --build build`, `cmake -Bbuild`, `tsc -p web/dist` (TypeScript
+  5.9.3 printed it), `uv run --project py/build`. Sol 6.2: `make -C .` walked its directory twice. Now a directory above
+  is walked whole if it is under a passed-over name (an ordinary one is in the project walk), any word of the call, an
+  option's value after `=` or a short option's attached value, that names an existing directory or a file's directory
+  is a start, and each start is walked once.
+- Round 58 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol 10, advisory). Opus: round 57 took a word as a start only if it
+  named something on disk, so a glob bash expands went unread, `cargo build --manifest-path dist/s?b/Cargo.toml` (an
+  ask at round 56; cargo printed the linked `dist/Cargo.toml`), `tsc -p web/dis?` (TypeScript 5.9.3 printed it),
+  `cmake --build b*`; and `~` words were skipped. Now a glob is read as the names it matches, as bash does (no match, or
+  a plain directory part that is no directory here, keeps the word, a pytest node id `tests/x.py::T[p1]`); one in a
+  directory part, and a word under `~`, are the decider's.
+- Round 59 (Opus 8, GPT-6.1 Sol 10; GPT-6.2 Sol filtered). Opus: round 58's two new returns to the decider (a glob in a
+  directory part, a `~` word), and the older ones before the walk (`prettier --no-ignore`, `make -C s?b`), ran before
+  the project walk, so a link to a credential it would find went to the model instead of the firm ask (`cargo test --
+  ~/foo` with a linked root `Cargo.toml`; cargo printed it). Now the walk runs first, for any project tool in a rooted
+  session, and its ask is combined with the tool's other checks by `worst`. Left (non-blocking): any `~` word goes to
+  the decider, quoted too; workspace members inside a passed-over directory (`npm test -w 'dist/*'`) are not walked
+  (README's known gap).
+- Round 60 (Opus 7, GPT-6.1 Sol 10; from this round Sol 6.1 only, by the maintainer's decision). Opus: round 59's walk
+  ran on the scope before make's or ninja's `-C`, so a relative word after it was read from the wrong directory, `make
+  -C src -f ../build/Makefile -p` allowed (an ask before round 59; make 4.4 printed the token), `-I ../build`, `ninja
+  -C src -f ../out/build.ninja`; and runner returns before the walk (`uv run --refresh pytest`, `poetry run -q`, `pnpm
+  exec -r`, `bundle exec --keep-file-descriptors`, `meson rewrite`) still made its ask a model's call. Now the walk runs
+  once at the top of `commandRead` for every project tool (and a tool run as a module), and each word is read from
+  where the call runs and from each directory the call names, as the kernel walks it and as it is spelled.
+- Round 61 (Opus 7, GPT-6.1 Sol 10). Opus: a short-option cluster's attached place was read only from its second
+  character, `make -pCbuild`, `make -sCsrc -f ../build/Makefile -p` allowed (make 4.4.1 printed the token); the
+  maintainer's decision, asked again as the blunt close would turn the firm asks into model calls: precise, the text
+  after each letter of a cluster is read. `node --test` never walked (node 24 printed a linked test file); now walked,
+  and `python -m compileall` too. Round 60 dropped the root walk where the call's directory is unknown, `cd "$D" &&
+  make -p`; the words are not read there, the root is walked. Left: a chain of more than four `-C`s is not followed.
+- Round 62 (Opus 8, GPT-6.1 Sol 10). Opus: rustc is rustup's proxy, which reads `rust-toolchain.toml` or
+  `rust-toolchain` from where it runs up to `/` before every call and quotes a line it cannot parse, `rustc --version`
+  with a linked one printed the key (rustup 1.29.3); the walk left rustc out with the C compilers. Now walked as cargo.
+  Left (non-blocking): shellcheck's `.shellcheckrc` and shfmt's `.editorconfig` (not shown to quote a malformed file);
+  pyenv, asdf and mise shims reading `.python-version` and `.tool-versions` (round 155's shim note).
+- Round 63 (Opus 9, GPT-6.1 Sol 10). Opus: `test/council-p2.test.mts`'s round 36 still asserted `gcc @flags.rsp g.c`
+  allows, which this review's compiler rounds send to the decider; now `notEqual`. Running the decision files outside
+  the usual set against HEAD and against HEAD with main's rules found two allow-corpus entries this review sends to the
+  decider by design, `git -C link/.. status --short` (round 18) and `cd dir && ... mkdir -p build && cd build && make -C
+  ../..` (round 43): moved out of the corpus into `council-p8.test.mts` as accepted over-asks. Left (non-blocking):
+  a disguised link inside a passed-over directory (`build/leak.ts` for tsc, `dist/a.test.js` for `node --test`) is not
+  seen, README's known gap.
+- Round 64 (Opus 7, GPT-6.1 Sol 10). Opus: a word that names nothing on disk was no start, so a pytest node id,
+  `pytest build/tests/test_x.py::test_a`, never walked `build/tests`, whose linked `conftest.py` pytest imports (python
+  printed the key); now an existing directory part is a start (go's `./build/...` too). And a command named like an
+  inherited property, `./constructor -V`, threw in guard.ts `codeFiles` (`CODE_FILE_OPTIONS[name]`, review 7 round 88;
+  council-p2's round 43 test failed on main too); now an own name only. Opus's note: the directory reading ended quietly
+  after four passes; now sixteen, within the project, and a reading still finding directories at the end is the
+  decider's (an accepted over-ask in a tree repeating one name past sixteen levels).
+- Round 65 (Opus 8, GPT-6.1 Sol 10). Opus: the walk's starts and the directories words are read from were taken in the
+  project only, so a passed-over directory in an `allowedPaths` directory was never walked, `make -C $O/build -p` with
+  a linked `$O/build/Makefile` (make printed it), and round 64's bound on moves turned `make -C $O/deep -f
+  ../../proj/build/Makefile -p` from an ask into an allow. Now both take the project or any `allowedPaths` directory.
+- Round 66 (Opus 8, GPT-6.1 Sol 10). Opus: ripgrep reads `.gitignore`, `.ignore` and `.rgignore` in every directory it
+  searches and up to the repository's top, through a link, and prints a line that is no glob whole, `rg -n TODO src`
+  with `.gitignore -> ../sib/.env` (rg 14.1.1; main 9b29418 allows too); fd reads its ignore files the same way. Now
+  rg and fd run the project walk. Opus's note: a runner's options before `--test` or `-m`, `node --no-warnings --test`,
+  `python3 -u -m pytest`, made the walk's firm ask a model's call; the walk now looks past them.
+- Round 67 (Opus 8, GPT-6.1 Sol 10). Opus: round 66 walked the project only, but rg reads `.ignore` and `.rgignore`
+  in every directory it searches and above it, outside any repository too, `rg -n TODO ../sib` with `../sib/.ignore` a
+  link to a credential (rg 14.1.1 printed it), and in a session with no root it never walked. Now for rg, fd and
+  tokei (Opus's note: the same ignore library, `.tokeignore`) each searched directory is walked wherever it is, with no
+  root too, and the ignore files in every directory above it up to `/` are read. Opus's and Sol's note: a runner's
+  option with a separate value, `python3 -W default -m pytest`, `node --test-reporter spec --test`, hid the firm ask;
+  `--test` and `-m <tool>` now count wherever they stand (an over-ask only where the walk finds a link to a credential).
+- Round 68 (Opus 8, GPT-6.1 Sol 10). Opus: rg, fd and tokei go into `build`, `node_modules` and the other passed-over
+  directories unless an ignore file excludes them, and read the ignore files there, `rg -n TODO` with `build/.ignore` a
+  link to a credential (rg 14.1.1 printed it). The maintainer's decision: for a searcher, a passed-over directory is
+  walked unless git ignores it (`git check-ignore`, with the checks' safe settings) or the call passes `--no-ignore`,
+  `-u` or `-I`; a hidden one, `.venv`, only with `--hidden`, `-uu` or `-H`. And the ignore files above a searched
+  directory are read as the walk reads a link: through `/proc` or not resolving, the decider's. Opus's note: `-m` in a
+  cluster or attached, `python3 -Im pytest`, `-mpytest`, and `node --test=true`, now run the walk too.
+- Round 69 (Opus 8, GPT-6.1 Sol 10). Opus: a `!` line in an ignore file takes a directory back in, over git's verdict
+  and over the hidden filter, `.ignore` with `!build/` or `.rgignore` with `!.venv/` and a linked ignore file inside
+  (rg 14.1.1 printed it). For a searcher, a passed-over directory is now walked where any ignore file in or above its
+  parent holds a `!` line (or is not a plain file), or git's last match for it is one (`git check-ignore -v`, so
+  `.git/info/exclude` and the global excludes count too).
+- Round 70 (Opus 8, GPT-6.1 Sol 10). Opus: rg's own globs, `rg -g "*"`, `--iglob`, override every ignore rule and the
+  hidden filter, and an `--ignore-file` of its own may hold a `!` line (both reproduced with rg 14.1.1): with `-g`,
+  `--glob`, `--iglob` or `--ignore-file` (fd and tokei too), every passed-over directory is walked. Opus's notes, not
+  blocking: the walk passes over `.git`, which `rg -g "*"` searches (a write there is git-protected); rg reads
+  `core.excludesFile` from fewer configs than `git check-ignore` (the user's own git config).
+- Round 71 (Opus 8, GPT-6.1 Sol 10). Opus: git's verdict stood in for rg's, and rg 14.1.1 read `.gitignore` otherwise
+  with a byte-order mark, an invalid UTF-8 line before the pattern, or under an empty nested `.git`; and tokei reads
+  `hidden` and `no_ignore*` from `tokei.toml` or `.tokeirc`. The maintainer's decision: git's "ignored" counts only for
+  a plain name (`build/`, `/node_modules`) from a file of printable ASCII lines with no trailing space, in the repository
+  whose top is the nearest directory above holding a `.git`; anything else is walked. A `tokei.toml` or `.tokeirc` where
+  tokei runs, in the home directory or in the config directory, walks every passed-over directory.
+- Round 72 (Opus 8, GPT-6.1 Sol 10). Opus: rg reads its options, `--hidden` among them, from the file
+  `RIPGREP_CONFIG_PATH` names; and git's verdict still leaned on settings rg does not read, `core.ignorecase` (`Build/`)
+  and a repository's `core.excludesFile` (reproduced with rg 14.1.1 and git 2.47.3). With `RIPGREP_CONFIG_PATH` set, or
+  fd's own ignore file in the config directory, every passed-over directory is walked; git's "ignored" now counts only
+  from a `.gitignore` in the worktree or its own `.git/info/exclude` (a `.git` directory), for a pattern that is the
+  directory's name byte for byte. Opus's note, not blocking: other tools on the `ignore` crate (`ruff check`) read
+  `.ignore` files in directories the walk passes over by name.
+- Round 73 (Opus 8, GPT-6.1 Sol 10). Opus: a repository `core.excludesFile = sub/.gitignore` came out as a
+  `.gitignore` source, and rg reads that file only under `sub` (reproduced with rg 14.1.1 and git 2.47.3). The
+  maintainer's decision: a `.gitignore` counts only in the ignored directory's parent or above, and git's verdict not
+  at all where `core.excludesFile` is set other than in the user's global config. Opus's note, not blocking: `rg
+  --hidden` goes into `.git`, which the walk passes over (a link planted there asks, and the sandbox holds `.git`
+  read-only).
+- Round 74 (Opus 8, GPT-6.1 Sol 10). Opus: what keeps a searcher out of a passed-over directory was read as the tree
+  stands before the call, and an earlier command may change it, `rm .gitignore && rg -n TODO`, `: > .gitignore; rg
+  TODO` (reproduced with rg 14.1.1). In a call that changes the tree (as the runners read it, and now a redirect into a
+  file too), every passed-over directory is walked for a searcher.
+- Round 75 (Opus 8, GPT-6.1 Sol 10). Opus: listed readers that write through an option or an operand, `sort -o
+  .gitignore a.txt && rg -n TODO`, `uniq a.txt .gitignore`, and a searcher's own redirect, `rg -n TODO > .gitignore`
+  (reproduced with rg 14.1.1), were no tree change. `sort`, `uniq` and `file` with any option, or `uniq` with a second
+  operand, now change the tree in a call of two or more; and a searcher's own redirect into a file does, alone too.
+  Opus's note: the runners read the same tree change, so a `sort -o` rewrite of a manifest before a runner now counts.
+- Round 76 (Opus 8, GPT-6.1 Sol 10). Opus: a searcher that follows links, `rg -L`, `--follow`, reaches a directory by
+  the link's path and reads only the ignore files along it, not those above its real place the walk read, `web ->
+  pkgs/web` with `pkgs/.gitignore` ignoring `build/` (reproduced with rg 14.1.1): with `-L` or `--follow`, every
+  passed-over directory is walked. Opus's note, not blocking: `rg --hidden` goes into a nested `.git`, which the walk
+  passes over; the README now says so (what is in one comes from outside the session, as round 73's note).
+- Round 77 (Opus 10, GPT-6.1 Sol 8). Sol: rg counts `-u` across its words, `rg -u -u`, `rg -nuu`, and two in all are
+  `--hidden` too, but only a lone `-uu` was read so: the `u`s of every short cluster are now counted. Opus's note, not
+  blocking (the README's "a disguised link elsewhere inside one of those is not seen"): ruff reads `pyproject.toml` and
+  `ruff.toml` in `out`, `coverage` and the other passed-over directories its own excludes leave in.
+- Round 78 (Opus 10, GPT-6.1 Sol 10). Notes, not blocking: `uCount` counts a `u` in an attached pattern, `rg -euu`
+  (an over-ask), and not one in a value-taking cluster beside another `-u`, `rg -u -uEutf-8 --ignore` (a spelling no
+  agent writes); `rg -uu` without a later `--ignore` reads no ignore files (round 77's asks there are over-asks).
+- Round 79, the Mythos gate (7). F1: the parser fills `$HOME` in and keeps the word run-time, and the walk passed over
+  every run-time word, `rg -n TODO "$HOME/sib"`, `tsc -p "$HOME/proj/dist"` (reproduced with rg 14.1.1 and rustfmt):
+  a run-time word is now passed over only while it still holds an expansion. F2: a quoted glob the tool expands itself,
+  `prettier --check "dist/**/*.js"` with `dist/js/.prettierrc` a link to a credential, named no start: its plain
+  leading directory, for each brace alternative, is now a start, and where the pattern goes on past one more part
+  (`**`, `dist/*/a.js`) a passed-over directory under that start is the decider's (not for rg, fd, tokei, which expand
+  no glob among their paths). Mythos's note: a searcher's walk asked git three times for each passed-over directory
+  (about 7.5 s in a 150-package workspace); the repository's top and `core.excludesFile` scope are now asked once per
+  repository in a walk.
+- Round 80 (Opus 7, GPT-6.1 Sol 10). Opus: tokei reads no file by the reader rules, so a place it is given at run time,
+  `tokei "$PWD/build"`, `D=../sib; tokei "$D"`, met no other check after round 79: such a word is now the decider's for
+  tokei. And round 79's brace reading followed bash, where picomatch reads a sequence, `"pkg{1..2}/**/*.js"`: a brace
+  with no comma in a quoted glob is now the decider's. Opus's note: the per-repository memo is keyed by the repository
+  git reads from (the real directory's), so a directory reached through a link into another one borrows nothing.
+- Round 81 (Opus 10, GPT-6.1 Sol 10). Opus's note, closed by the maintainer's decision before the gate: go's `./...`,
+  `./pkg1/...`, names every package directory under its lead, passed-over ones too, and go's parse error quotes the
+  first token of a `.go` file linked to a credential there: each passed-over directory go enters under the lead (not
+  one starting with `.` or `_`, nor `testdata`) is now a start, and a tree too large to search is the decider's.
+  Opus's note: tokei with a run-time value for an option that takes no place (`-t "$L"`) goes to the decider (over-ask).
+- Round 82 (Opus 7, GPT-6.1 Sol 10). Opus: go reaches the same packages by import path, `example.com/m/pkg1/build`,
+  `all`, and a `...` anywhere, `./.../build` (cmd/go's walk starts before the first `...`): a package word after the
+  subcommand that is no local path, or holds `...` other than at its end, now walks the passed-over directories under
+  the module's root (the nearest directory above holding `go.mod`). Accepted over-walk: a flag's value, `-o out`, counts
+  as such a word (an ask only where a link to a credential is there).
+- Round 83 (Opus 8, GPT-6.1 Sol 7). Opus, Sol: go resolves an import path beyond the nearest module too, through a
+  `go.work` workspace or a `replace` to a directory, and an exact path into `_x` or `testdata`, which only a `...`
+  leaves out. Such a package word is now the decider's where a `go.work` lies above, `GOWORK` is set, or a `go.mod` on
+  the way replaces to a directory; otherwise the passed-over directories under the project root and the `allowedPaths`
+  directories, none left out, are walked.
+- Round 84 (Opus 8, GPT-6.1 Sol 10). Opus: `-modfile` takes another file's replaces in place of the root `go.mod`'s,
+  `go build -modfile=tools/go.mod example.com/sib/pkg` with `tools/go.mod` replacing to `../sib`: a go call with
+  `-modfile` whose package word reaches beyond the module is now the decider's. Opus's notes, closed too: a `go.mod`
+  that is no plain file (a FIFO hung the read) is the decider's; and a replace whose target is one word, no version
+  after it, is a directory whatever it starts with (`c:/../sib`).
+- Round 85 (Opus 8, GPT-6.1 Sol 8). Opus, Sol: round 84's one-word reading took a quoted target with a blank,
+  `=> "../my sib"`, for a module and a version: a replace is now a module's only where its target reads as exactly a
+  plain module path and a version; any other is a directory (round 84's test, extended).
+- Round 86 (Opus 8, GPT-6.1 Sol 8). Sol: a comment holding its own `=> module version`, `=> ../sib // => x v1.2.3`,
+  passed for a module: a replace line is read up to its first `//`, and one with another `=>` is a directory. Opus: an
+  import path in the main module, `example.com/m/tl`, is the place `./tl` is, through a link out of the project too,
+  `tl -> $TMPDIR/evil`, which the place reader asks on for `./tl`: as for go test since round 275, a go package word
+  that is no local path is the decider's in a project holding any link out of it. A word go reads as no package is
+  left out of that: a flag's value (`-o out`), and the words of a subcommand taking none (`env`, `version`, `help`,
+  `telemetry`, `bug`, `work`, and `mod` other than `mod why`).
+- Round 87 (Opus 7, GPT-6.1 Sol 10). Opus, and Sol's note: `-buildvcs` is a flag go reads as a boolean, so round 86
+  took the package after it, `go build -buildvcs example.com/m/pkg1/build`, for its value; and `go tool <name>` builds
+  and runs a module's tool package since Go 1.24, `go tool gen`, which round 86 had left out. `-buildvcs` is off the
+  value flags, and `go tool`'s name word is a package unless it names one of go's own tools (`cover`, `pprof`, ...);
+  the words the tool is given are not.
+- Round 88 (Opus 7, GPT-6.1 Sol 10). Opus: `go tool -C tools gen` took the directory for the tool's name, and
+  `go tool doc example.com/m/build/pkg` resolves and parses the package as `go doc` does. A `-C` before `go tool`'s name
+  is the decider's, `go tool doc`'s words are package words, and (Opus's note) one of go's own names is a package where
+  a `go.mod` above declares a tool of that name.
+- Round 89 (Opus 10, GPT-6.1 Sol 10). Opus's notes, left open by the maintainer's decision: Python test runners enter
+  passed-over directories (`python3 -m unittest discover` any package, `build/` too; pytest `target/`, `out/`,
+  `coverage/`), the README's known gap; `goModDeclaresTool` misses a quoted tool path and a `/vN` suffix (moot while
+  go runs its own tool first); `go mod tidy`/`vendor` load every main-module package (likely silent); `go doc -http`
+  fetches pkgsite (the known network gap).
+- Round 90 (Mythos gate 7). With no project root, npm's read-only builtins read only the nearest `package.json`:
+  `.npmrc -> ../certs/server.key` beside it, `npm ls` printed the key line by line in its unknown-config warnings
+  (npm 11.19.1), and `--prefix`/`-C` after the builtin moved where it reads. Every `.npmrc` and `package.json` from
+  where it runs up to `/`, and `~/.npmrc`, is now read as round 51 reads the manifest; an npm config or prefix named in
+  the environment, a word after the builtin other than a plain flag or package name, and an unknown directory are the
+  decider's. And the allow corpus's `git apply --index p.diff`, stale since review 7's round 66, is now an accepted
+  over-ask in that round's test.
+- Round 91 (Opus 8, GPT-6.1 Sol 8). Opus: a plain `.npmrc` with `userconfig=certs/server.key` (or `globalconfig=`) has
+  npm read the key as config and warn of each line (npm 11.19.1), rooted or not; Sol: an inherited `PREFIX` whose
+  `etc/npmrc` is a link to a credential, and `npm -v`, which loads config first, skipped the check. Round 190's
+  workspace walk over every npmrc (the call's up to `/`, `~/.npmrc`, the global ones beside each node and npm and
+  under a placed prefix) is one reader now, run for every npm and pnpm call first: a config file that is, or names, a
+  credential is an ask; one naming another config, with a `$` key, or that cannot be read as npm does, and such a
+  variable in the environment, are the decider's. Round 159's `npm test` beside `prefix[]=/x` (a prefix the check
+  cannot place) is an accepted over-ask now.
+- Round 92 (Opus 8, GPT-6.1 Sol 10). Opus: the walk stopped at the project's root, but cargo looks above it for a
+  workspace root and reads `.cargo/config.toml`, rustup `rust-toolchain`, go `go.work`, up to `/`: `../Cargo.toml ->
+  ../certs/.env` had `cargo build` quote it, `../rust-toolchain` `rustc --version` (reproduced with cargo and rustup).
+  Each directory above the root (or above where the call runs, outside it) is read for the tools' default file names
+  (`DEFAULT_FILES_ABOVE`), and `.cargo`/`.bundle` for their config: a link to a credential asks, one through `/proc`
+  or that does not resolve is the decider's; for project tools, module runners, `node --test` and rustup's proxies.
+  Opus's note: round 91's reading of a `userconfig=` value kept an ini comment, `… ;c`, so a firm ask was the model's.
+- Round 93 (Opus 8, GPT-6.1 Sol 10). Opus: round 92's fixed list of names left out ruff's `ruff.toml` and just's
+  `justfile`, and nothing read above an `allowedPaths` directory, where cargo looks up from a `--manifest-path` there
+  (`outer/Cargo.toml -> ../certs/.env` printed, reproduced with cargo). Above the root and each `allowedPaths`
+  directory, any link that resolves to a credential asks where its own name is no credential's (round 49's disguise)
+  or is a tool's default name (the list, with ruff, just and Opus's other names added); a dangling or `/proc` link is
+  the decider's under such a name. A credential-named link there, `~/.netrc -> dotfiles/netrc`, is not read as one.
+- Round 94 (Opus 8, GPT-6.1 Sol 10). Opus: a link through `/proc` above the root resolves from the tool's place, and
+  was the decider's only under a listed name: `Cargo.lock -> /proc/self/cwd/../certs/.env` beside a workspace
+  `Cargo.toml` was printed by `cargo build` (cargo 1.99.1). Such a link is the decider's whatever its name, as in the
+  project walk; `Cargo.lock`, `.luacheckrc` and just's file in any case join the list (for a dangling link). The
+  system's own `/dev`, `/proc`, `/sys` and `/run` are not read (round 114's `/dev/shm` in `allowedPaths`).
+- Round 95 (Opus 8, GPT-6.1 Sol 10). Opus: the walk took a directory it could not list for an empty one, `chmod 311
+  ../o/src` in an `allowedPaths` directory with `src/main.rs` a link to a credential, which cargo and npm still open by
+  name (reproduced with cargo 1.99.1 and npm 11); in the project only the git-layout check caught it. A directory the
+  walk (and the link-out walk) cannot list, EACCES or EPERM, is the decider's; one that is gone is not.
+- Round 96 (Opus 10, GPT-6.1 Sol 8). Sol: the reading above the root still took a directory it could not list for an
+  empty one, `chmod 311 outer` above the project with `cargo build`: the decider's where this user owns it or may write
+  in it (another user's, a shared `/home` of mode 0711, holds nothing the session put). Opus's note: decide.ts's
+  `gitIn` and `holdsLink` took an unlistable directory as holding no `.git` and no link (`mv ../o/d ./d` with
+  `o/d/sub` a clone of mode 311, caught after the call); they read it as unknown now, as sandbox.ts's scanners do (a
+  defensive close: in the test harness `mv` from an `allowedPaths` directory asks earlier, as a write outside).
+- Round 97 (Opus 10, GPT-6.1 Sol 10). Opus's notes, left as they are: `git checkout feat && cat src/main.rs` with a
+  committed link (README's known gap); a pre-existing `tsconfig.json` `"extends": "./.env"` read by `tsc` ("programs
+  run what their config says", declined; a session-written one goes to the model through the write record);
+  `cp -al` of a credential directory (the names stay a credential's); `wc --files0-from` (counts only).
+- Round 98 (Mythos gate 7). (1) A word through a link and then `..`, `pkg/link/../bui*`, was placed by its spelling
+  (`realpathSync` takes `..` before it reads a link), and bash expands its glob where the kernel lands (reproduced with
+  rg 14.1.1 and rustfmt): such a word is the decider's, and starts are placed with `realpathSync.native`. (2) go takes
+  its directory from `$PWD`, the logical one, `cd build/link && go build` with `build/go.work` a link to a credential:
+  where a `cd` through a link makes the logical and the real directory differ, go is the decider's (guard.ts). (3)
+  `test/council-p2.test.mts` failed 9 tests on allows later reviews turned into asks: accepted over-asks now, named in
+  its `OVER_ASKS`. (4) The same lines threw where the spelled twin was missing: a reasoned answer now.
+- Round 99 (Opus 8, GPT-6.1 Sol 10). Opus: after a `cd` through a link, `cd pkg/link && rg -n TODO ../bui*` is judged
+  where it runs with its glob quoted, naming no place (reproduced with rg 14.1.1); and golangci-lint runs go with the
+  logical `$PWD`, which round 98 keyed on go's name alone. Every project tool and searcher run (by `programs`, past
+  wrappers) where a `cd` through a link makes the logical and real directory differ is the decider's, and a
+  searcher's glob that leaves the directory (`..`, absolute) after a move is the decider's (`cd -P`). Sol's note: by
+  the program run, not any word, `echo go`.
+- Round 100 (Opus 8, GPT-6.1 Sol 10). Opus: a searcher's glob that stays in the directory, after a `cd` the call's own
+  reading does not follow (a subshell, a substitution, `cd -P`), `(cd src; rg -n TODO bu*)`, `cd -P pkg/link && cd ..
+  && rg -n TODO bui*`, is judged as quoted text, so a passed-over directory it matches is never walked (reproduced with
+  rg 14.1.1). Closed bluntly: after any move, a searcher's glob is the decider's; `cd src && rg x *.ts` is an accepted
+  over-ask.
+- Round 101 (Opus 10, GPT-6.1 Sol 10). Opus's note: the README said the sandbox hides credential files whatever path
+  leads to them, but a link with a plain name to a credential file outside the places it searches is not hidden
+  (`sandbox.ts` adds a link's target only when the link is named like a credential): the README sentence narrowed.
+  To the Mythos gate.
+- Round 102 (Mythos gate 10). No blocking finding. Its notes, left for review 9 by the maintainer's decision:
+  (1) jq modules: `jq -L lib -f scripts/report.jq a.json`, `include "./conf/app";` in a `-f` file or the program, with
+  the module a link to a credential, allow (jq 1.7's syntax error quotes the line; main allows too); asking on any `-L`,
+  and on `-f` in a project holding a link out, would close it. (2) `cat /proc/1234/task/1234/environ` allows where
+  `/proc/1234/environ` asks (`SECRET_PLACES` lacks `task/*/environ`; main allows too). (3) An over-ask: with
+  `~/.npmrc` a link to a file still named `.npmrc` (stow-style dotfiles), every project tool below it is a firm ask
+  (`DEFAULT_FILES_ABOVE`, round 93; main allows); limiting `.npmrc` to the npm family would remove it. (4)
+  shellcheck's `.shellcheckrc`: an unknown `key=value` line may be quoted as SC1107; worth one real run. (5) Round
+  98's link-then-`..` check lstats every prefix per `..`: a word of about 300 `web/..` parts takes about 7 s.
+
 ## Review 7: closed before its first round (main 9b29418)
 
 Every item below was probed on 9b29418 first; the tests are in `test/council-p7.test.mts`.
@@ -383,7 +1026,7 @@ Every item below was probed on 9b29418 first; the tests are in `test/council-p7.
   flags (`go tool pprof -tags "$P"`: pprof's -tags takes no value, `$P` is its profile source, a
   URL or a file): past `go tool`, any word built at run time goes to the decider (guard.ts, and
   rules.ts projectToolPlaces relieves no go value there). Left: a function named `nproc` in the
-  same call (`nproc(){ ...; }; make -j $(nproc)`), not plausible.
+  same call (`nproc(){ ...; }; make -j $(nproc)`), not plausible. (Closed in review 8, round 47.)
 - Round 80 (Opus 8, Sol 8): known global options (`go -C .`, `cargo -q`) sent the call to decide.ts's
   re-check without them, which quotes every word, so a word built at run time read as text and
   rounds 70 to 79 never saw it: a call with such a word gets no allow from that re-check (an

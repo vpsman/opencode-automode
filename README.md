@@ -950,7 +950,8 @@ message), which is why pushes and ssh use deterministic rules instead.
   by `out/x` as it is now. In two calls the second is judged on the changed tree. **A program that reads a
   whole directory reads the credential files in it:** `grep -r KEY .`, `git grep --no-index`
   and `git add -A && git diff --cached` are not asks by rule. In both cases the sandbox hides
-  the credential files it found, whatever path leads to them. **The options that read a file
+  the credential files it finds by name, whatever path leads to them; a link with a plain name (`notes.txt`)
+  to a credential file outside the places it searches is not hidden. **The options that read a file
   of names, patterns or code** (`grep -f`, `wc --files0-from`, ...) are a table that is not
   complete, and a file name an `awk` program builds is not read at all; there too it is the
   sandbox that hides the file.
@@ -980,6 +981,43 @@ message), which is why pushes and ssh use deterministic rules instead.
   first snapshot was taken then, repositories that were there all along can pause auto-allow
   later, once a walk reaches them. The layout record holds one open descriptor per git
   directory for the length of the session.
+- **Project tools walk the project again.** A project tool (make, cargo, npm, go, tsc and the
+  rest, and rustc, rustup's proxy, but not the C compilers; `node --test` and `python -m pytest`
+  and the like too, and rg, fd and tokei, which read ignore files the same way, in every
+  directory they search, outside the project or with no project root too, and above it, and in
+  a passed-over directory git does not ignore by a plain name in a plain file, or a hidden one with
+  `--hidden` (never a `.git` directory: what is in one comes from outside the session), or one an
+  ignore file's `!` line may take back in, or any with a glob or ignore file of its own, `rg -g`,
+  `--ignore-file`, or following links, `-L`, or a tokei, rg or fd config, or any after an earlier
+  command of the call changes the tree) reads default files up and down the tree and quotes them in its
+  errors, so the rules walk the project for a link, whatever its own name, that leads to a
+  credential (`Cargo.toml -> ~/other/.env`, `.npmrc -> certs/server.key`): that asks, whatever else
+  the call holds that would send it to the model. Above the project and above each `allowedPaths`
+  directory, up to `/`, each directory is read for links too: one that leads to a credential asks
+  where its own name is no credential's, or is one of the tools' default files (`Cargo.toml`,
+  `.cargo/config.toml`, `rust-toolchain`, `go.work`, `package.json`, `.npmrc`, `ruff.toml`,
+  `justfile`, the JS tools' configs and the like); a link named as a credential there, as a
+  dotfiles manager keeps `~/.netrc`, is not. The walk passes over `.git`,
+  dependency directories (`node_modules`, `target`, `.venv`, `venv`, `__pycache__`) and build
+  outputs (`dist`, `build`, `out`, `.next`, `.nuxt`, `.tox`, `.mypy_cache`, `.pytest_cache`,
+  `.gradle`, `coverage`), but for the directory the tool runs in, any directory a word of the
+  call names (`-C build`, `cmake -Bbuild`, `make -pCbuild`, `tsc -p web/dist`, or a file's directory,
+  `--manifest-path dist/crate/Cargo.toml`, read from where the call runs and from each directory
+  it names, `make -C src -f ../build/Makefile`), and each of those names above it, in the project or an
+  `allowedPaths` directory, which are walked
+  whole (a glob is read as the names it matches, as bash does; one in a directory part, or a
+  place under `~`, goes to the model; a quoted glob the tool expands itself, `"dist/**/*.js"`, names
+  its plain leading directory, and goes to the model where it may reach a passed-over directory
+  below that); a disguised link elsewhere inside one of those is not seen. It is a walk of its
+  own, and follows a link to a directory (one of those, or outside the project and
+  `allowedPaths`, but not `/proc`, `/sys` or `/dev`) into it, each directory once; past 20,000
+  entries the call goes to the model (a link to a directory above the project, say).
+  A link that does not resolve (but Emacs's `.#name` lock link and a loop), or whose chain passes
+  through `/proc/self`, `/proc/thread-self` or `/proc/<pid>`, which the tool reads as its own
+  place, goes to the model too (the tool's own descriptor, `/dev/stdin`, or `/dev/fd` does not;
+  another process's open file, `/proc/<pid>/fd/N`, is resolved as any link is). The names passed
+  over match at any depth, so a source directory named `build` is not walked.
+  A test runner's call also walks the project for links out of it, with the same budget.
 - **Code bash evaluates from data.** bash evaluates a variable's value again in every
   arithmetic context (`$((x))`, `[[ $x -eq 1 ]]`, subscripts, `${s:x}`), so a value like
   `a[$(cmd)]` runs. In the command itself a variable passes there only when the call sets it
