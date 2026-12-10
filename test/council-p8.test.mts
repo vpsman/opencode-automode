@@ -2039,3 +2039,39 @@ test("review 8, round 92 (Opus): a project tool's default files above the projec
     fs.rmSync(ws, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 93 (Opus): any disguised link to a credential above the root, ruff's and just's names, and above an allowedPaths directory", async () => {
+  const ws = path.join(base, "ws93");
+  const proj = path.join(ws, "proj");
+  const o = path.join(ws, "outer/O");
+  for (const d of [path.join(proj, "src"), path.join(ws, "certs"), path.join(o, "crate/src")]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(ws, "certs/.env"), "API_TOKEN=sk-live-0123456789abcdef\n");
+  fs.writeFileSync(path.join(proj, "pyproject.toml"), '[project]\nname = "p"\n');
+  fs.writeFileSync(path.join(o, "crate/Cargo.toml"), '[package]\nname = "c"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(o, "crate/src/main.rs"), "fn main() {}\n");
+  execFileSync("git", ["init", "-q", "-b", "main", proj]);
+  const g: Guard = { ...guard, allowedPaths: [o] };
+  const decide = async (c: string, gd = guard) => decideShell(gd, new SessionState(proj), proj, c);
+  const firm = async (c: string, why: string, gd = guard) => {
+    const d = await decide(c, gd);
+    assert.equal(d.effect, "ask", `${why}: ${c}: ${d.reason}`);
+    assert.match(d.reason ?? "", /credential/, `${why}: ${c}: ${d.reason}`);
+  };
+  try {
+    for (const link of ["ruff.toml", ".ruff.toml", "justfile", ".justfile", "Justfile", "notes.cfg"]) {
+      fs.symlinkSync("certs/.env", path.join(ws, link));
+      for (const c of ["ruff check .", "ruff format --check .", "just --list", "just build", "cargo build"]) await firm(c, link);
+      fs.rmSync(path.join(ws, link));
+    }
+    // (A link named as a credential above the root, as a dotfiles manager keeps `~/.netrc`, is no disguise.)
+    fs.symlinkSync("certs/.env", path.join(ws, ".env"));
+    const d = await decide("ruff check .");
+    assert.doesNotMatch(d.reason ?? "", /default files up the tree/, `credential-named link: ${d.reason}`);
+    fs.rmSync(path.join(ws, ".env"));
+    // (Above an allowedPaths directory.)
+    fs.symlinkSync("../certs/.env", path.join(ws, "outer/Cargo.toml"));
+    for (const c of ["cargo build --manifest-path ../outer/O/crate/Cargo.toml", "cargo build --manifest-path=../outer/O/crate/Cargo.toml", "cargo metadata --manifest-path ../outer/O/crate/Cargo.toml"]) await firm(c, "outer/Cargo.toml", g);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});

@@ -7267,14 +7267,16 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
 // The default files project tools look for up the tree from where they run, past the project's root: cargo's workspace
 // root and config, rustup's toolchain file, go's workspace, npm's, yarn's, pnpm's, bun's and deno's, Python's and the JS
 // tools' configs, Ruby's.
-const DEFAULT_FILES_ABOVE = /^(Cargo\.toml|rust-toolchain(\.toml)?|\.?rustfmt\.toml|\.?clippy\.toml|go\.(work|work\.sum|mod)|package\.json|\.npmrc|\.yarnrc(\.yml)?|pnpm-workspace\.yaml|\.pnpmfile\.c?js|bunfig\.toml|deno\.jsonc?|[tj]sconfig(\..*)?\.json|pyproject\.toml|setup\.cfg|tox\.ini|\.?pytest\.ini|conftest\.py|uv\.toml|poetry\.toml|Pipfile|\.python-version|\.prettierrc.*|prettier\.config\..*|\.eslintrc.*|eslint\.config\..*|\.editorconfig|biome\.jsonc?|\.babelrc.*|babel\.config\..*|\.swcrc|\.browserslistrc|\.stylelintrc.*|stylelint\.config\..*|\.mocharc.*|jest\.config\..*|vitest\.config\..*|lerna\.json|nx\.json|turbo\.json|\.nvmrc|\.node-version|\.tool-versions|Gemfile|\.cargo|\.bundle)$/;
+const DEFAULT_FILES_ABOVE = /^(Cargo\.toml|rust-toolchain(\.toml)?|\.?rustfmt\.toml|\.?clippy\.toml|go\.(work|work\.sum|mod)|package\.json|\.npmrc|\.yarnrc(\.yml)?|pnpm-workspace\.yaml|\.pnpmfile\.c?js|bunfig\.toml|deno\.jsonc?|[tj]sconfig(\..*)?\.json|pyproject\.toml|setup\.cfg|tox\.ini|\.?pytest\.ini|conftest\.py|uv\.toml|poetry\.toml|Pipfile|\.python-version|\.prettierrc.*|prettier\.config\..*|\.eslintrc.*|eslint\.config\..*|\.editorconfig|biome\.jsonc?|\.babelrc.*|babel\.config\..*|\.swcrc|\.browserslistrc|\.stylelintrc.*|stylelint\.config\..*|\.mocharc.*|jest\.config\..*|vitest\.config\..*|lerna\.json|nx\.json|turbo\.json|\.nvmrc|\.node-version|\.tool-versions|Gemfile|\.?ruff\.toml|[Jj]ustfile|JUSTFILE|\.justfile|\.golangci\..*|\.?stylua\.toml|\.yamllint.*|\.shellcheckrc|pyrightconfig\.json|\.flake8|\.cargo|\.bundle)$/;
 // (Review 8, round 92, Opus: the walk stops at the project's root, but a project tool reads its default files in every
 // directory above where it runs, up to `/`: each such directory, above the root (or from where the call runs, outside
 // it), is read for those names, and `.cargo` and `.bundle` for their config; one that is a link to a credential is an
 // ask, one through `/proc` or that does not resolve the decider's.)
 function defaultFileAbove(scope: Scope): Verdict | undefined {
   const dirs = new Set<string>();
-  for (const base of [scope.root, scope.cwd]) {
+  // (Round 93, Opus: and above each `allowedPaths` directory, where cargo looks up from a `--manifest-path` there for a
+  // workspace root, `../outer/O/crate/Cargo.toml` with `outer/Cargo.toml` a link to a credential (reproduced with cargo).)
+  for (const base of [scope.root, scope.cwd, ...scope.allowed.map((a) => path.dirname(a))]) {
     if (base === undefined) continue;
     let d = scope.root !== undefined && within(base, scope.root) ? path.dirname(scope.root) : base;
     if (scope.root !== undefined && d === scope.root) continue;
@@ -7285,7 +7287,10 @@ function defaultFileAbove(scope: Scope): Verdict | undefined {
     }
   }
   let unread: string | undefined;
-  const check = (p: string): string | undefined => {
+  // (Round 93, Opus: a fixed list of names left ruff's `ruff.toml` and just's `justfile` out: any link there that
+  // resolves to a credential asks where its own name is no credential's (round 49's disguise), or is one of the tools'
+  // names; one through `/proc` or that does not resolve is the decider's under one of those names.)
+  const check = (p: string, named: boolean): string | undefined => {
     let linked = false;
     try {
       linked = fs.lstatSync(p).isSymbolicLink();
@@ -7294,29 +7299,30 @@ function defaultFileAbove(scope: Scope): Verdict | undefined {
     const walk = linkWalksProc(p);
     if (walk === "descriptor" || walk === "loop") return undefined;
     if (walk === "proc") {
-      unread ??= `${p}, a link through another process's place in /proc`;
+      if (named) unread ??= `${p}, a link through another process's place in /proc`;
       return undefined;
     }
     let real: string;
     try {
       real = fs.realpathSync(p);
     } catch {
-      unread ??= `${p}, a link that does not resolve`;
+      if (named) unread ??= `${p}, a link that does not resolve`;
       return undefined;
     }
-    return isSecretPath(real) ? p : undefined;
+    return isSecretPath(real) && (named || !isSecretPath(p)) ? p : undefined;
   };
   for (const d of dirs) {
-    let names: string[];
+    let entries: fs.Dirent[];
     try {
-      names = fs.readdirSync(d);
+      entries = fs.readdirSync(d, { withFileTypes: true });
     } catch {
       continue;
     }
-    for (const n of names) {
-      if (!DEFAULT_FILES_ABOVE.test(n)) continue;
+    for (const e of entries) {
+      const n = e.name;
+      const named = DEFAULT_FILES_ABOVE.test(n);
       const p = path.join(d, n);
-      const hit = check(p) ?? (n === ".cargo" ? check(path.join(p, "config.toml")) ?? check(path.join(p, "config")) : n === ".bundle" ? check(path.join(p, "config")) : undefined);
+      const hit = (e.isSymbolicLink() ? check(p, named) : undefined) ?? (n === ".cargo" ? check(path.join(p, "config.toml"), true) ?? check(path.join(p, "config"), true) : n === ".bundle" ? check(path.join(p, "config"), true) : undefined);
       if (hit !== undefined) return criticalAsk(`a project tool reads its default files up the tree, and ${hit} is a link to a credential`);
     }
   }

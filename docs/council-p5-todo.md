@@ -591,6 +591,12 @@ one more spelling.
   (`DEFAULT_FILES_ABOVE`), and `.cargo`/`.bundle` for their config: a link to a credential asks, one through `/proc`
   or that does not resolve is the decider's; for project tools, module runners, `node --test` and rustup's proxies.
   Opus's note: round 91's reading of a `userconfig=` value kept an ini comment, `… ;c`, so a firm ask was the model's.
+- Round 93 (Opus 8, GPT-6.1 Sol 10). Opus: round 92's fixed list of names left out ruff's `ruff.toml` and just's
+  `justfile`, and nothing read above an `allowedPaths` directory, where cargo looks up from a `--manifest-path` there
+  (`outer/Cargo.toml -> ../certs/.env` printed, reproduced with cargo). Above the root and each `allowedPaths`
+  directory, any link that resolves to a credential asks where its own name is no credential's (round 49's disguise)
+  or is a tool's default name (the list, with ruff, just and Opus's other names added); a dangling or `/proc` link is
+  the decider's under such a name. A credential-named link there, `~/.netrc -> dotfiles/netrc`, is not read as one.
 
 ## Review 7: closed before its first round (main 9b29418)
 
