@@ -7324,7 +7324,20 @@ function defaultFileAbove(scope: Scope): Verdict | undefined {
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(d, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      // (Round 96, Sol: one the check cannot list, `chmod 311 ..`, hides what a tool opens by name: the decider's where
+      // this user owns it or may write in it; another's, a shared `/home` of mode 0711, holds nothing the session put.)
+      if (/^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? "")) {
+        let ours = false;
+        try {
+          ours = fs.statSync(d).uid === process.getuid?.();
+        } catch {}
+        try {
+          fs.accessSync(d, fs.constants.W_OK);
+          ours = true;
+        } catch {}
+        if (ours) unread ??= `${d}, a directory the check cannot list`;
+      }
       continue;
     }
     for (const e of entries) {

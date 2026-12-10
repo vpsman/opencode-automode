@@ -5404,7 +5404,10 @@ function gitIn(dir: string, follow = false, budget = { left: 4000 }, below = "")
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(path.join(dir, below), { withFileTypes: true });
-  } catch {
+  } catch (err) {
+    // (Review 8, round 96, Opus's note: a directory it cannot list, `chmod 311`, may hold one: unknown, as sandbox.ts's
+    // scanners read it.)
+    if (/^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? "")) return below ? `${below}/.git` : ".git";
     return undefined;
   }
   for (const e of entries) {
@@ -5430,8 +5433,9 @@ function holdsLink(dir: string, budget = { left: 4000 }): boolean {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return false;
+  } catch (err) {
+    // (Review 8, round 96, Opus's note: and one it cannot list may hold a link.)
+    return /^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? "");
   }
   for (const e of entries) {
     if (--budget.left < 0) return true;

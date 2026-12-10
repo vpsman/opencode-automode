@@ -2131,3 +2131,27 @@ test("review 8, round 95 (Opus): a directory in an allowedPaths directory the wa
     fs.rmSync(ws, { recursive: true, force: true });
   }
 });
+
+test("review 8, round 96 (Sol): an ancestor directory the check cannot list", async () => {
+  const ws = path.join(base, "ws96");
+  const outer = path.join(ws, "outer");
+  const proj = path.join(outer, "project");
+  const o = path.join(ws, "o");
+  for (const d of [path.join(proj, "src"), path.join(o, "d/sub")]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(proj, "Cargo.toml"), '[package]\nname = "p"\nversion = "0.1.0"\n');
+  fs.writeFileSync(path.join(proj, "src/main.rs"), "fn main() {}\n");
+  execFileSync("git", ["init", "-q", "-b", "main", proj]);
+  execFileSync("git", ["init", "-q", "-b", "main", path.join(o, "d/sub")]);
+  const g: Guard = { ...guard, allowedPaths: [o] };
+  const decide = async (c: string) => decideShell(g, new SessionState(proj), proj, c);
+  try {
+    assert.equal((await decide("cargo build")).effect, "allow", "control");
+    fs.chmodSync(outer, 0o311);
+    const d = await decide("cargo build");
+    assert.notEqual(d.effect, "allow", `unlistable ancestor: ${d.reason}`);
+  } finally {
+    fs.chmodSync(outer, 0o755);
+    fs.chmodSync(path.join(o, "d/sub"), 0o755);
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});

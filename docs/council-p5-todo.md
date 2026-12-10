@@ -606,6 +606,12 @@ one more spelling.
   ../o/src` in an `allowedPaths` directory with `src/main.rs` a link to a credential, which cargo and npm still open by
   name (reproduced with cargo 1.99.1 and npm 11); in the project only the git-layout check caught it. A directory the
   walk (and the link-out walk) cannot list, EACCES or EPERM, is the decider's; one that is gone is not.
+- Round 96 (Opus 10, GPT-6.1 Sol 8). Sol: the reading above the root still took a directory it could not list for an
+  empty one, `chmod 311 outer` above the project with `cargo build`: the decider's where this user owns it or may write
+  in it (another user's, a shared `/home` of mode 0711, holds nothing the session put). Opus's note: decide.ts's
+  `gitIn` and `holdsLink` took an unlistable directory as holding no `.git` and no link (`mv ../o/d ./d` with
+  `o/d/sub` a clone of mode 311, caught after the call); they read it as unknown now, as sandbox.ts's scanners do (a
+  defensive close: in the test harness `mv` from an `allowedPaths` directory asks earlier, as a write outside).
 
 ## Review 7: closed before its first round (main 9b29418)
 
