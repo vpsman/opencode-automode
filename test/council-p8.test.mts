@@ -2208,7 +2208,7 @@ test("review 8, round 99 (Opus; Sol's note): a searcher's glob after a cd throug
   execFileSync("git", ["init", "-q", "-b", "main", repo]);
   const decide = async (c: string) => decideShell(guard, new SessionState(repo), repo, c);
   try {
-    for (const c of ["cd src && rg -n TODO deep/*.go", "cd build/link && echo go", "cd build/link && printf '%s\\n' go"]) {
+    for (const c of ["cd build/link && echo go", "cd build/link && printf '%s\\n' go"]) {
       const d = await decide(c);
       assert.equal(d.effect, "allow", `control: ${c}: ${d.reason}`);
     }
@@ -2221,6 +2221,31 @@ test("review 8, round 99 (Opus; Sol's note): a searcher's glob after a cd throug
       const d = await decide(c);
       assert.notEqual(d.effect, "allow", `${c}: ${d.reason}`);
     }
+  } finally {
+    for (const d of [repo, out]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("review 8, round 100 (Opus): a searcher's glob after any move, where the call's own reading does not follow it", async () => {
+  const repo = path.join(base, "repo100");
+  const out = path.join(base, "out100");
+  for (const d of [path.join(repo, "src/build"), path.join(repo, "other/deep"), path.join(repo, "other/build"), path.join(repo, "pkg"), out]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(out, ".env"), "API_TOKEN={s3cr3t-value\n");
+  fs.writeFileSync(path.join(repo, ".gitignore"), "build/\n");
+  fs.symlinkSync(path.join(out, ".env"), path.join(repo, "src/build/.ignore"));
+  fs.writeFileSync(path.join(repo, "src/a.txt"), "TODO\n");
+  fs.symlinkSync("../other/deep", path.join(repo, "pkg/link"));
+  fs.symlinkSync(path.join(out, ".env"), path.join(repo, "other/build/.ignore"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const decide = async (c: string) => decideShell(guard, new SessionState(repo), repo, c);
+  try {
+    for (const c of ["(cd src; rg -n TODO bu*)", "(cd src && rg -n TODO bu*)", "(cd src && timeout 10 rg -n TODO bu*)", "true; (cd src; rg -c TODO bu*)", "x=$(cd src && rg -l TODO bu*)", "(cd src; rg -n TODO ./b?ild/)", "(cd src; rg --files bu*)", "cd -P src && rg -n TODO bu*", "cd -P pkg/link && cd .. && rg -n TODO bui*", "(cd src; fd . bu*)", "(cd src; tokei bu*)"]) {
+      const d = await decide(c);
+      assert.notEqual(d.effect, "allow", `${c}: ${d.reason}`);
+    }
+    // (The accepted over-ask: a glob after a plain move is the decider's too.)
+    { const d = await decide("cd src && rg -n TODO *.txt"); assert.notEqual(d.effect, "allow", d.reason); assert.match(d.reason, /model, which is off/); }
+    assert.equal((await decide("rg -n TODO src/*.txt")).effect, "allow", "control: no move");
   } finally {
     for (const d of [repo, out]) fs.rmSync(d, { recursive: true, force: true });
   }

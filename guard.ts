@@ -7637,7 +7637,10 @@ export function placedReads(where: Located, scope: Scope, judgeAt: (dir: string,
     // decider's.)
     // (Where the move crossed no link the call's own reading expands a glob in its own directory; a `cd -P`, which it
     // cannot follow, with a glob that leaves it, `../bui*`, is the case.)
-    if (ran.some((b) => SEARCHERS.test(b)) && own.some((w) => /[*?[]/.test(w) && (/(^|\/)\.\.(\/|$)/.test(w) || w.startsWith("/")))) add("classify", `${ran.find((b) => SEARCHERS.test(b))} is given a glob bash expands where the command runs, after a move the check reads by its words`);
+    // (Round 100, Opus: and a glob that stays, where the call's own reading does not follow the move, a subshell, a
+    // substitution or `cd -P`, `(cd src; rg -n TODO bu*)`, `cd -P pkg/link && cd .. && rg -n TODO bui*`: after any move,
+    // a searcher's glob is the decider's.)
+    if (ran.some((b) => SEARCHERS.test(b)) && own.some((w) => /[*?[]/.test(w))) add("classify", `${ran.find((b) => SEARCHERS.test(b))} is given a glob bash expands where the command runs, after a move the check reads by its words`);
     const outs = redirected.filter((w) => distinct.size > 1 || !/[$`]/.test(w));
     for (const p of distinct.values()) {
       // (Review 8, round 98, Mythos: go takes its directory from `$PWD`, the logical one, and looks up from it for

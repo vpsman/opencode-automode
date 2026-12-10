@@ -629,6 +629,11 @@ one more spelling.
   wrappers) where a `cd` through a link makes the logical and real directory differ is the decider's, and a
   searcher's glob that leaves the directory (`..`, absolute) after a move is the decider's (`cd -P`). Sol's note: by
   the program run, not any word, `echo go`.
+- Round 100 (Opus 8, GPT-6.1 Sol 10). Opus: a searcher's glob that stays in the directory, after a `cd` the call's own
+  reading does not follow (a subshell, a substitution, `cd -P`), `(cd src; rg -n TODO bu*)`, `cd -P pkg/link && cd ..
+  && rg -n TODO bui*`, is judged as quoted text, so a passed-over directory it matches is never walked (reproduced with
+  rg 14.1.1). Closed bluntly: after any move, a searcher's glob is the decider's; `cd src && rg x *.ts` is an accepted
+  over-ask.
 
 ## Review 7: closed before its first round (main 9b29418)
 
