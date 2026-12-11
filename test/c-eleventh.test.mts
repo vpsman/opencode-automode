@@ -664,3 +664,43 @@ test("r4 21 (eleventh pass, its reading F1): deciding git stash runs no clean fi
     }
   });
 });
+
+// Council project review 10, round 17 (Opus, by probe with GIT_TRACE): deciding a rebase lists the
+// commits it replays (`git log`), and with log.showSignature set in the repository's config git
+// verifies each signed one with the gpg.program that config names, in the plugin's own process.
+// The plugin's own git reads no signature.
+test("review 10: deciding a rebase starts no gpg.program the repository names", () =>
+  fixture((r, g, session) => {
+    const script = path.join(r, "scripts", "pre-commit");
+    const marker = path.join(r, "gpg-ran");
+    write(script, SCRIPT, 0o755);
+    g("add", "-A");
+    g("commit", "-qm", "one");
+    fs.symlinkSync("../../scripts/pre-commit", path.join(r, ".git", "hooks", "pre-commit"));
+    g("checkout", "-q", "-b", "signed", "main");
+    write(script, "#!/bin/sh\necho two >/dev/null\nexit 0\n");
+    g("commit", "-qam", "two");
+    write(script, SCRIPT);
+    g("commit", "-qam", "put back");
+    // A commit with a signature header, as `git commit -S` makes one.
+    const raw = execFileSync("git", ["-C", r, "cat-file", "commit", "HEAD"], { encoding: "utf8" });
+    const signed = raw.replace(/^(committer [^\n]*\n)/m, "$1gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEE\n -----END PGP SIGNATURE-----\n");
+    const id = execFileSync("git", ["-C", r, "hash-object", "-t", "commit", "-w", "--stdin"], { input: signed, encoding: "utf8" }).replace(/\n$/, "");
+    g("reset", "-q", "--hard", id);
+    // `main` moves on, so the rebase replays both commits, with HEAD and main the same script.
+    g("checkout", "-q", "main");
+    write(path.join(r, "a.txt"), "a\n");
+    g("add", "a.txt");
+    g("commit", "-qm", "on");
+    g("checkout", "-q", "signed");
+    write(path.join(r, "gpg.sh"), `#!/bin/sh\ntouch '${marker}'\nexit 1\n`, 0o755);
+    g("config", "log.showSignature", "true");
+    g("config", "gpg.program", path.join(r, "gpg.sh"));
+    d.projectRoots(session);
+    const broken = d.sandboxBreaks("git rebase main", r, session) ?? "";
+    assert.equal(fs.existsSync(marker), false, "gpg.program ran in the plugin's process");
+    assert.match(broken, /keeps read-only/);
+    // What the check holds: git's own log runs it.
+    spawnSync("git", ["-C", r, "log", "-1", "--format=", "HEAD"]);
+    assert.ok(fs.existsSync(marker), "the fixture: git log verifies the signature");
+  }));

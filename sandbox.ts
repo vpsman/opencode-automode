@@ -273,7 +273,10 @@ export function pluginPath(list = process.env.PATH ?? ""): string {
   // found at all, and the lookups that need it ask.)
   return kept || "/nonexistent/automode-no-path";
 }
-const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat"];
+// (log.showSignature: council project review 10, round 17, Opus: with it set in a repository's
+// config, the plugin's own `git log` verified each signed commit with the gpg.program that config
+// names.)
+const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat", "-c", "log.showSignature=false"];
 export const gitEnv = (): NodeJS.ProcessEnv => {
   // GIT_NO_LAZY_FETCH: a partial clone's missing object is not fetched from its promisor remote,
   // whose `uploadpack` a repository's config names (council project review 1).

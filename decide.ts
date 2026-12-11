@@ -4892,7 +4892,7 @@ function envConfig(env: NodeJS.ProcessEnv = process.env): [string, string][] | s
   return out;
 }
 // The `-c` entries every git call of the checks carries (sandbox.ts, GIT_SAFE), as git lists them.
-const CHECK_OWN_CONFIG = new Set(["core.fsmonitor=false", "core.hookspath=/dev/null", "core.untrackedcache=false", "core.askpass=", "core.pager=cat"]);
+const CHECK_OWN_CONFIG = new Set(["core.fsmonitor=false", "core.hookspath=/dev/null", "core.untrackedcache=false", "core.askpass=", "core.pager=cat", "log.showsignature=false"]);
 // Council project review 10 (Opus, round 10): what git finds as the repository of a command that
 // runs in `dir` is read as the tree stands when the call is judged, but another command of the
 // same call may make a directory on git's way up into one first: `mkdir -p src/objects
