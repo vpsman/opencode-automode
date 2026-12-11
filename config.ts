@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { compilePattern, isRootLike, type Action } from "./rules.ts";
+import { compilePattern, isRootLike, realish, type Action } from "./rules.ts";
 import { DEFAULT_CLASSIFIER, type ClassifierConfig } from "./kev.ts";
 import { DEFAULT_ASK } from "./decide.ts";
 import { DEFAULT_CACHE_DIRS, limits as SCAN_LIMITS } from "./sandbox.ts";
@@ -80,9 +80,11 @@ function apply(config: Config, raw: unknown, where: string, problems: string[], 
         // A relative path would mean something else in every project and every working directory.
         const paths = value.map(expandHome);
         const relative = paths.find((p) => !path.isAbsolute(p));
-        const wide = WRITABLE_LISTS.includes(key) ? paths.find((p) => isRootLike(path.resolve(p))) : undefined;
+        // (Council project review 10, round 26, Sol: and where it leads, a link to the home
+        // directory, as the rules and the plan take it.)
+        const wide = WRITABLE_LISTS.includes(key) ? paths.find((p) => isRootLike(path.resolve(p)) || isRootLike(realish(path.resolve(p)))) : undefined;
         if (relative !== undefined) bad(key, `a list of absolute paths (or ~/...); ${JSON.stringify(relative)} is relative`);
-        else if (wide !== undefined) bad(key, `a list of directories below your home or elsewhere; ${JSON.stringify(wide)} is /, a top-level directory, or your home or above`);
+        else if (wide !== undefined) bad(key, `a list of directories below your home or elsewhere; ${JSON.stringify(wide)} is, or leads to, /, a top-level directory, or your home or above`);
         else config[key as Exclude<(typeof LISTS)[number], "sshHosts" | "sandboxKeepEnv">] = paths;
       }
     } else if (key === "rules") {

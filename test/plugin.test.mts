@@ -755,6 +755,24 @@ describe("r2 20/28: settings", () => {
   ] as [string, unknown][]) {
     test(`28: ${name} is invalid`, async () => assert.match((await settingsAsk(config)).message ?? "", /settings are invalid/));
   }
+  test("review 10: a writable entry that leads to the home directory is invalid, when read or later", async () => {
+    const link = path.join(tmp, "r26-home");
+    const later = path.join(tmp, "r26-later");
+    fs.symlinkSync(home, link);
+    try {
+      for (const key of ["allowedPaths", "sandboxWritable"]) assert.match((await settingsAsk({ [key]: [link] })).message ?? "", /settings are invalid/, key);
+      // One that is not there when the settings are read, and becomes such a link.
+      const host = await start({ useClassifier: false, allowedPaths: [later] });
+      assert.equal((await call(host, "ls")).permission.effect, "allow", "the fixture: the entry is fine as it is read");
+      fs.symlinkSync(home, later);
+      const now = (await call(host, `printf x > ${home}/r26-marker`)).permission;
+      assert.equal(now.effect, "ask");
+      assert.match(now.message ?? "", /leads to/);
+    } finally {
+      fs.rmSync(link, { force: true });
+      fs.rmSync(later, { force: true });
+    }
+  });
   test("28: paths below the home directory are fine", async () => {
     assert.equal((await settingsAsk({ allowedPaths: ["~/scratch"], sandboxWritable: ["~/.cargo/registry"], sandboxHidePaths: ["~/private"] })).effect, "allow");
   });

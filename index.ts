@@ -40,7 +40,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
-import { compileRules, compilePattern, within } from "./rules.ts";
+import { compileRules, compilePattern, isRootLike, within } from "./rules.ts";
 import { closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
 import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, plan, realpath, Scan, addPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
 import { loadConfig, type Config } from "./config.ts";
@@ -309,7 +309,22 @@ export default Plugin.define({
       resumeFile: RESUME_FILE,
     });
     // A decision that would run without a prompt becomes a prompt while the settings are invalid.
-    const held = (decision: Decision): Decision => (configProblem && decision.effect === "allow" ? { ...decision, effect: "ask", reason: configProblem } : decision);
+    // (Council project review 10, round 26, Sol: an allowedPaths or sandboxWritable entry was
+    // checked where it led when the settings were read; one that does not exist yet, under /tmp,
+    // may become a link to the home directory, which the rules and the plan would then take as
+    // writable. Where each leads is checked again at every decision.)
+    const wideNow = (): string | undefined => {
+      for (const p of [...config.allowedPaths, ...config.sandboxWritable]) {
+        const real = realish(p);
+        if (isRootLike(real)) return `automode settings are invalid, so nothing is auto-allowed: ${p} leads to ${real}, which is /, a top-level directory, or your home or above`;
+      }
+      return undefined;
+    };
+    const held = (decision: Decision): Decision => {
+      if (decision.effect !== "allow") return decision;
+      const problem = configProblem ?? wideNow();
+      return problem ? { ...decision, effect: "ask", reason: problem } : decision;
+    };
     const paused = new Set<SessionState>();
     const decide = async (s: SessionState, cwd: string, command: string, scan?: Scan): Promise<Decision> => {
       const decision = held(await decideShell(guard, s, cwd, command, undefined, scan));
