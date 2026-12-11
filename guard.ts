@@ -9232,11 +9232,15 @@ export function bentPath(inProject: (p: string) => boolean, list = process.env.P
 // pager; less's input filter; ripgrep's config). Where one names a path the session can write (a
 // relative one, or one in the project or a temp directory), a safe-list program may run what the
 // session wrote, as with a PATH entry there: after a session write nothing is on the safe list.
-export const PROGRAM_ENV = ["LD_LIBRARY_PATH", "LD_PRELOAD", "LD_AUDIT", "GIT_EXTERNAL_DIFF", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND", "LESS", "LESSKEYIN", "LESSKEY", "LESSKEYIN_SYSTEM", "LESSKEY_SYSTEM", "LESSKEY_CONTENT", "LESSKEY_CONTENT_SYSTEM", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "EDITOR", "VISUAL", "PAGER", "MANPAGER", "BROWSER", "RIPGREP_CONFIG_PATH", "LESSOPEN", "LESSCLOSE", "TAR_OPTIONS", "OPENCODE_RIPGREP_PATH"];
+export const PROGRAM_ENV = ["LD_LIBRARY_PATH", "LD_PRELOAD", "LD_AUDIT", "GIT_EXTERNAL_DIFF", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND", "LESS", "LESSKEYIN", "LESSKEY", "LESSKEYIN_SYSTEM", "LESSKEY_SYSTEM", "LESSKEY_CONTENT", "LESSKEY_CONTENT_SYSTEM", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "EDITOR", "VISUAL", "PAGER", "MANPAGER", "BROWSER", "RIPGREP_CONFIG_PATH", "LESSOPEN", "LESSCLOSE", "TAR_OPTIONS", "OPENCODE_RIPGREP_PATH", "OPENCODE_PTY_BIN", "OPENCODE_CLAUDE_PATH", "OPENCODE_GIT_BASH_PATH", "OPENCODE_PHOTON_WASM_PATH", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_DB", "OPENCODE_PTY_SOCKET_DIR"];
 // (Round 3: the ones whose value is a path, not a command: a bare name is a relative path.)
-const FILE_ENV = new Set(["GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "RIPGREP_CONFIG_PATH", "LESSKEYIN", "LESSKEY", "LESSKEYIN_SYSTEM", "LESSKEY_SYSTEM", "OPENCODE_RIPGREP_PATH"]);
+const FILE_ENV = new Set(["GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "RIPGREP_CONFIG_PATH", "LESSKEYIN", "LESSKEY", "LESSKEYIN_SYSTEM", "LESSKEY_SYSTEM", "OPENCODE_RIPGREP_PATH", "OPENCODE_PTY_BIN", "OPENCODE_CLAUDE_PATH", "OPENCODE_GIT_BASH_PATH", "OPENCODE_PHOTON_WASM_PATH", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_DB", "OPENCODE_PTY_SOCKET_DIR"]);
 // (Council project review 10, round 45, Sol: OPENCODE_RIPGREP_PATH is the rg opencode 2.5.1 runs
-// for its grep and glob tools where PATH finds none, outside any sandbox.)
+// for its grep and glob tools where PATH finds none, outside any sandbox. Round 47, Sol: and the
+// others of opencode's own that name a program it runs (its pty daemon, OPENCODE_PTY_BIN, which
+// it starts before any shell, and the claude and git-bash it runs), code it loads (its photon wasm,
+// its config and config directory, whose plugins it imports), its database (which holds the
+// worktree start command it runs) and its pty sockets.)
 export function bentEnv(inProject: (p: string) => boolean, env: Record<string, string | undefined> = process.env): string | undefined {
   const temp = tempDirs();
   const home = os.homedir();
@@ -9255,16 +9259,20 @@ export function bentEnv(inProject: (p: string) => boolean, env: Record<string, s
       continue;
     }
     const file = FILE_ENV.has(name);
-    const words = file ? [value] : value.replace(/^\s*\|\|?-?/, "").trim().split(/\s+/);
-    for (const [i, raw] of words.entries()) {
-      const word = file ? raw : raw.replace(/^['"]|['"]$/g, "");
-      const option = !file && word.startsWith("-");
-      const w = option ? word.slice(word.indexOf("=") + 1 || word.length) : word;
-      // The program itself, an option's value or a placeholder without a `/` (`vi`, `-R`,
-      // `%s`): PATH finds the program, and PATH is judged on its own (bentPath).
-      if (!file && (w === "" || /^%[A-Za-z]$/.test(w) || ((i === 0 || option) && !w.includes("/")))) continue;
-      const t = w === "~" ? home : w.startsWith("~/") ? path.join(home, w.slice(2)) : w;
-      if (!path.isAbsolute(t) || [t, walked(t) ?? t].some((p) => inProject(p) || temp.some((d) => within(p, d)))) return `${name}=${value}`;
+    // (Round 47, Sol: xdg-open takes BROWSER for a list of commands split at `:`, tried in turn.)
+    const alternatives = name === "BROWSER" ? value.split(":") : [value];
+    for (const alternative of alternatives) {
+      const words = file ? [alternative] : alternative.replace(/^\s*\|\|?-?/, "").trim().split(/\s+/);
+      for (const [i, raw] of words.entries()) {
+        const word = file ? raw : raw.replace(/^['"]|['"]$/g, "");
+        const option = !file && word.startsWith("-");
+        const w = option ? word.slice(word.indexOf("=") + 1 || word.length) : word;
+        // The program itself, an option's value or a placeholder without a `/` (`vi`, `-R`,
+        // `%s`): PATH finds the program, and PATH is judged on its own (bentPath).
+        if (!file && (w === "" || /^%[A-Za-z]$/.test(w) || ((i === 0 || option) && !w.includes("/")))) continue;
+        const t = w === "~" ? home : w.startsWith("~/") ? path.join(home, w.slice(2)) : w;
+        if (!path.isAbsolute(t) || [t, walked(t) ?? t].some((p) => inProject(p) || temp.some((d) => within(p, d)))) return `${name}=${value}`;
+      }
     }
   }
   return undefined;

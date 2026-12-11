@@ -2966,7 +2966,9 @@ describe("r4 B10 (hooks)", () => {
   test("review 10: with opencode's own environment naming a place a call can write, every call and edit asks", async () => {
     // (Round 45, Sol: opencode runs git, for its snapshots, and rg with its own environment,
     // outside any sandbox: a config, a loader library or a program it names there is the call's.)
-    for (const [name, value] of [["GIT_CONFIG_GLOBAL", path.join(project, "r45.gitconfig")], ["LD_PRELOAD", path.join(project, "r45.so")], ["RIPGREP_CONFIG_PATH", path.join(os.tmpdir(), "r45.rgrc")], ["OPENCODE_RIPGREP_PATH", path.join(project, "tools", "rg")]]) {
+    // (Round 47, Sol: and the programs opencode itself starts, its pty daemon first, and the
+    // browser xdg-open tries, each of a `:` list in turn.)
+    for (const [name, value] of [["GIT_CONFIG_GLOBAL", path.join(project, "r45.gitconfig")], ["LD_PRELOAD", path.join(project, "r45.so")], ["RIPGREP_CONFIG_PATH", path.join(os.tmpdir(), "r45.rgrc")], ["OPENCODE_RIPGREP_PATH", path.join(project, "tools", "rg")], ["OPENCODE_PTY_BIN", path.join(project, "pty-driver")], ["OPENCODE_CONFIG", path.join(project, "r47.json")], ["BROWSER", `/usr/bin/false:${path.join(project, "browser")}`]]) {
       const before = process.env[name];
       process.env[name] = value;
       try {

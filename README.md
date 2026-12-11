@@ -368,8 +368,10 @@ For each shell tool call:
      ask, and with the sandbox off any such entry makes every call ask. An entry is placed where
      it leads once a call makes what is missing of it. They run with opencode's own environment
      too: where a variable of it names a place a call can write (`LD_PRELOAD`,
-     `GIT_CONFIG_GLOBAL`, `OPENCODE_RIPGREP_PATH`, the others the checks read), every call and
-     edit asks, as it does where git's counted configuration (`GIT_CONFIG_COUNT`,
+     `GIT_CONFIG_GLOBAL`, `OPENCODE_RIPGREP_PATH`, the others the checks read), and so where one
+     names a program opencode starts itself or code it loads (`OPENCODE_PTY_BIN`, the daemon it
+     starts before any shell; `OPENCODE_CONFIG`; `BROWSER`, each of its `:` alternatives), every
+     call and edit asks, as it does where git's counted configuration (`GIT_CONFIG_COUNT`,
      `GIT_CONFIG_PARAMETERS`) is set. An entry reached through a link a call could change,
      anywhere along the links it leads through, or one whose `..` leads back out of a directory a
      call could replace, cannot be held. In a Mercurial repository opencode runs `hg` itself, which
