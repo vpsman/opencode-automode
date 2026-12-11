@@ -2496,7 +2496,9 @@ describe("r3 C: the argv guards walk every program the rules unwrap", () => {
   expectR3("23", "classify", ["mv -t scripts /tmp/build.sh; ./scripts/build.sh", "uniq /tmp/x scripts/build.sh; ./scripts/build.sh", "git mv a.sh scripts/build.sh; ./scripts/build.sh", "for i in 1 2; do ./scripts/build.sh; tar -xf t.tar; done", "mkdir r3x && cd r3x && echo id > b.sh && ./b.sh"]);
   expectR3("24", "ask", ["mkdir -p sub/.gi{t,x}/hooks", "cp x sub/.[g]it/config", "echo x > .gi{s..u}/config", "sort -o .git/hooks/pre-commit f", "cp -t .git/hooks x"]);
   expectR3("24", "allow", ["cp x sub/[.]git/config", "rm -rf build/*", "rm -f *.md", "mv *.json out/", "cp docs/*.md out/"]);
-  expectR3("25", "ask", ["git log --outp=/opt/automode-r3/x", "git format-patch -ko /opt/automode-r3 HEAD~1", "git -C scripts log --output=../../../../opt/automode-r3/x", "git log --output=$f"]);
+  // (Council project review 10: the relative path climbs to /opt from wherever the test's repo is;
+// a fixed four `..` landed in /tmp/opt, temp space, under the runner's own temp directory.)
+expectR3("25", "ask", ["git log --outp=/opt/automode-r3/x", "git format-patch -ko /opt/automode-r3 HEAD~1", `git -C scripts log --output=${path.relative(path.join(repo, "scripts"), "/opt/automode-r3/x")}`, "git log --output=$f"]);
   expectR3("28", "allow", ["PYTHONPATH=src:$PYTHONPATH pytest", "NODE_OPTIONS=\"$NODE_OPTIONS --max-old-space-size=8192\" npm test", "env NODE_OPTIONS=--max-old-space-size=8192 npm test", "make CC=clang CXX=clang++", "cd scripts && PYTHONPATH=. pytest"]);
   expectR3("28", "ask", ["NODE_OPTIONS=--max-old-space-size=8192 NODE_OPTIONS=--require=x npm test", "CC=ccache make", "PYTHONPATH=src/../.. pytest", "GIT_PAGER=cat GIT_DIR=x git log"]);
   expectR3("5b", "allow", [
