@@ -2858,6 +2858,21 @@ describe("council project review 10, round 26: an edit waits for no call that ma
       assert.match(permission.message, /may still be running/);
     }
   });
+  test("an edit named through a link to the project waits too", async () => {
+    const host = await start({ useClassifier: false });
+    const link = path.join(home, "r27-plink");
+    fs.symlinkSync(project, link);
+    try {
+      const linker = decidedCall(host, "sleep 1; ln -s ../r26-elsewhere r27-d", "cp10r27-l");
+      await linker.decision;
+      const permission: any = { sessionID: "cp10r27-l", action: "edit", resources: [path.join(link, "r27-d")], effect: "allow" };
+      await host.permission(permission);
+      assert.equal(permission.effect, "ask");
+      assert.match(permission.message, /may still be running/);
+    } finally {
+      fs.rmSync(link, { force: true });
+    }
+  });
   test("a call that only reads holds no edit back", async () => {
     const host = await start({ useClassifier: false });
     const reader = decidedCall(host, "sleep 1; ls", "cp10r26-ls");

@@ -1014,7 +1014,9 @@ export default Plugin.define({
           // edit's path after the edit was judged, `ln -s ~/.bashrc d` before an edit of `d`, or `d
           // -> .git/hooks` before one of `d/pre-commit`, would send the edit where no check looked.
           // The edit asks while a call that could write on its path may still be running.)
-          const dirs = event.resources.map((r) => path.dirname(fileOf(r)));
+          // (Round 27, Sol: and where each leads, as the plan's writable roots are resolved: an edit
+          // named through a link to the project, or a project opened through one.)
+          const dirs = event.resources.flatMap((r) => [path.dirname(fileOf(r)), realish(path.dirname(fileOf(r)))]);
           const writer = [...live].find((c) => c.decided && c.decision.effect === "allow" && !c.downgraded && c.decision.writes && reaches(c, dirs));
           if (writer) {
             const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: `another allowed call that writes may still be running (${clip(writer.command, 80)}), and a link it makes on this edit's path would send the edit somewhere no check looked at` };
