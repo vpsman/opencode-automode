@@ -981,6 +981,10 @@ message), which is why pushes and ssh use deterministic rules instead.
   first snapshot was taken then, repositories that were there all along can pause auto-allow
   later, once a walk reaches them. The layout record holds one open descriptor per git
   directory for the length of the session.
+- jq file filters, module paths, imports and file-binding options go to the decider. The check does
+  not follow their full file resolution, and a known credential target stays a firm ask. A present
+  or unresolved `$HOME/.jq` startup file also goes to the decider, even for an inline filter; a
+  startup link to a known credential is a firm ask. Exact help and version queries stay allowed.
 - **Project tools walk the project again.** A project tool (make, cargo, npm, go, tsc and the
   rest, and rustc, rustup's proxy, but not the C compilers; `node --test` and `python -m pytest`
   and the like too, and rg, fd and tokei, which read ignore files the same way, in every
@@ -997,7 +1001,9 @@ message), which is why pushes and ssh use deterministic rules instead.
   where its own name is no credential's, or is one of the tools' default files (`Cargo.toml`,
   `.cargo/config.toml`, `rust-toolchain`, `go.work`, `package.json`, `.npmrc`, `ruff.toml`,
   `justfile`, the JS tools' configs and the like); a link named as a credential there, as a
-  dotfiles manager keeps `~/.netrc`, is not. The walk passes over `.git`,
+  dotfiles manager keeps `~/.netrc`, is not. A `.npmrc` above the project that links to another plain
+  `.npmrc` outside recognized credential directories counts as an implicit read only for npm, npx, pnpm,
+  pnpx, yarn, bun, bunx and deno. The walk passes over `.git`,
   dependency directories (`node_modules`, `target`, `.venv`, `venv`, `__pycache__`) and build
   outputs (`dist`, `build`, `out`, `.next`, `.nuxt`, `.tox`, `.mypy_cache`, `.pytest_cache`,
   `.gradle`, `coverage`), but for the directory the tool runs in, any directory a word of the

@@ -684,7 +684,7 @@ describe("r2 B: what a sandboxed command could plant", () => {
     assert.ok(!/fsmonitor/.test(fs.readFileSync(path.join(nested, ".git", "config"), "utf8")));
   });
 
-  test("10: a pointer file in a temp directory does not move a relative core.hooksPath away from the project", () => {
+  test("10: a temp pointer keeps the project's hooks protected and asks for missing shared hooks", () => {
     // The project is outside the temp directories here, so they are walked after it.
     const project = path.join(home, "proj10");
     execFileSync("git", ["init", "-q", project]);
@@ -694,7 +694,8 @@ describe("r2 B: what a sandboxed command could plant", () => {
     fs.writeFileSync(path.join(decoy, ".git"), `gitdir: ${path.join(project, ".git")}\n`);
     made(decoy, project);
     const p = plan({ projectRoots: [project], allowedPaths: [], cacheDirs: [], gitWritable: false, exposeSsh: false, keepSockets: [], showPaths: [], hidePaths: [], project });
-    assert.equal(p.problem, undefined);
+    assert.match(p.problem ?? "", /core\.hooksPath.*shared directory/);
+    assert.ok(p.problem?.includes(path.join(decoy, ".githooks")));
     assert.ok(p.ro.includes(path.join(project, ".githooks")), JSON.stringify(p.ro));
   });
 

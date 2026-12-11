@@ -2338,17 +2338,20 @@ describe("r4 B8 (hooks)", () => {
     execFileSync("tar", ["-cf", "b8.tar", "b8-f"], { cwd: project });
     fs.writeFileSync(path.join(project, "b8.diff"), "--- a/b8-f\n+++ b/b8-f\n@@ -1 +1 @@\n-x\n+y\n");
   };
-  const WRITES = ["tar -xf b8.tar", "tar xf b8.tar", "tar --extract -f b8.tar -C .", "unzip b8.zip", "unzip -o b8.zip -d out", "patch -p1 -i b8.diff", "patch -p1 < b8.diff", "git apply b8.diff", "git apply --stat --apply b8.diff", "git am b8.patch", "timeout 5 tar -xf b8.tar", "ls && tar -xf b8.tar"];
-  const READS = ["tar -tf b8.tar", "tar -cf b8-new.tar b8-f", "unzip -l b8.zip", "patch --dry-run -p1 -i b8.diff", "git apply --stat b8.diff", "git apply --check b8.diff", "ls", "cat b8.diff"];
+  const WRITES = ["tar -xf b8.tar", "tar xf b8.tar", "tar --extract -f b8.tar -C .", "unzip b8.zip", "unzip -o b8.zip -d out", "timeout 5 tar -xf b8.tar", "ls && tar -xf b8.tar"];
+  // Diff application is the decider's with either sandbox setting; patch's dry run is too.
+  const PATCHES = ["patch -p1 -i b8.diff", "patch -p1 < b8.diff", "patch --dry-run -p1 -i b8.diff", "git apply b8.diff", "git apply --stat --apply b8.diff", "git am b8.patch"];
+  const diffReason = /patch writes, and backs up|git apply writes|git am applies/;
+  const READS = ["tar -tf b8.tar", "tar -cf b8-new.tar b8-f", "unzip -l b8.zip", "git apply --stat b8.diff", "git apply --check b8.diff", "ls", "cat b8.diff"];
   test("r4 B8-9: with the sandbox off, a command that unpacks an archive or applies a patch asks", async () => {
     files();
     // (Council project review 1: one plugin per command, since the sessions of one share the
     // record of what was written.)
-    for (const c of WRITES) {
+    for (const c of [...WRITES, ...PATCHES]) {
       const host = await start({ sandbox: false, useClassifier: false });
       const { permission } = await call(host, c, { sessionID: `b8-9-${ids}` });
       assert.equal(permission.effect, "ask", c);
-      assert.match(permission.message ?? "", /named inside the file and cannot be seen without the sandbox/, c);
+      assert.match(permission.message ?? "", PATCHES.includes(c) ? diffReason : /named inside the file and cannot be seen without the sandbox/, c);
     }
     for (const c of READS) {
       const host = await start({ sandbox: false, useClassifier: false });
@@ -2356,15 +2359,20 @@ describe("r4 B8 (hooks)", () => {
       assert.equal(permission.effect, "allow", `${c}: ${permission.message}`);
     }
   });
-  test("r4 B8-9: with the sandbox on nothing changes: the same commands are allowed, in the sandbox", async () => {
+  test("r4 B8-9: with the sandbox on archive calls run there and diff application stays with the decider", async () => {
     files();
-    // (`git am` writes inside .git, and asks for that with the sandbox on, as before. One plugin
-    // per command, as with the sandbox off.)
-    for (const c of [...WRITES.filter((w) => !w.startsWith("git am")), ...READS]) {
+    // One plugin per command, as with the sandbox off.
+    for (const c of [...WRITES, ...READS]) {
       const host = await start({ useClassifier: false });
       const { permission, shell } = await call(host, c, { sessionID: `b8-9on-${ids}` });
       assert.equal(permission.effect, "allow", `${c}: ${permission.message}`);
       assert.ok(wrapped(shell), c);
+    }
+    for (const c of PATCHES) {
+      const host = await start({ useClassifier: false });
+      const { permission } = await call(host, c, { sessionID: `b8-9patch-${ids}` });
+      assert.equal(permission.effect, "ask", c);
+      assert.match(permission.message ?? "", diffReason, c);
     }
   });
   test("r4 B8-5c: the plugin keeps, per session, the moment it was first seen at, and a restart measures from it", async () => {
@@ -2676,13 +2684,12 @@ describe("council project review 1, round 5: edits and hooked git calls", () => 
 describe("council project review 1, round 6: a runner waits for no write that may not have run yet", () => {
   test("a runner asks while an allowed write decided before it may still be running", async () => {
     const host = await start({ useClassifier: false });
-    // (A write into a temp directory: it does not reach make's places, so the record alone does
-    // not send make to the model.)
+    // Both the pending-write check and the newer session write record can hold this runner.
     const writer = decidedCall(host, `printf x > ${path.join(tmp, "cp1r6.txt")}`, "cp1r6");
     await writer.decision;
     const r = await call(host, "make", { sessionID: "cp1r6" });
     assert.equal(r.permission.effect, "ask");
-    assert.match(r.permission.message, /writes may still be running/);
+    assert.match(r.permission.message, /writes may still be running|after this session wrote/);
   });
 });
 

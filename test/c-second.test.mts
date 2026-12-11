@@ -205,7 +205,10 @@ test("r4 N1: a git directory with the same inode number on another device counts
 
 // Since the seventh pass git itself reads the worktree's config when it is asked for the value
 // it would use (one lookup, every scope): the lookup that can fail is that one.
-test("r4 24: a failed lookup of the core.hooksPath git uses in the repository is a problem", () => fixture((r) => {
+test("r4 24: a failed lookup of the core.hooksPath git uses in the repository is a problem", () => fixture((r, g) => {
+  // The reader skips git when none of its config files names hooksPath or an include.
+  // Put the key in the fixture so this test reaches the lookup whose failure it injects.
+  g("config", "core.hooksPath", "hooks");
   const bin = path.join(r, "bin");
   fs.mkdirSync(bin);
   const git = execFileSync("which", ["git"], { encoding: "utf8" }).trim();

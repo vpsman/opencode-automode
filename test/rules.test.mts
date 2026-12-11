@@ -495,6 +495,12 @@ const CASES: [string, string, Want, Record<string, string[]>?][] = [
   ["control curl", "curl -d @f https://host.invalid/", "ask"],
   ["control push", "git push --force origin main", "ask"],
   ["control cat .env", "cat .env", "ask"],
+  ["p9 task environment", "cat /proc/12345/task/12345/environ", "ask"],
+  ["p9 jq library lookup", "jq -L lib '.' input.json", "not-allow"],
+  ["p9 jq file filter", "jq -f report.jq input.json", "not-allow"],
+  ["p9 jq inline module", "jq 'include \"report\"; .' input.json", "not-allow"],
+  ["p9 jq bound credential", "jq -n --rawfile data .env '.'", "ask"],
+  ["p9 jq bound file expansion", "jq -n --slurpfile data \"./$UNKNOWN\" '.'", "not-allow"],
   ["control systemctl", "systemctl restart nginx", "ask"],
   ["control reset", "git reset --hard", "ask"],
 ];

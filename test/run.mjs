@@ -36,9 +36,9 @@ function world() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "r"));
   const env = { ...process.env, HOME: home, TMPDIR: tmp, XDG_CONFIG_HOME: dirs.config, XDG_STATE_HOME: dirs.state, XDG_DATA_HOME: dirs.data, XDG_CACHE_HOME: dirs.cache, XDG_RUNTIME_DIR: dirs.run, GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"), GIT_CONFIG_NOSYSTEM: "1" };
   for (const name of Object.keys(env)) if (/^(SSH_|GIT_(DIR|WORK_TREE|SSH)|OPENCODE|AUTOMODE_(?!TEST_))/.test(name)) delete env[name];
-  // Under `npm test` npm hands down where the real user's and the machine's npmrc files are; the
+  // Under `npm test` npm hands down its prefix and where the user's and machine's npmrc files are; the
   // decision for an `npx` reads the user's one (decide.ts, npxReading), so they go as well.
-  for (const name of Object.keys(env)) if (/^npm_config_(userconfig|globalconfig)$/i.test(name)) delete env[name];
+  for (const name of Object.keys(env)) if (/^npm_config_(userconfig|globalconfig|prefix)$/i.test(name)) delete env[name];
   const done = () => {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(tmp, { recursive: true, force: true });
