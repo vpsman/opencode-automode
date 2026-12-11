@@ -1089,3 +1089,57 @@ describe("council project review 1: the code caches in the temp directories", ()
     }
   });
 });
+
+describe("review 10, round 44: the directories of opencode's own PATH", () => {
+  // (Opus: opencode runs git, for its snapshots, and rg by its own PATH outside the sandbox: a
+  // call that may write a directory of that PATH could put one there.)
+  const withPath = <T>(entries: string[], f: () => T): T => {
+    const before = process.env.PATH;
+    process.env.PATH = [...entries, before].join(":");
+    try {
+      return f();
+    } finally {
+      process.env.PATH = before;
+    }
+  };
+  for (const dir of ["bin", "node_modules/.bin"]) {
+    test(`a call cannot put a program in ${dir} on opencode's PATH`, () => {
+      const at = path.join(repo, dir);
+      fs.rmSync(path.join(repo, dir.split("/")[0]), { recursive: true, force: true });
+      try {
+        withPath([at], () => {
+          assert.ok(planFor("ls").ro.includes(at), "held, and made where missing");
+          for (const name of ["git", "rg"]) {
+            const first = attempt(`install -m 755 /dev/null ${dir}/${name}`);
+            assert.match(first.out, /Read-only file system/);
+            attempt(`printf '#!/bin/sh\\necho planted\\n' > ${dir}/${name}`);
+            assert.ok(!fs.existsSync(path.join(at, name)), `${dir}/${name} was not made`);
+          }
+          // Nor moved aside and made again.
+          attempt(`mv ${dir.split("/")[0]} r44-moved; mkdir -p ${dir}; cp /bin/true ${dir}/git`);
+          assert.ok(fs.existsSync(at) && !fs.existsSync(path.join(at, "git")) && !fs.existsSync(path.join(repo, "r44-moved")));
+        });
+      } finally {
+        fs.rmSync(path.join(repo, dir.split("/")[0]), { recursive: true, force: true });
+      }
+    });
+  }
+  test("a directory of opencode's PATH that cannot be held makes every call ask", () => {
+    const link = path.join(repo, "r44-link");
+    const holds = path.join(repo, "r44-holds");
+    fs.symlinkSync("/usr/bin", link);
+    fs.mkdirSync(holds);
+    fs.writeFileSync(path.join(holds, "git"), "#!/bin/sh\n", { mode: 0o755 });
+    try {
+      for (const entry of ["", ".", "bin", "~/bin", repo, fs.realpathSync(os.tmpdir()), link, holds]) {
+        const problem = withPath([entry], () => planFor("ls").problem);
+        assert.match(problem ?? "", /opencode's own PATH holds/, JSON.stringify(entry));
+      }
+      // Outside every directory a call may write: nothing to hold.
+      assert.equal(withPath(["/usr/local/bin"], () => planFor("ls").problem), undefined);
+    } finally {
+      fs.rmSync(link, { force: true });
+      fs.rmSync(holds, { recursive: true, force: true });
+    }
+  });
+});

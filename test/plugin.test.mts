@@ -2921,6 +2921,31 @@ describe("r4 B10 (hooks)", () => {
     assert.equal(permission.effect, "ask", permission.message);
     assert.match(permission.message ?? "", /b10\.sh/);
   });
+  test("review 10: with a directory a call can write on opencode's own PATH, an edit there asks, and with the sandbox off every call asks", async () => {
+    // (Round 44, Opus: opencode runs git, for its snapshots, and rg by its own PATH outside the
+    // sandbox. Mythos's design: held read-only for calls (sandbox.ts), an edit there asks, and with
+    // the sandbox off, where nothing holds it, no call is allowed.)
+    const bin = path.join(project, "r44-bin");
+    const before = process.env.PATH;
+    process.env.PATH = `${bin}:${before}`;
+    try {
+      const host = await start({ useClassifier: false });
+      const id = "r44-edit";
+      await host.tool({ tool: "write", sessionID: "r44", messageID: "m44", id, input: { path: "r44-bin/git", content: "#!/bin/sh\n" } });
+      const edit: any = { sessionID: "r44", action: "edit", resources: ["r44-bin/git"], source: { type: "tool", messageID: "m44", id }, effect: "allow" };
+      await host.permission(edit);
+      assert.equal(edit.effect, "ask", edit.message);
+      assert.match(edit.message ?? "", /r44-bin/);
+      assert.equal((await call(host, "ls", { sessionID: "r44" })).permission.effect, "allow", "sandboxed: held, and allowed");
+      const off = await start({ useClassifier: false, sandbox: false });
+      const { permission } = await call(off, "ls", { sessionID: "r44-off" });
+      assert.equal(permission.effect, "ask", permission.message);
+      assert.match(permission.message ?? "", /opencode's own PATH holds/);
+    } finally {
+      process.env.PATH = before;
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
   test("review 10: a file tool's path with a backslash asks, as opencode 2.2.7 checks it as a slash", async () => {
     // (Round 42, Sol: opencode 2.2.7 hands the permission `r42/hook` for `r42\hook`, and writes
     // `r42\hook`, here a link the project holds into the hooks.)

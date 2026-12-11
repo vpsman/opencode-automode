@@ -359,6 +359,13 @@ For each shell tool call:
      program but bash's own words goes to the model, `ls`, `cat` and `git status` too
      (more than four in five of the everyday commands). The checks read opencode's own `PATH`; a
      call whose shell has such an entry where opencode's `PATH` has none asks, and says why.
+     opencode itself runs `git` (its snapshot, at every step) and `rg` (its grep and glob tools)
+     by its own `PATH`, outside the sandbox, so such a directory of opencode's own `PATH` is
+     read-only for every call (one that is missing is made first), and an edit there asks: a
+     sandboxed `npm install` cannot write `node_modules/.bin` then. One that cannot be held so
+     (an empty or relative entry, the project or a temp directory itself, one reached through a
+     link a call could change, one that already holds `git` or `rg`) makes every call and edit
+     ask, and with the sandbox off any such entry makes every call ask.
      A write outside the project (to `/tmp`, or a directory `allowedPaths` names) counts for
      the project's own runners too: links in the project or above it (`scripts -> /tmp/x`,
      `../.cargo/config.toml -> ../dots/x`), and the configs runners read upward, let it reach

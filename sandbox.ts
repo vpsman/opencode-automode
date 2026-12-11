@@ -1863,6 +1863,56 @@ function opencodePaths(project: string | undefined, rwDirs: string[]): Protected
   return { ro, pin: [], problems, linkTops: held };
 }
 
+// (Council project review 10, round 44, Opus; Mythos's design: opencode itself runs programs it
+// finds by its own PATH, outside any sandbox and with the whole environment: git, for the
+// snapshot it takes at the start and end of every step, and rg, for its grep and glob tools. A
+// directory of that PATH that a call could write is read-only for calls, and an edit there asks
+// (protectedPaths), so that no call can put a program there. One that cannot be held so makes
+// every call and edit ask: an empty or relative entry (found from where opencode runs a
+// program), one that is itself a directory every call may write, one reached through a link a
+// call could change, one that already holds git or rg, one that cannot be made.)
+export function opencodePathDirs(rwDirs: string[], list = process.env.PATH): Protected {
+  const ro: string[] = [];
+  const problems: string[] = [];
+  const writable = (p: string) => rwDirs.some((d) => within(p, d));
+  const runs = "opencode runs git (its snapshots) and rg (its grep and glob tools) from there, outside the sandbox";
+  // A link on the way that lies where a call may write: it could be pointed elsewhere.
+  const linkedVia = (p: string) => {
+    let cur = "/";
+    for (const part of p.split("/").filter(Boolean)) {
+      const next = path.join(cur, part);
+      if (isSymlink(next)) {
+        if (writable(realpath(path.dirname(next)))) return next;
+        cur = realpath(next);
+      } else cur = next;
+    }
+    return undefined;
+  };
+  for (const entry of new Set((list ?? "").split(":"))) {
+    const named = entry === "" ? "an empty entry" : entry;
+    if (!path.isAbsolute(entry)) {
+      problems.push(`opencode's own PATH holds ${named}, which is found from the directory a program runs in, where a call may put one: ${runs}`);
+      continue;
+    }
+    const via = linkedVia(entry);
+    if (via) {
+      problems.push(`opencode's own PATH holds ${entry}, reached through ${via}, a link a call could change: ${runs}`);
+      continue;
+    }
+    const real = realpath(entry);
+    if (!writable(real)) continue;
+    if (rwDirs.includes(real)) {
+      problems.push(`opencode's own PATH holds ${entry}, a directory every call may write: ${runs}`);
+      continue;
+    }
+    const held = ["git", "rg"].find((name) => lexists(path.join(real, name)));
+    if (held) problems.push(`opencode's own PATH holds ${entry}, a directory a call may write, and it holds ${held}: ${runs}`);
+    else if (isDir(real) || (!lexists(real) && ensureDir(real, rwDirs))) ro.push(real);
+    else problems.push(`opencode's own PATH holds ${entry}, a directory a call may write, and it cannot be made read-only: ${runs}`);
+  }
+  return { ro, pin: [], problems };
+}
+
 // Code caches in the temp directories (council project review 1): Node's compile cache, which
 // tsc and tsserver turn on themselves, tsx's, jiti's, v8-compile-cache's (yarn 1, older eslint)
 // and Jest's. A later node outside the sandbox
@@ -1977,10 +2027,11 @@ export function protectedPaths(o: Pick<PlanOptions, "projectRoots" | "allowedPat
   // (Round 8: opencode's directories in the writable parents a call has, temp ones included, as
   // the plan has them.)
   const opencode = opencodePaths(o.project, [...new Set([...searchDirs, ...temps])]);
+  const pathDirs = opencodePathDirs([...new Set([...searchDirs, ...temps])]);
   // An edit asks where a call would (ninth pass).
   const links = linksOut((git.whole ?? []).map((dir) => ({ dir })), found.gitDirs, searchDirs, temps, new Set(git.judged));
   const linked = linkedInto([...(git.linkTops ?? []), ...(opencode.linkTops ?? [])], searchDirs, temps);
-  return { paths: [...git.ro, ...opencode.ro, ...linked.ro], problems: [...found.problems, ...git.problems, ...links, ...opencode.problems, ...linked.problems] };
+  return { paths: [...git.ro, ...opencode.ro, ...linked.ro, ...pathDirs.ro], problems: [...found.problems, ...git.problems, ...links, ...opencode.problems, ...linked.problems, ...pathDirs.problems] };
 }
 
 // `scan`: the walks of this call's decision, used again here (round 3, finding 40).
@@ -2109,14 +2160,15 @@ export function plan(o: PlanOptions, scan?: Scan): Plan {
     }
   }
   const opencode = opencodePaths(o.project, rwDirs);
+  const pathDirs = opencodePathDirs(rwDirs);
   // (Of the hook managers' directories, only the project's own: a checkout in a temp directory is
   // not this project's matter, and its links could otherwise make every call here ask. opencode's
   // directories are the session's and its writable parents', temp ones included: round 8.)
   const followed = linkedInto([...(git.linkTops ?? []).filter((t) => own.some((o) => within(t, o))), ...(opencode.linkTops ?? [])], rwDirs);
-  const ro = [...new Set([...git.ro, ...opencode.ro, ...followed.ro, ...closed])];
+  const ro = [...new Set([...git.ro, ...opencode.ro, ...followed.ro, ...closed, ...pathDirs.ro])];
   const caches = codeCaches(rwDirs);
   const tmpfs = ["/dev/shm", ...caches.tmpfs];
-  const problems = [...found.problems, ...lookupProblems, ...git.problems, ...opencode.problems, ...followed.problems, ...caches.problems];
+  const problems = [...found.problems, ...lookupProblems, ...git.problems, ...opencode.problems, ...followed.problems, ...caches.problems, ...pathDirs.problems];
   // ssh-using commands see known_hosts, config and public keys; private keys stay hidden.
   // Credential files in the project and the allowed paths, at any depth.
   const inProject = [...found.secrets];

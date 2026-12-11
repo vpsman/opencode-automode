@@ -713,6 +713,15 @@ export default Plugin.define({
       }
       // Unsandboxed (the sandbox switched off), an allowed git call can move anything.
       if (call.decision.effect === "allow" && !config.sandbox) call.mover = HOLDS_GIT.test(run);
+      // (Council project review 10, round 44, Opus; Mythos's design: opencode runs git and rg by
+      // its own PATH outside any sandbox; with the sandbox off nothing holds a directory of that
+      // PATH a call could write, so where there is one no call is allowed. sandbox.ts,
+      // opencodePathDirs, holds them for sandboxed calls.)
+      if (call.decision.effect === "allow" && !config.sandbox) {
+        const top = realpath(project);
+        const bent = bentPath((p) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d)));
+        if (bent !== undefined) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but opencode's own PATH holds ${bent}, a directory a call can write, and with the sandbox off nothing keeps a call from putting a program there that opencode runs itself (git, for its snapshots, and rg), outside any sandbox. Start opencode without it to have calls allowed` };
+      }
       if (call.decision.effect === "allow" && !config.sandbox && DROPS_TOKEN.test(run)) call.decision = { ...call.decision, effect: "ask", reason: "would be allowed, but with the sandbox off it may empty its environment or hand its work to another process tree, which would hide from the plugin that it still runs, and a write or an edit beside it would not wait for it" };
       if (call.decision.effect === "allow") {
         const reason = besides(call, input.background === true);
