@@ -1652,3 +1652,22 @@ test("round 62: rare spellings of the option-heavy tools ask, plain ones are rea
   // A deny behind a rare spelling is still a deny.
   assert.equal(await effect("find -L . -exec true \\; -exec rm -rf ~ \\;"), "deny");
 });
+
+// Council project review 10 (Opus): `cp --parents` writes each source under its whole path, so a
+// source inside a `.git` makes a `.git` under the destination.
+test("review 10: cp --parents is judged where each source lands, its whole path under the destination", async () => {
+  fs.mkdirSync(path.join(repo, "r10src", ".git", "hooks"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "r10src", ".git", "hooks", "post-checkout"), "#!/bin/sh\n");
+  fs.mkdirSync(path.join(repo, "r10src", "lib"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "r10src", "lib", "a.txt"), "x\n");
+  fs.mkdirSync(path.join(repo, "r10out"), { recursive: true });
+  try {
+    for (const c of ["cp --parents r10src/.git/hooks/post-checkout r10out", "cp --par r10src/.git/hooks/post-checkout r10out/", "cp --parents -t r10out r10src/.git/hooks/post-checkout", "cp -r --parents r10src/.git/hooks r10out", "cp -r --parents r10src r10out"]) {
+      assert.notEqual(await effect(c), "allow", c);
+    }
+    expectAllow(await effect("cp --parents r10src/lib/a.txt r10out"), "cp --parents of a plain file");
+  } finally {
+    fs.rmSync(path.join(repo, "r10src"), { recursive: true, force: true });
+    fs.rmSync(path.join(repo, "r10out"), { recursive: true, force: true });
+  }
+});

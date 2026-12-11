@@ -4156,6 +4156,7 @@ function writeProblem(cmds: Simple[], cwdOf: (cmd: Simple) => string | undefined
         const dir = cwdOf(cmd);
         const asFile = tdir === undefined && tool !== "rsync" && args.some((a) => a === "--no-target-directory" || /^-[a-zA-Z]*T/.test(a));
         let into = tdir !== undefined || (!asFile && (dest.endsWith("/") || opFiles.length > 2));
+        const parents = tool === "cp" && head.some((a) => a.length >= 4 && "--parents".startsWith(a));
         if (!into && !asFile && dir !== undefined) {
           try {
             into = fs.statSync(path.resolve(dir, tilde(dest))).isDirectory();
@@ -4166,7 +4167,10 @@ function writeProblem(cmds: Simple[], cwdOf: (cmd: Simple) => string | undefined
           const names = dir !== undefined && /[*?[]/.test(word0) ? (expandNames(word0, dir) ?? [word0]) : [word0];
           for (const src of names) {
             const contents = asFile || /\/\.\/*$/.test(src) || (tool === "rsync" && src.endsWith("/"));
-            const landing = into && !contents ? `${dest.replace(/\/+$/, "")}/${path.basename(src.replace(/\/+$/, ""))}` : dest;
+            // (Council project review 10, Opus: `cp --parents` writes each source under its whole
+            // path as given, `cp --parents src/.git/hooks/x out` writes `out/src/.git/hooks/x`.)
+            const landing = parents ? `${dest.replace(/\/+$/, "")}/${src.replace(/^\/+/, "")}` : into && !contents ? `${dest.replace(/\/+$/, "")}/${path.basename(src.replace(/\/+$/, ""))}` : dest;
+            if (parents) targets.push(landing);
             if (into && !contents) targets.push(landing);
             // (The project's own root is no such source: its `.git` is the one already trusted; a
             // nested clone or a directory elsewhere is.)
