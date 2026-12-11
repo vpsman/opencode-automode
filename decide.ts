@@ -6234,7 +6234,21 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     let dir = cwdOf(cmd);
     for (const d of call.dirs) dir = dir === undefined || /[$`]/.test(d) ? undefined : path.isAbsolute(d) ? d : `${dir}/${d}`;
     if (dir === undefined) return "in a directory the check cannot tell";
-    return hookThere(dir, gitHooksRun(call.sub ?? "", call.rest));
+    const names = gitHooksRun(call.sub ?? "", call.rest);
+    const own = hookThere(dir, names);
+    if (own) return own;
+    // Council project review 10, round 15 (Opus): git runs commands in the submodules it recurses
+    // into (status and diff start `git status` in each populated one, which may write that
+    // submodule's index and run its post-index-change), with that submodule's own hooks. Each
+    // cloned submodule's hooks directory is held to the same names, and post-index-change.
+    const modules = clonedSubmodules(dir, session);
+    if (modules === undefined) return "in a repository whose cloned submodules the check cannot tell";
+    const theirs = [...new Set([...names, "post-index-change"])];
+    for (const module of modules) {
+      const found = hookThere(module, theirs);
+      if (found) return `${found}, a submodule git may work in`;
+    }
+    return undefined;
   };
   const dirsOf = (c: Simple) => {
     const places = where.places.get(c);

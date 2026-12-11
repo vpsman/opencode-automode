@@ -9295,3 +9295,38 @@ for (const name of ["w", "w "]) test(`review 10: a submodule kept in its own wor
     fs.rmSync(t, { recursive: true, force: true });
   }
 });
+
+// Council project review 10, round 15 (Opus, confirmed with git 2.47: a marker hook ran): after a
+// session write, a superproject's `git status` starts `git status` in each populated submodule,
+// which may write that submodule's index and run its post-index-change hook. The hook check read
+// the superproject's hooks only.
+for (const kept of ["modules", "work tree"]) test(`review 10: a submodule's hooks are held after a write (${kept})`, async () => {
+  const f = b8Fixture("r15-hooks-");
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), "r15-"));
+  try {
+    const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const up = path.join(t, "up");
+    execFileSync("git", ["init", "-q", "-b", "main", up]);
+    fs.writeFileSync(path.join(up, "f"), "x\n");
+    git(up, "add", "f");
+    git(up, "commit", "-qm", "one");
+    if (kept === "work tree") execFileSync("git", ["clone", "-q", up, path.join(f.dir, "sm")]);
+    git(f.dir, "submodule", "add", "-q", up, "sm");
+    git(f.dir, "commit", "-qm", "a submodule");
+    const gitDir = kept === "modules" ? path.join(f.dir, ".git", "modules", "sm") : path.join(f.dir, "sm", ".git");
+    assert.ok(fs.existsSync(path.join(gitDir, "HEAD")), `the fixture: ${gitDir}`);
+    const s = new SessionState(f.dir);
+    assert.equal((await b7Kind(f.dir, "echo x > note.txt", s)).kind, "allow");
+    assert.equal((await b7Kind(f.dir, "git status", s)).kind, "allow", "no hook yet");
+    fs.writeFileSync(path.join(gitDir, "hooks", "post-index-change"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    for (const command of ["git status", "git diff", "git status --short"]) {
+      const s2 = new SessionState(f.dir);
+      assert.equal((await b7Kind(f.dir, "echo x > note.txt", s2)).kind, "allow");
+      const r = await b7Kind(f.dir, command, s2);
+      assert.notEqual(r.kind, "allow", r.reason);
+      assert.match(r.reason, /post-index-change/);
+    }
+  } finally {
+    fs.rmSync(t, { recursive: true, force: true });
+  }
+});
