@@ -5149,6 +5149,20 @@ function hooksDirectory(dir: string): string | undefined {
   const common = safeGit(["-C", dir, "rev-parse", "--git-common-dir"])?.replace(/\n$/, "");
   return common ? followed(`${common.startsWith("/") ? common : `${dir}/${common}`}/hooks`) : undefined;
 }
+// Whether the git directory `module` ties itself (core.worktree) to a work tree that is not there,
+// as one `git rm` of a submodule leaves under `modules/`: no git works in it, the superproject's
+// included (git goes into a submodule only through its work tree), so none of its hooks run.
+// False where that cannot be told.
+function workTreeGone(module: string): boolean {
+  const r = gitRun(["config", "--file", path.join(module, "config"), "--includes", "--get", "core.worktree"]);
+  if (r.status !== 0) return false;
+  try {
+    fs.lstatSync(path.resolve(module, gitPath(r.out)));
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
 // The first hook of `names` that is in the hooks directory and that git would run (a file it
 // may execute; a `.sample` is never one of the names), or why that cannot be told.
 function hookThere(dir: string, names: string[]): string | undefined {
@@ -6256,6 +6270,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     if (modules === undefined) return "in a repository whose cloned submodules the check cannot tell";
     const theirs = [...new Set([...names, "post-index-change"])];
     for (const module of modules) {
+      if (workTreeGone(module)) continue;
       const found = hookThere(module, theirs);
       if (found) return `${found}, a submodule git may work in`;
     }
