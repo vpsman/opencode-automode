@@ -2452,6 +2452,14 @@ describe("r4 B8 (hooks)", () => {
       // (Round 30, Opus: cp's backup renames a link the call made, as ln's does.)
       "mkdir -p dst && ln -s ../.git/hooks dst/h && cp -b h dst && printf '#!/bin/sh\\nid\\n' > dst/h~/pre-commit && chmod +x dst/h~/pre-commit",
       "mkdir -p dst && ln -s ../.git/config dst/h && cp --backup=numbered h dst && printf x >> 'dst/h.~1~'",
+      // (Round 31, Opus: a copy into a directory a made link names, or onto a made link inside
+      // one, the target attached to its option or reached as `dst/<name>`.)
+      "printf '#!/bin/sh\\nid\\n' > pre-commit && chmod +x pre-commit && ln -s .git/hooks d && cp -td pre-commit",
+      "printf x > pre-commit && ln -s .git/hooks d && cp --target-directory=d pre-commit",
+      "printf x > pre-commit && ln -s .git/hooks d && cp -vtd pre-commit",
+      "printf x > config && ln -s .git d && cp -td config",
+      "printf x > h && mkdir -p dst && ln -s ../.git/config dst/h && cp h dst",
+      "printf x > h && mkdir -p dst && cp -s ../.git/config dst/h && cp h dst/",
       // (Round 31, Sol: a hard link to a symbolic link is that link again, its relative text
       // now read from the new name's directory: `r31/b/c/l -> ../../r31-out` is `r31/r31-out`,
       // `r31d/l` is the project's parent's `r31-out`.)
@@ -2466,7 +2474,7 @@ describe("r4 B8 (hooks)", () => {
         const host = await start({ sandbox: false, useClassifier: false });
         const { permission } = await call(host, c, { sessionID: `r28-${ids}` });
         assert.equal(permission.effect, "ask", c);
-        assert.match(permission.message ?? "", /links as they are|backup|hard link/, c);
+        assert.match(permission.message ?? "", /links as they are|backup|hard link|creates a link/, c);
       } finally {
         fs.rmSync(path.join(project, "r31"), { recursive: true, force: true });
       }

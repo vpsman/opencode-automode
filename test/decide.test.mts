@@ -8098,7 +8098,11 @@ describe("r4 B8", () => {
     for (const c of ["ln a d", "ln -P a d", "ln -f a d", "ln -t dir a", "ln -n a d", "ln -LP a d", "ln --logical --physical a d", "command ln a d"]) test(`review 10: makes a hard link: ${JSON.stringify(c)}`, () => {
       assert.match(unseen(c) ?? "", /hard link/, c);
     });
-    for (const c of ["ln -s a d", "ln -sfn a d", "ln -sf -- a d", "ln --help", "ln -L a d", "ln -PL a d", "ln --logical a d", "cp a b", "cp -f h dst", "cp -rL h k", "install a dst", "install -m 755 a dst"]) test(`review 10: renames nothing: ${JSON.stringify(c)}`, () => {
+    // (Round 31, Opus: a copy in a call whose other command makes a symbolic link.)
+    for (const c of ["ln -s .git/hooks d && cp -td pre-commit", "ln -s .git d && cp --target=d config", "ln -s ../.git/config dst/h && cp h dst", "cp -s ../.git/config dst/h && install h dst", "ln -s x y; ln -s y z", "link a b"]) test(`review 10: copies beside a made link: ${JSON.stringify(c)}`, () => {
+      assert.match(unseen(c) ?? "", /creates a link|hard link/, c);
+    });
+    for (const c of ["ln -s a d", "ln -sfn a d", "ln -sf -- a d", "ln --help", "ln -L a d", "ln -s a d && ls d", "cp a b && cp b c", "ln -s a d && printf x > e", "ln -PL a d", "ln --logical a d", "cp a b", "cp -f h dst", "cp -rL h k", "install a dst", "install -m 755 a dst"]) test(`review 10: renames nothing: ${JSON.stringify(c)}`, () => {
       assert.equal(unseen(c), undefined, c);
     });
     for (const c of ["cp a b", "cp -f a b", "cp -rL h k", "cp -r --dereference h k", "cp -aL h k", "cp --help", "mv --help", "mv --version", "echo mv a b", "ls"]) test(`review 10: keeps no links: ${JSON.stringify(c)}`, () => {

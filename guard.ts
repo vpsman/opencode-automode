@@ -9988,9 +9988,21 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
 // and an interpreter's own unpacker are the model's to judge, with or without the sandbox.)
 export function unseenWriter(cmds: Simple[]): string | undefined {
   const why = (what: string, file: string) => `${what} writes the files the ${file} names: what such a command writes is named inside the file and cannot be seen without the sandbox`;
+  // (Council project review 10, round 31, Opus: a copy into a directory a link the call made
+  // names (`ln -s .git/hooks d && cp -td pre-commit`), or onto such a link inside one (`ln -s
+  // ../.git/config dst/h && cp h dst`), lands where the link leads; its target attached to an
+  // option, or the name it takes inside a directory, is not walked as made.)
+  const symlinks = cmds.filter((c) => programs(c.argv).some((at) => {
+    const tool = path.basename(c.argv[at]);
+    return (tool === "ln" || tool === "cp") && copyReading(tool, c.argv.slice(at + 1)).symbolic;
+  }));
   for (const cmd of cmds) for (const at of programs(cmd.argv)) {
     const name = path.basename(cmd.argv[at]);
     const args = cmd.argv.slice(at + 1);
+    if ((name === "cp" || name === "install" || name === "ln") && symlinks.some((c) => c !== cmd) && !args.some((a) => /^--(help|version)$/.test(a))) {
+      return `${name} copies or links in a call whose other command creates a link, and what it writes may land where that link leads, which cannot be seen without the sandbox`;
+    }
+    if (name === "link") return "link makes a hard link, which to a symbolic link is that link again, its text read from the new name's directory, so a write through it goes where it leads from there, which cannot be seen without the sandbox";
     if (name === "tar" || name === "gtar" || name === "bsdtar") {
       const first = args[0] ?? "";
       if (longOption(args, ["--extract", "--get"]) || args.some((a) => /^-[a-zA-Z]*x/.test(a) && !a.startsWith("--")) || /^[a-zA-Z]*x[a-zA-Z]*$/.test(first)) return why(`${name} -x`, "archive");
