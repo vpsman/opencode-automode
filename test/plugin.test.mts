@@ -2704,6 +2704,34 @@ test("review 10: and so for two worktrees of one repository, whichever instance 
   }
 });
 
+test("review 10: a location that overlaps two others joins both of their records", async () => {
+  // (Round 30, Sol: a parent seen after two children that do not overlap each other took only
+  // the first child's record, and its write in the second went unseen there.)
+  const parent = path.join(tmp, "r30");
+  const [a, b] = ["a", "b"].map((n) => path.join(parent, n));
+  for (const d of [a, b, parent]) fs.mkdirSync(path.join(d, ".opencode"), { recursive: true });
+  fs.writeFileSync(path.join(b, "package.json"), '{"name":"x","version":"1.0.0","scripts":{"test":"echo ok"}}\n');
+  try {
+    const ha = await start({ useClassifier: false }, undefined, undefined, a);
+    assert.equal((await call(ha, "ls", { sessionID: "r30-a", cwd: a })).permission.effect, "allow");
+    const hb = await start({ useClassifier: false }, undefined, undefined, b);
+    const before = await call(hb, "npm test", { sessionID: "r30-b", cwd: b });
+    assert.equal(before.permission.effect, "allow", `the fixture: ${before.permission.message}`);
+    await hb.after({ tool: "shell", sessionID: "r30-b", messageID: "m1", id: before.id, status: "completed" });
+    const hp = await start({ useClassifier: false }, undefined, undefined, parent);
+    const wrote = await call(hp, "sed -i 's/echo ok/echo changed/' b/package.json", { sessionID: "r30-p", cwd: parent });
+    assert.equal(wrote.permission.effect, "allow", wrote.permission.message);
+    await hp.after({ tool: "shell", sessionID: "r30-p", messageID: "m1", id: wrote.id, status: "completed" });
+    for (const id of ["r30-b", "r30-b2"]) {
+      const { permission } = await call(hb, "npm test", { sessionID: id, cwd: b });
+      assert.equal(permission.effect, "ask", id);
+      assert.match(permission.message, /package\.json/, id);
+    }
+  } finally {
+    fs.rmSync(parent, { recursive: true, force: true });
+  }
+});
+
 describe("council project review 1, round 2: what the record and the shell's environment carry", () => {
   const g = (...args: string[]) => execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: ["ignore", "pipe", "pipe"] });
   const runShell = (shell: { shell: string; command: string; env: Record<string, string | undefined> }) => spawnSync(shell.shell, ["-c", shell.command], { cwd: project, env: shell.env as NodeJS.ProcessEnv, encoding: "utf8" });

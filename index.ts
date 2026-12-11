@@ -270,7 +270,29 @@ interface Call {
 // inside it, two worktrees of one repository): what a session of one wrote there runs in a
 // session of the other. One record of what was written serves every instance in the process
 // whose checkouts overlap another's, as it serves every session of one instance.
-const RECORDS = new Set<{ roots: string[]; state: SessionState }>();
+// (Round 30, Sol: a location that overlaps several records, a parent seen after two children,
+// joins them all: their contents are merged into one, and every session of each takes it.)
+interface Shared {
+  roots: string[];
+  state: SessionState;
+  adopt: (from: SessionState) => void;
+}
+const RECORDS = new Set<Shared>();
+const shareRecord = (s: SessionState, from: SessionState) => {
+  s.files = from.files;
+  s.touched = from.touched;
+  s.unlisted = from.unlisted;
+  s.worktree = from.worktree;
+  s.record = from.record;
+};
+const mergeRecord = (into: SessionState, from: SessionState) => {
+  for (const [file, origin] of from.files) if (!into.files.has(file)) into.files.set(file, origin);
+  for (const file of from.touched) into.touched.add(file);
+  for (const dir of from.unlisted) if (!into.unlisted.includes(dir)) into.unlisted.push(dir);
+  into.worktree.push(...from.worktree);
+  // (A decision of either side that began before this counts the record as grown.)
+  into.record.writes += from.record.writes + 1;
+};
 const checkoutsOf = (dir: string): string[] => {
   const found = checkouts(dir);
   return [...new Set([...found, dir].map(realish))];
@@ -369,7 +391,7 @@ export default Plugin.define({
     });
 
     const sessions = new Map<string, SessionState>();
-    let shared: { roots: string[]; state: SessionState } | undefined;
+    let shared: Shared | undefined;
     const session = (id: string) => {
       let s = sessions.get(id);
       // (B8-5: with its id, so that the moment it is measured from outlives a restart.)
@@ -380,17 +402,18 @@ export default Plugin.define({
         let first = sessions.values().next().value;
         if (!first) {
           const roots = checkoutsOf(project);
-          first = [...RECORDS].find((r) => overlap(r.roots, roots))?.state;
-          shared = { roots, state: s };
+          const joined = [...RECORDS].filter((r) => overlap(r.roots, roots));
+          first = joined[0]?.state;
+          for (const r of joined.slice(1)) {
+            const old = r.state.record;
+            if (!first || old === first.record) continue;
+            mergeRecord(first, r.state);
+            for (const q of RECORDS) if (q.state.record === old) q.adopt(first);
+          }
+          shared = { roots, state: s, adopt: (from) => { for (const o of sessions.values()) shareRecord(o, from); } };
           RECORDS.add(shared);
         }
-        if (first) {
-          s.files = first.files;
-          s.touched = first.touched;
-          s.unlisted = first.unlisted;
-          s.worktree = first.worktree;
-          s.record = first.record;
-        }
+        if (first) shareRecord(s, first);
         // Round 2: a session an earlier process saw (opencode restarted) may have written
         // anywhere in the project then: the project is marked whole, as for an approved call
         // the checks could not read.
