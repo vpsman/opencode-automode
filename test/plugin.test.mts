@@ -3,6 +3,7 @@
 // permission.evaluate). Run: npm test (test/run.mjs supplies a throwaway $HOME and XDG dirs).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, afterEach, before, describe, mock, test } from "node:test";
@@ -3280,6 +3281,26 @@ describe("council project review 10, round 26: an edit waits for no call that ma
 });
 
 describe("council project review 10, round 27: with the sandbox off, a call that may drop its marker asks", () => {
+  test("env's long options by a prefix ask too, where the model would allow the call", async () => {
+    // (Round 38, Opus: `env --ignore-e make` goes to the model, and an allow of its would run a
+    // call that drops the marker.)
+    const server = http.createServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ answers: { risky: { noul: 0.01 } } }));
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    try {
+      const port = (server.address() as { port: number }).port;
+      const host = await start({ sandbox: false, classifier: { endpoint: `http://127.0.0.1:${port}` } });
+      for (const command of ["env --ignore-e make", "env --ignore-env make", "env --ignore-environ make"]) {
+        const { permission } = await call(host, command, { sessionID: "cp10r38" });
+        assert.equal(permission.effect, "ask", `${command}: ${permission.message}`);
+        assert.match(permission.message ?? "", /empty its environment/, command);
+      }
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
   test("exec -c, env -i and the variable's name ask; the same work without them is allowed", async () => {
     const host = await start({ useClassifier: false, sandbox: false });
     for (const command of ["exec -c bash -c 'sleep 30; make'", "exec -cl make", "env -i make", "env - make", "env -u AUTOMODE_CALL make", "unset AUTOMODE_CALL; make", "AUTOMODE_CALL= make"]) {

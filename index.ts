@@ -56,7 +56,9 @@ const HOLDS_GIT = /(^|[^\w.-])git($|[^\w.-])/;
 // work to a process tree of another's (`systemd-run`, `at`, `tmux`, `screen`, `setpriv
 // --reset-env`), may drop it and count as over while it runs, so a write or an edit beside it
 // would not wait for it. Read bluntly from the printed text; over-reading only asks.)
-const DROPS_TOKEN = /AUTOMODE_CALL|(^|[^\w.-])exec\b[^;&|\n]*\s-[a-zA-Z]*c|(^|[^\w.-])env\b[^;&|\n]*\s(-[a-zA-Z]*[iuS]|-(?=\s|$)|--(ignore-environment|unset|split-string))|(^|[^\w.-])(systemd-run|at|batch|tmux|screen|setpriv|daemonize|start-stop-daemon)($|[^\w.-])/;
+// (Council project review 10, round 38, Opus: env reads a long option by any prefix that names
+// one, `--ignore-e`, `--un`, `--sp`: any long option that starts as those three do counts.)
+const DROPS_TOKEN = /AUTOMODE_CALL|(^|[^\w.-])exec\b[^;&|\n]*\s-[a-zA-Z]*c|(^|[^\w.-])env\b[^;&|\n]*\s(-[a-zA-Z]*[iuS]|-(?=\s|$)|--[ius])|(^|[^\w.-])(systemd-run|at|batch|tmux|screen|setpriv|daemonize|start-stop-daemon)($|[^\w.-])/;
 // A command that holds `cd` or `pushd` as a word (as broad): the builtins that look a directory
 // up in CDPATH.
 const HOLDS_CD = /(^|[^\w.-])(cd|pushd)($|[^\w.-])/;
