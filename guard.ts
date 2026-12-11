@@ -1515,6 +1515,39 @@ function gitConfigTouch(sub: string, rest: string[]): string | undefined {
   return undefined;
 }
 
+// Review 10 (Opus, round 6): a merge strategy that git does not build in is run as
+// `git merge-<name>`, which is an alias of that name or a `git-merge-<name>` program git finds on
+// PATH after its own directory. The name stays in `rebase-merge/strategy`, so the user's
+// `git rebase --continue` runs it again, outside the sandbox (tried with git 2.47: an alias and a
+// program on PATH both ran). A git-only call names one of git's own strategies or none.
+const GIT_STRATEGIES = new Set(["ort", "recursive", "resolve", "octopus", "ours", "subtree"]);
+const STRATEGY_TAKERS = new Set(["merge", "rebase", "pull", "cherry-pick", "revert"]);
+// cherry-pick and revert take only `--strategy`: their `-s` is `--signoff`.
+const STRATEGY_SHORT = new Set(["merge", "rebase", "pull"]);
+// Whether the words name a strategy that is not one of git's own. The long option counts in any
+// prefix git could take for it (`--str`, `--strategy=x`). A short word that holds an `s` counts
+// only as `-s <name>` or `-s<name>`: any other (`-qs ours`, `-Xsubtree=x`) asks.
+export function strategyUnknown(sub: string, rest: string[], skip: Set<number> = new Set()): boolean {
+  if (!STRATEGY_TAKERS.has(sub)) return false;
+  for (let k = 0; k < rest.length; k++) {
+    const w = rest[k];
+    if (skip.has(k)) continue;
+    if (w === "--") break;
+    let value: string | undefined;
+    if (w.startsWith("--")) {
+      const name = w.split("=")[0];
+      if (name.length < 3 || !"--strategy".startsWith(name)) continue;
+      value = w.includes("=") ? w.slice(w.indexOf("=") + 1) : rest[k + 1];
+    } else if (STRATEGY_SHORT.has(sub) && /^-[^-]/.test(w) && w.includes("s")) {
+      if (w === "-s") value = rest[k + 1];
+      else if (w.startsWith("-s")) value = w.slice(2);
+      else return true;
+    } else continue;
+    if (value === undefined || !GIT_STRATEGIES.has(value)) return true;
+  }
+  return false;
+}
+
 // What one git call does that the rules allow by the subcommand's name alone.
 // `runs`: whether this git is a program that runs (see gitProblem); gitConfigTouch asks only then.
 function gitCallProblem(call: GitCall, exists?: (word: string) => boolean, more = false, runs = true): string | undefined {
@@ -1545,6 +1578,7 @@ function gitCallProblem(call: GitCall, exists?: (word: string) => boolean, more 
   const longOf = (w: string, names: string[]) => names.some((l) => w.split("=")[0].length > 4 && l.startsWith(w.split("=")[0]));
   const runners = sub === "rebase" ? ["--interactive", "--edit-todo", "--exec"] : sub === "difftool" ? ["--extcmd"] : [];
   if ((sub === "rebase" || sub === "difftool") && rest.some((w) => /^-[a-zA-Z]*[xi]/.test(w) || longOf(w, runners))) return `git ${sub} with -x or -i runs a command or an editor`;
+  if (strategyUnknown(sub, rest)) return `git ${sub} names a merge strategy git does not build in: git runs it as \`git merge-<name>\`, an alias or a program on PATH`;
   if (sub === "pull" && rest.some((w) => /^--rebase=(i|interactive)$/.test(w) || (longOf(w, ["--rebase"]) && /=(i|interactive)$/.test(w)))) return "git pull --rebase=interactive runs an editor";
   const keyed = GIT_KEYED_OPTIONS[sub] ?? [];
   const short = rest.find((w) => abbreviates(w, keyed) && !keyed.includes(w.split("=")[0]));

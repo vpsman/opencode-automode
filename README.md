@@ -156,7 +156,9 @@ For each shell tool call:
    - **git**: any global option outside a short list (`-C`, a few harmless `-c` keys,
      `--no-pager`, ...) asks, as does any abbreviation of `--upload-pack`, `--receive-pack`,
      `--exec` or `--open-files-in-pager`, `git grep -O`, `git submodule foreach`,
-     `git bisect run`, `git rebase -x`/`-i`, and a shortened spelling of an option the rules
+     `git bisect run`, `git rebase -x`/`-i`, a merge strategy git does not build in
+     (`-s`/`--strategy` of merge, rebase, pull, cherry-pick and revert, which git runs as
+     `git merge-<name>`), and a shortened spelling of an option the rules
      look for (`--har` for `--hard`, `--forc`, `--del`). Destructive git asks in every
      spelling git accepts: short options in clusters (`checkout -qf`, `branch -df`),
      `switch -f`, `--discard-changes` and `-C`, `checkout -B`, a `checkout` operand that

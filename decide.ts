@@ -58,7 +58,7 @@ import { TEMP_CODE_CACHES, findGitEntries, gitArgs, Scan, gitEnv, gitReadsElsewh
 import { canonical, type Printed } from "./canon.ts";
 import { PathWalkError, PWD_LEAD, fetchDestination, functionNames, pathFinds, pathHas, procRelative, runsItsWords, tempDirs, unseenWriter } from "./guard.ts";
 import { bentEnv, bentPath, gitOnlyReads, runsAnyProgram, runsProjectCode } from "./guard.ts";
-import { abbreviates, allCommands, arithmeticAssignments, braceWords, expandNames, globMatcher, secondNames, expandWord, gitMessageWords, EDITOR_ASSIGNMENT, editorCommand, programs, withoutGlobals, alsoByName, argvGuards, dangerousName, envAssignmentsOk, expansionProblem, gitCall, gitProblem, inputReads, landing, linkedReads, literalTargets, located, physical, placedReads, present, cdTo, type Place, type Places, observer, protectedNameIn, runtimeReads, single, stricter, strict, strictCommands, textGuards, tilde, tildeMismatch, unmodelled, writesOf, writtenBy, type Single, type StrictCommand, getopt, GIT_OPTIONS, lastOf, type Getopt, unreadableGlob, withoutExpansions } from "./guard.ts";
+import { abbreviates, allCommands, strategyUnknown, arithmeticAssignments, braceWords, expandNames, globMatcher, secondNames, expandWord, gitMessageWords, EDITOR_ASSIGNMENT, editorCommand, programs, withoutGlobals, alsoByName, argvGuards, dangerousName, envAssignmentsOk, expansionProblem, gitCall, gitProblem, inputReads, landing, linkedReads, literalTargets, located, physical, placedReads, present, cdTo, type Place, type Places, observer, protectedNameIn, runtimeReads, single, stricter, strict, strictCommands, textGuards, tilde, tildeMismatch, unmodelled, writesOf, writtenBy, type Single, type StrictCommand, getopt, GIT_OPTIONS, lastOf, type Getopt, unreadableGlob, withoutExpansions } from "./guard.ts";
 
 export type Effect = "allow" | "ask" | "deny";
 
@@ -2487,6 +2487,7 @@ export function gitOnlyRead(command: string): { cmds: string[][]; quoted: boolea
     const refused = GIT_SHORT_REFUSED[call.sub ?? ""];
     // The text of a message is no option, whatever it spells (gitMessageWords).
     const messages = new Set(gitMessageWords(argv.slice(1)).map((m) => m.at - (argv.length - 1 - call.rest.length)));
+    if (strategyUnknown(call.sub ?? "", call.rest, messages)) return false;
     return !call.rest.some((w, k) => !messages.has(k) && ((refused?.test(w) && !w.startsWith("--")) || abbreviates(w, GIT_FILE_OPTIONS)));
   });
   if (!ok || !cmds.some(({ argv }) => argv.includes("git"))) return undefined;

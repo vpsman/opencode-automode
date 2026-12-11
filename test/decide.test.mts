@@ -6774,6 +6774,18 @@ describe("r4 B7", () => {
     ], one, (reason) => assert.match(reason, /ask rule/));
     b7Each("review 10", "ask", ["wget h.invalid:AGENTS.md", "wget -q h.invalid:sub/f.txt"], one, (reason) => assert.match(reason, /without a scheme/));
     b7Each("review 10", "allow", ["curl -H 'Accept: text/plain' https://h.invalid/", "wget -q localhost:8080", "wget -q localhost:8080/f.txt", "wget -q h.invalid/f.txt"], one);
+    // Council project review 10 (Opus, round 6): a merge strategy git does not build in runs
+    // `git merge-<name>` (an alias or a program on PATH), and a rebase keeps its name for the
+    // user's `--continue`. Such a call asks and is no git-only call; git's own strategies are.
+    const strategies = [
+      "git rebase -s evil main", "git rebase --strategy=evil main", "git rebase --strat evil main", "git rebase -qs evil main", "git rebase -s ORT main",
+      "git merge -s evil side", "git merge --strategy evil side", "git merge -sF.env plain", "git pull -s evil", "git cherry-pick --strategy evil HEAD~1", "git revert --str=evil HEAD",
+    ];
+    b7Each("review 10", "ask", strategies, one, (reason) => assert.match(reason, /merge strategy git does not build in/));
+    for (const c of strategies) test(`review 10: not git-only: ${c}`, () => assert.ok(!gitOnly(c)));
+    const builtIn = ["git rebase -s ort main", "git rebase -sours main", "git rebase --strategy=recursive -X theirs main", "git merge -s ours side", "git merge -s resolve side", "git pull -s subtree", "git cherry-pick --strategy=ort HEAD~1", "git cherry-pick -s HEAD~1", "git revert -s HEAD"];
+    b7Each("review 10", "allow", builtIn, one);
+    for (const c of builtIn) test(`review 10: git-only: ${c}`, () => assert.ok(gitOnly(c)));
   });
 
   describe("B7-7: writes judged where they land", () => {
@@ -8148,7 +8160,7 @@ describe("r4 B9", () => {
       "git config -f.env --list", "git config -lf.env", "git fmt-merge-msg -F.env", "git -C src tag -F../.env v9",
     ], one);
     // A letter that takes a value of its own ends the cluster: the rest is that value.
-    b7Each("B9-3", ["allow", "classify"], ["git tag -mF.env v9", "git tag -uF.env -m x v9", "git notes add -mF.env", "git merge -mF.env plain", "git merge -sF.env plain", "git tag -l", "git config --list", "git config -l"], one);
+    b7Each("B9-3", ["allow", "classify"], ["git tag -mF.env v9", "git tag -uF.env -m x v9", "git notes add -mF.env", "git merge -mF.env plain", "git tag -l", "git config --list", "git config -l"], one);
   });
 
   describe("B9-4: every file an include names, whatever its condition", () => {
