@@ -127,6 +127,8 @@ async function call(host: Host, command: string, o: { shell?: string; env?: Reco
 }
 const list = (env: Record<string, string | undefined>, name: string) => (env[name] ?? "").split(SEP).filter(Boolean);
 const wrapped = (shell: { shell: string }) => shell.shell === path.join(ROOT, "sandbox", "bin", "bash");
+// A shell left as it is, for its prompt: after a first line opencode always asks for (round 43).
+const asWritten = (command: string) => `true automode\n${command}`;
 
 before(() => {
   fs.mkdirSync(project);
@@ -1187,6 +1189,29 @@ describe("r3 18/36: calls that run at the same time", () => {
     const p = await whole(host, PUSH, { sessionID: "r38-subagent" });
     assert.equal(p.permission.effect, "ask", p.permission.message);
   });
+  test("review 10: a shell left as it is begins with a command, so opencode always asks for it", async () => {
+    // (Round 43, Sol: opencode asks nothing for a call in which it finds no command, `cd src >
+    // .git/config`, and such a shell, left as it is for its prompt, ran without one.)
+    const host = await start({ useClassifier: false });
+    // (And Opus: a call of declarations alone, `export -p`, which prints the whole environment.)
+    for (const command of ["cd . > .git/r43-config", "> .git/r43-config", "R43=1 > .git/r43-config", "git checkout main && npm test", "export -p", "declare -p", "typeset -p", "readonly -p", "export"]) {
+      const { shell, permission } = await call(host, command, { sessionID: "r43" });
+      assert.notEqual(permission.effect, "allow", command);
+      assert.equal(shell.command, asWritten(command), command);
+      assert.equal(shell.shell, "/bin/bash", command);
+    }
+    assert.ok(!fs.existsSync(path.join(project, ".git/r43-config")));
+    // Allowed: run as judged, in the sandbox, and as written.
+    const allowed = await call(host, "ls", { sessionID: "r43" });
+    assert.equal(allowed.permission.effect, "allow");
+    assert.equal(allowed.shell.command, "ls");
+    assert.ok(wrapped(allowed.shell));
+    // The sandbox off: the printed text, with no line before it.
+    const off = await start({ useClassifier: false, sandbox: false });
+    const plain = await call(off, "ls", { sessionID: "r43-off" });
+    assert.equal(plain.permission.effect, "allow");
+    assert.equal(plain.shell.command, "ls");
+  });
   test("review 10: a command whose shell has not come yet keeps its place while 200 others are decided", async () => {
     // (Round 40, Opus: the commands waiting for their shell were bounded at 200, oldest first,
     // and a shell that came after found none: no marker, and its call asked.)
@@ -1513,7 +1538,7 @@ describe("r3 37: which shells are wrapped", () => {
         assert.equal(permission.effect, "ask", command);
         assert.match(permission.message, /shell here is dash.*bash/s, command);
         assert.equal(shell.shell, sh, "the shell is left as it is");
-        assert.equal(shell.command, command);
+        assert.equal(shell.command, asWritten(command));
         assert.equal(shell.env.AUTOMODE_COMMAND, undefined);
       }
     });
@@ -1663,7 +1688,7 @@ describe("r4 16: what was judged is what runs", () => {
     const { shell, permission } = await call(await start({ sandbox: false }), "ls", { shell: "/usr/bin/zsh" });
     assert.equal(permission.effect, "ask");
     assert.match(permission.message, /could not be handed the text that was judged/);
-    assert.equal(shell.command, "ls");
+    assert.equal(shell.command, asWritten("ls"));
   });
   test("with the sandbox off an allow asks when no shell came for it", async () => {
     const { permission } = await call(await start({ sandbox: false }), "ls", { noShell: true });
@@ -1673,7 +1698,7 @@ describe("r4 16: what was judged is what runs", () => {
     const command = "sudo  ls  # x";
     const { shell, permission } = await call(await start({ sandbox: false }), command);
     assert.equal(permission.effect, "ask");
-    assert.equal(shell.command, command);
+    assert.equal(shell.command, asWritten(command));
   });
   // Found by the round 4 cross-check (both reading reviews): with the sandbox off, a call whose
   // first shell was handed the printed text stayed allowed when a later shell for the same
@@ -1694,7 +1719,7 @@ describe("r4 16: what was judged is what runs", () => {
       await host.tool({ tool: "shell", sessionID: other.sessionID, messageID: "m9", id: "u2", input: { command } });
       const second = newShell(other.shell);
       await host.shell(second);
-      assert.equal(second.command, command, "the second shell is left as written");
+      assert.equal(second.command, asWritten(command), "the second shell is left as written");
       const permission: any = { sessionID: "s1", action: "shell", resources: [command], source: { type: "tool", messageID: "m9", id: "u1" }, effect: "allow" };
       await host.permission(permission);
       assert.equal(permission.effect, "ask", permission.message);
@@ -1731,7 +1756,7 @@ describe("r4 37: the hooks in another order than opencode 2.2.7's", () => {
       const shell = newShell();
       await host.shell(shell);
       assert.equal(shell.shell, "/bin/bash");
-      assert.equal(shell.command, command);
+      assert.equal(shell.command, asWritten(command));
       assert.equal(shell.env.AUTOMODE_COMMAND, undefined);
     });
     test(`${mode}: the shell is created before the tool hook: left alone, and the allow asks`, async () => {
@@ -1739,7 +1764,7 @@ describe("r4 37: the hooks in another order than opencode 2.2.7's", () => {
       const shell = newShell();
       await host.shell(shell);
       assert.equal(shell.shell, "/bin/bash");
-      assert.equal(shell.command, command);
+      assert.equal(shell.command, asWritten(command));
       await host.tool({ tool: "shell", sessionID: "s1", messageID: "m7", id: "o2", input: { command } });
       const permission = await evaluate(host, "o2");
       assert.equal(permission.effect, "ask", permission.message);
@@ -2225,7 +2250,7 @@ describe("r4 sixth pass: a local push with a hook, push hooks under a relative h
           assert.match(permission.message, /would be allowed/, c.command);
           assert.match(permission.message, c.says, c.command);
           assert.ok(!wrapped(shell), `${c.command} is left unwrapped`);
-          assert.equal(shell.command, c.command, "the shell's command is left as it is");
+          assert.equal(shell.command, asWritten(c.command), "the shell's command is left as it is");
           assert.equal(shell.env.CDPATH, c.shell, "the variable is the session's own, and stays");
           // A call with no cd in it is none of its business: `git -C` is a chdir.
           for (const other of ["ls", "git -C src status"]) {
@@ -2322,7 +2347,7 @@ describe("r4 sixth pass: a local push with a hook, push hooks under a relative h
           assert.equal(permission.effect, "ask", `${name}, sandbox ${sandbox}: ${command}`);
           assert.match(permission.message, new RegExp(`would be allowed .*its shell inherits ${name}\\b`), `${name}: ${command}`);
           assert.ok(!wrapped(shell), `${name}: ${command} is left unwrapped`);
-          assert.equal(shell.command, command, `${name}: the shell's command is left as it is`);
+          assert.equal(shell.command, asWritten(command), `${name}: the shell's command is left as it is`);
           // The user's own setting: it is not dropped.
           for (const [key, value] of Object.entries(env)) assert.equal(shell.env[key], value, `${name}: ${key} stays in the shell`);
         }
@@ -2464,7 +2489,7 @@ describe("r4 sixth pass: a local push with a hook, push hooks under a relative h
           assert.equal(permission.effect, "ask", `${name}, sandbox ${sandbox}: ${command}`);
           assert.match(permission.message, new RegExp(`would be allowed .*its shell does not inherit ${name}\\b`), `${name}: ${command}`);
           assert.ok(!wrapped(shell), `${name}: ${command} is left unwrapped`);
-          assert.equal(shell.command, command, `${name}: the shell's command is left as it is`);
+          assert.equal(shell.command, asWritten(command), `${name}: the shell's command is left as it is`);
         }
         // A call with no git command is none of its business.
         const other = await call(host, "ls", { env: { [name]: undefined }, sessionID: sid(`gitenv-lacks-${name}-${sandbox}`) });

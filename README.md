@@ -1086,6 +1086,13 @@ message), which is why pushes and ssh use deterministic rules instead.
   read-only before it exists. A sandboxed command that creates one is detected at the next
   decision (auto-allow pauses and the prompt names the file), but opencode may have loaded it
   by then. If you do not use project-level config, set `OPENCODE_DISABLE_PROJECT_CONFIG=1`.
+- **opencode's experimental flags.** With opencode's `machines` flag on (off in releases; on in
+  its local and dev builds, or set by `OPENCODE_FLAGS` or `experimental.machines`), a session
+  has a working directory of its own and a file tool's path is relative to it, or names
+  another machine (`gpu:/work/x`): the plugin reads a file tool's path in the project, so it
+  may check another file than the one the tool works on. Code Mode (`full_codemode`) asks
+  permissions for the calls a script makes under the script's own tool call. Neither is
+  supported; leave them off where calls are auto-allowed.
 - **Planted git files in a git-only call.** A tool call that gets a writable `.git` can
   create `commondir`, `config.worktree`, a `worktrees/` entry, or the state of a rebase,
   merge, cherry-pick, revert, am or bisect that the call's own commands do not explain,
@@ -1165,4 +1172,5 @@ message), which is why pushes and ssh use deterministic rules instead.
   included (a `BASH_ENV` you keep is a file bash runs before every command).
 - **The model** reads a window of the command, not all of it; the rules read all of it.
 - **What you approve** in a prompt is not sandboxed, and runs as the agent issued it, not as
-  the printed text.
+  the printed text, after a first line `true automode`, which does nothing: opencode asks for
+  no command in which it finds none (`cd src > file`), and the line makes it always ask.

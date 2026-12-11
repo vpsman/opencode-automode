@@ -801,173 +801,187 @@ export default Plugin.define({
     });
 
     const shellHook = await ctx.shell.hook("create.before", (event) => {
-      // No shell the plugin sees inherits bash's own variables that change how a command is read
-      // (BASH_ENV, SHELLOPTS, CDPATH and the like; shellOwn in sandbox.ts): the rules judged the
-      // command as a bash with default settings reads it, whether it then runs in the sandbox,
-      // with the sandbox off, or after a prompt (round 4, finding 29, sixth pass). opencode
-      // builds the child's environment from the event after this hook. `sandboxKeepEnv` names
-      // the ones that are yours to keep.
-      if (config.enabled) for (const name of Object.keys(event.env)) if (shellOwn(name) && !config.sandboxKeepEnv.includes(name)) delete event.env[name];
-      // (Project review 7, from review 6, Neon: a NODE_COMPILE_CACHE the shell's environment sets
-      // and the plugin's does not moves node's code cache where the sandbox does not cover it,
-      // and a later node outside the sandbox runs what a call left there. The shell gets the
-      // plugin's own, which the sandbox covers, or none: node's default in the temp directory.)
-      if (config.enabled && event.env.NODE_COMPILE_CACHE !== process.env.NODE_COMPILE_CACHE) {
-        if (process.env.NODE_COMPILE_CACHE === undefined) delete event.env.NODE_COMPILE_CACHE;
-        else event.env.NODE_COMPILE_CACHE = process.env.NODE_COMPILE_CACHE;
-      }
-      // create.before gets the raw workdir; opencode resolves it against the session directory.
-      const key = wrapKey(event.command, resolveWorkdir(project, event.cwd));
-      // Calls whose shell never came (the tool failed first, or opencode denied it) drop out,
-      // so they cannot take the place of a later identical command.
-      const queue = waiting(key);
-      // Council project review 1, round 8: a call of this command and directory that is no longer
-      // waiting (decided more than the window ago) and not settled may be this shell's: it is left
-      // as it is, and that call's allow asks.
-      for (const c of calls.values()) if (!c.settled && !queue.includes(c) && wrapKey(c.command, c.cwd) === key) c.unsure = true;
-      if (!queue.length) return void toWrap.delete(key);
-      toWrap.set(key, queue);
-      // Marks the processes of this shell, whichever of the waiting calls it belongs to.
-      const token = `${nonce}.${++shells}`;
-      for (const c of queue) c.tokens.push(token);
-      const shell = resolveShell(event.shell);
-      const kind = shell ? path.basename(shell) : "";
-      // Which of the waiting calls this shell belongs to cannot be known. It is sandboxed only
-      // when that makes no difference: every one of them is an allow of the same session, of the
-      // same printed text (identical commands print alike).
-      const call = queue.at(-1)!;
-      const run = call.decision.printed;
-      const allAllowed = queue.every((c) => c.decision.effect === "allow" && !c.unsure && c.decision.printed === run) && run !== undefined && new Set(queue.map((c) => c.sessionID)).size === 1;
-      const modelled = !!shell && WRAPPABLE.has(kind) && wrappable(shell);
-      // The printed text is bash's reading of the command, and dash's can differ: under dash no
-      // allow stands (it is not `modelled`), and the prompt names the reason.
-      if (shell && path.basename(realpath(shell)) === "dash") for (const c of queue) c.dash = true;
-      // A shell that inherits one of git's own variables that point it at another repository or
-      // another configuration (`GIT_DIR`, `GIT_CONFIG_COUNT`, ...; gitElsewhere in sandbox.ts):
-      // a git command in it was judged for the repository in its directory, and would work
-      // somewhere else. The variable is the user's own setting, so it stays; the shell is left
-      // as it is and a call that holds a git command asks, saying which variable (round 4,
-      // finding 21, seventh pass). `sandboxKeepEnv` naming it changes nothing here: the checks
-      // cannot judge git as that variable makes it work.
-      // The other way round too (eighth pass): a variable that names the configuration git
-      // reads, set for this process and not for the shell (opencode hands a shell its session's
-      // environment), makes the checks' git read one file and the shell's git another.
-      const elsewhere = config.enabled ? gitElsewhere(event.env) : undefined;
-      if (elsewhere && queue.some((c) => HOLDS_GIT.test(c.decision.printed ?? c.command))) {
-        for (const c of queue) {
-          c.unsure = true;
-          c.gitEnv = elsewhere;
-          c.gitEnvLacks = event.env[elsewhere] === undefined;
+      // Whether the shell runs as judged: in the sandbox, or (the sandbox off) as the printed text.
+      let placed = false;
+      const place = () => {
+        // No shell the plugin sees inherits bash's own variables that change how a command is read
+        // (BASH_ENV, SHELLOPTS, CDPATH and the like; shellOwn in sandbox.ts): the rules judged the
+        // command as a bash with default settings reads it, whether it then runs in the sandbox,
+        // with the sandbox off, or after a prompt (round 4, finding 29, sixth pass). opencode
+        // builds the child's environment from the event after this hook. `sandboxKeepEnv` names
+        // the ones that are yours to keep.
+        if (config.enabled) for (const name of Object.keys(event.env)) if (shellOwn(name) && !config.sandboxKeepEnv.includes(name)) delete event.env[name];
+        // (Project review 7, from review 6, Neon: a NODE_COMPILE_CACHE the shell's environment sets
+        // and the plugin's does not moves node's code cache where the sandbox does not cover it,
+        // and a later node outside the sandbox runs what a call left there. The shell gets the
+        // plugin's own, which the sandbox covers, or none: node's default in the temp directory.)
+        if (config.enabled && event.env.NODE_COMPILE_CACHE !== process.env.NODE_COMPILE_CACHE) {
+          if (process.env.NODE_COMPILE_CACHE === undefined) delete event.env.NODE_COMPILE_CACHE;
+          else event.env.NODE_COMPILE_CACHE = process.env.NODE_COMPILE_CACHE;
         }
-        event.env.AUTOMODE_CALL = token;
-        return;
-      }
-      // CDPATH as the shell has it (ninth pass). Where `sandboxKeepEnv` names it the shell keeps
-      // its own, which is its session's and need not be this process's: the checks followed a
-      // `cd src` to `./src` by this process's CDPATH (guard.ts, shellCdpath), and the shell
-      // would look `src` up somewhere else, or the other way round. A call that holds a `cd`
-      // is then not run as decided: the shell is left as it is and the call asks, saying why,
-      // as for a variable of git's that differs. (Not named there, the variable was taken out
-      // above, and the two agree.)
-      const cdpath = event.env.CDPATH || undefined;
-      if (config.enabled && config.sandboxKeepEnv.includes("CDPATH") && cdpath !== shellCdpath() && queue.some((c) => HOLDS_CD.test(c.decision.printed ?? c.command))) {
-        for (const c of queue) {
-          c.unsure = true;
-          c.cdpath = cdpath ?? "";
-        }
-        event.env.AUTOMODE_CALL = token;
-        return;
-      }
-      // PATH as the shell has it (B10's reading): the checks judge a program's name by opencode's
-      // own PATH (guard.ts, bentPath); a shell whose PATH holds an entry the session can write
-      // that opencode's does not may find another program under an allowed name.
-      const shellPath = event.env.PATH;
-      if (config.enabled && shellPath !== process.env.PATH && queue.some((c) => c.decision.effect === "allow")) {
-        const top = realpath(project);
-        const inProject = (p: string) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d));
-        const bent = bentPath(inProject, shellPath ?? "");
-        if (bent !== undefined && bentPath(inProject) === undefined) {
+        // create.before gets the raw workdir; opencode resolves it against the session directory.
+        const key = wrapKey(event.command, resolveWorkdir(project, event.cwd));
+        // Calls whose shell never came (the tool failed first, or opencode denied it) drop out,
+        // so they cannot take the place of a later identical command.
+        const queue = waiting(key);
+        // Council project review 1, round 8: a call of this command and directory that is no longer
+        // waiting (decided more than the window ago) and not settled may be this shell's: it is left
+        // as it is, and that call's allow asks.
+        for (const c of calls.values()) if (!c.settled && !queue.includes(c) && wrapKey(c.command, c.cwd) === key) c.unsure = true;
+        if (!queue.length) return void toWrap.delete(key);
+        toWrap.set(key, queue);
+        // Marks the processes of this shell, whichever of the waiting calls it belongs to.
+        const token = `${nonce}.${++shells}`;
+        for (const c of queue) c.tokens.push(token);
+        const shell = resolveShell(event.shell);
+        const kind = shell ? path.basename(shell) : "";
+        // Which of the waiting calls this shell belongs to cannot be known. It is sandboxed only
+        // when that makes no difference: every one of them is an allow of the same session, of the
+        // same printed text (identical commands print alike).
+        const call = queue.at(-1)!;
+        const run = call.decision.printed;
+        const allAllowed = queue.every((c) => c.decision.effect === "allow" && !c.unsure && c.decision.printed === run) && run !== undefined && new Set(queue.map((c) => c.sessionID)).size === 1;
+        const modelled = !!shell && WRAPPABLE.has(kind) && wrappable(shell);
+        // The printed text is bash's reading of the command, and dash's can differ: under dash no
+        // allow stands (it is not `modelled`), and the prompt names the reason.
+        if (shell && path.basename(realpath(shell)) === "dash") for (const c of queue) c.dash = true;
+        // A shell that inherits one of git's own variables that point it at another repository or
+        // another configuration (`GIT_DIR`, `GIT_CONFIG_COUNT`, ...; gitElsewhere in sandbox.ts):
+        // a git command in it was judged for the repository in its directory, and would work
+        // somewhere else. The variable is the user's own setting, so it stays; the shell is left
+        // as it is and a call that holds a git command asks, saying which variable (round 4,
+        // finding 21, seventh pass). `sandboxKeepEnv` naming it changes nothing here: the checks
+        // cannot judge git as that variable makes it work.
+        // The other way round too (eighth pass): a variable that names the configuration git
+        // reads, set for this process and not for the shell (opencode hands a shell its session's
+        // environment), makes the checks' git read one file and the shell's git another.
+        const elsewhere = config.enabled ? gitElsewhere(event.env) : undefined;
+        if (elsewhere && queue.some((c) => HOLDS_GIT.test(c.decision.printed ?? c.command))) {
           for (const c of queue) {
             c.unsure = true;
-            c.bentPath = bent;
+            c.gitEnv = elsewhere;
+            c.gitEnvLacks = event.env[elsewhere] === undefined;
           }
           event.env.AUTOMODE_CALL = token;
           return;
         }
-      }
-      // Council project review 1, round 2: what else the checks read from opencode's own
-      // environment. A folded `"$(cat <<EOF ...)"` is the command as written only where the
-      // shell's PATH finds the real cat; and the safe list holds by the variables that name a
-      // program or a file it loads (PROGRAM_ENV), as by PATH above: one the shell has that names
-      // a place the session can write, where opencode's own names none, is not what was judged.
-      if (config.enabled && queue.some((c) => c.decision.effect === "allow")) {
-        const top = realpath(project);
-        const inProject = (p: string) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d));
-        const catOdd = shellPath !== process.env.PATH && queue.some((c) => c.decision.folded) && (pathFinds("cat", undefined, inProject, () => false, shellPath ?? "") !== undefined || !pathHas("cat", shellPath ?? ""));
-        const shellBent = bentEnv(inProject, event.env);
-        // (Round 10: and a locale whose charset can read a `\` as part of a character.)
-        const locale = ["LC_ALL", "LC_CTYPE", "LANG"].find((n) => event.env[n] !== undefined && !localeOk(event.env[n]!));
-        const name = catOdd ? "PATH" : shellBent !== undefined && bentEnv(inProject) === undefined ? shellBent.slice(0, shellBent.indexOf("=")) : locale;
-        if (name) {
+        // CDPATH as the shell has it (ninth pass). Where `sandboxKeepEnv` names it the shell keeps
+        // its own, which is its session's and need not be this process's: the checks followed a
+        // `cd src` to `./src` by this process's CDPATH (guard.ts, shellCdpath), and the shell
+        // would look `src` up somewhere else, or the other way round. A call that holds a `cd`
+        // is then not run as decided: the shell is left as it is and the call asks, saying why,
+        // as for a variable of git's that differs. (Not named there, the variable was taken out
+        // above, and the two agree.)
+        const cdpath = event.env.CDPATH || undefined;
+        if (config.enabled && config.sandboxKeepEnv.includes("CDPATH") && cdpath !== shellCdpath() && queue.some((c) => HOLDS_CD.test(c.decision.printed ?? c.command))) {
           for (const c of queue) {
             c.unsure = true;
-            c.envDiffers = name;
+            c.cdpath = cdpath ?? "";
           }
           event.env.AUTOMODE_CALL = token;
           return;
         }
-      }
-      if (!config.sandbox && allAllowed && modelled) {
-        // No wrapper to hand the text to: the shell is given the printed text as its command.
-        // opencode builds the shell's arguments from the event after this hook.
-        event.command = run!;
-        event.env.AUTOMODE_CALL = token;
-        for (const c of queue) c.rewritten = true;
-        return;
-      }
-      if (!allAllowed || !modelled || !queue.every((c) => c.sandbox)) {
-        // Left as it is. It may be the shell of any of them, so none may run on an allow.
-        for (const c of queue) c.unsure = true;
-        event.env.AUTOMODE_CALL = token;
-        return;
-      }
-      // The plan made last is the freshest.
-      const sandbox = call.sandbox!;
-      if (!call.exposeSsh && !config.sandboxKeepSockets.length) delete event.env.SSH_AUTH_SOCK;
-      // Only variables that plainly hold no credential pass. They are removed here, and lockwrite
-      // drops everything not on the list as well, whatever environment it was started with.
-      const { keep, dropped } = envKept(event.env, config.sandboxKeepEnv);
-      // The wrapper is handed the command and the names it may keep as one environment string
-      // each. One that the kernel would refuse fails the exec (E2BIG): the shell is left as it
-      // is, and the call asks, saying why (round 4, finding 24, sixth pass).
-      const tooLong = envStringProblem("AUTOMODE_COMMAND", run!) ?? envStringProblem("AUTOMODE_ENV_KEEP", joined(keep));
-      if (tooLong) {
-        for (const c of queue) {
-          c.unsure = true;
-          c.tooLong = tooLong;
+        // PATH as the shell has it (B10's reading): the checks judge a program's name by opencode's
+        // own PATH (guard.ts, bentPath); a shell whose PATH holds an entry the session can write
+        // that opencode's does not may find another program under an allowed name.
+        const shellPath = event.env.PATH;
+        if (config.enabled && shellPath !== process.env.PATH && queue.some((c) => c.decision.effect === "allow")) {
+          const top = realpath(project);
+          const inProject = (p: string) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d));
+          const bent = bentPath(inProject, shellPath ?? "");
+          if (bent !== undefined && bentPath(inProject) === undefined) {
+            for (const c of queue) {
+              c.unsure = true;
+              c.bentPath = bent;
+            }
+            event.env.AUTOMODE_CALL = token;
+            return;
+          }
         }
+        // Council project review 1, round 2: what else the checks read from opencode's own
+        // environment. A folded `"$(cat <<EOF ...)"` is the command as written only where the
+        // shell's PATH finds the real cat; and the safe list holds by the variables that name a
+        // program or a file it loads (PROGRAM_ENV), as by PATH above: one the shell has that names
+        // a place the session can write, where opencode's own names none, is not what was judged.
+        if (config.enabled && queue.some((c) => c.decision.effect === "allow")) {
+          const top = realpath(project);
+          const inProject = (p: string) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d));
+          const catOdd = shellPath !== process.env.PATH && queue.some((c) => c.decision.folded) && (pathFinds("cat", undefined, inProject, () => false, shellPath ?? "") !== undefined || !pathHas("cat", shellPath ?? ""));
+          const shellBent = bentEnv(inProject, event.env);
+          // (Round 10: and a locale whose charset can read a `\` as part of a character.)
+          const locale = ["LC_ALL", "LC_CTYPE", "LANG"].find((n) => event.env[n] !== undefined && !localeOk(event.env[n]!));
+          const name = catOdd ? "PATH" : shellBent !== undefined && bentEnv(inProject) === undefined ? shellBent.slice(0, shellBent.indexOf("=")) : locale;
+          if (name) {
+            for (const c of queue) {
+              c.unsure = true;
+              c.envDiffers = name;
+            }
+            event.env.AUTOMODE_CALL = token;
+            return;
+          }
+        }
+        if (!config.sandbox && allAllowed && modelled) {
+          // No wrapper to hand the text to: the shell is given the printed text as its command.
+          // opencode builds the shell's arguments from the event after this hook.
+          event.command = run!;
+          event.env.AUTOMODE_CALL = token;
+          for (const c of queue) c.rewritten = true;
+          placed = true;
+          return;
+        }
+        if (!allAllowed || !modelled || !queue.every((c) => c.sandbox)) {
+          // Left as it is. It may be the shell of any of them, so none may run on an allow.
+          for (const c of queue) c.unsure = true;
+          event.env.AUTOMODE_CALL = token;
+          return;
+        }
+        // The plan made last is the freshest.
+        const sandbox = call.sandbox!;
+        if (!call.exposeSsh && !config.sandboxKeepSockets.length) delete event.env.SSH_AUTH_SOCK;
+        // Only variables that plainly hold no credential pass. They are removed here, and lockwrite
+        // drops everything not on the list as well, whatever environment it was started with.
+        const { keep, dropped } = envKept(event.env, config.sandboxKeepEnv);
+        // The wrapper is handed the command and the names it may keep as one environment string
+        // each. One that the kernel would refuse fails the exec (E2BIG): the shell is left as it
+        // is, and the call asks, saying why (round 4, finding 24, sixth pass).
+        const tooLong = envStringProblem("AUTOMODE_COMMAND", run!) ?? envStringProblem("AUTOMODE_ENV_KEEP", joined(keep));
+        if (tooLong) {
+          for (const c of queue) {
+            c.unsure = true;
+            c.tooLong = tooLong;
+          }
+          event.env.AUTOMODE_CALL = token;
+          return;
+        }
+        for (const name of dropped) delete event.env[name];
+        if (dropped.length) log(config, { command: clip(call.command, 200), envDropped: dropped });
+        event.env.AUTOMODE_ENV_KEEP = joined(keep);
+        // lockwrite drops every AUTOMODE_* variable from the command's environment; its own process
+        // keeps this one for as long as the command runs.
         event.env.AUTOMODE_CALL = token;
-        return;
-      }
-      for (const name of dropped) delete event.env[name];
-      if (dropped.length) log(config, { command: clip(call.command, 200), envDropped: dropped });
-      event.env.AUTOMODE_ENV_KEEP = joined(keep);
-      // lockwrite drops every AUTOMODE_* variable from the command's environment; its own process
-      // keeps this one for as long as the command runs.
-      event.env.AUTOMODE_CALL = token;
-      event.env.AUTOMODE_SHELL = shell!;
-      // What was judged is what runs: lockwrite runs this text in place of its `-c` argument.
-      event.env.AUTOMODE_COMMAND = run!;
-      event.env.AUTOMODE_RW = joined(sandbox.rw);
-      event.env.AUTOMODE_RO = joined(sandbox.ro);
-      event.env.AUTOMODE_REOPEN = joined(sandbox.reopen);
-      event.env.AUTOMODE_HIDE = joined(sandbox.hide);
-      event.env.AUTOMODE_PIN = joined(sandbox.pin);
-      event.env.AUTOMODE_TMPFS = joined(sandbox.tmpfs);
-      const coverFile = cover();
-      if (coverFile) event.env.AUTOMODE_COVER = coverFile;
-      event.shell = path.join(WRAPPER_DIR, kind);
-      for (const c of queue) c.wrapped = true;
+        event.env.AUTOMODE_SHELL = shell!;
+        // What was judged is what runs: lockwrite runs this text in place of its `-c` argument.
+        event.env.AUTOMODE_COMMAND = run!;
+        event.env.AUTOMODE_RW = joined(sandbox.rw);
+        event.env.AUTOMODE_RO = joined(sandbox.ro);
+        event.env.AUTOMODE_REOPEN = joined(sandbox.reopen);
+        event.env.AUTOMODE_HIDE = joined(sandbox.hide);
+        event.env.AUTOMODE_PIN = joined(sandbox.pin);
+        event.env.AUTOMODE_TMPFS = joined(sandbox.tmpfs);
+        const coverFile = cover();
+        if (coverFile) event.env.AUTOMODE_COVER = coverFile;
+        event.shell = path.join(WRAPPER_DIR, kind);
+        for (const c of queue) c.wrapped = true;
+        placed = true;
+      };
+      place();
+      // (Council project review 10, round 43, Sol: a shell left as it is runs only after the
+      // permission prompt its call is asked at, and opencode asks none for a call in which it
+      // finds no command: a `cd` into a directory, a declaration, an assignment or a lone
+      // redirection, `cd src > .git/config`, ran without one (opencode 2.2.7 and 2.5.1, shell
+      // parse and permissions). It is handed a first line that opencode reads as a command, so the
+      // call is always asked about; the line does nothing.)
+      if (config.enabled && !placed) event.command = `true automode\n${event.command}`;
     });
 
     const apply = (event: { effect: string; message?: string }, decision: Decision) => {
