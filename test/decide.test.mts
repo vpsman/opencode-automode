@@ -9435,3 +9435,28 @@ test("review 10: an include file in an allowedPaths directory is one the session
     fs.rmSync(allowed, { recursive: true, force: true });
   }
 });
+
+// Council project review 10, round 18 (Sol): an entry of PATH that goes through a link and then
+// `..` is followed as the kernel follows it, so a program there that leads into the project is
+// found where bash finds it.
+test("review 10: PATH through a link before .. finds the program bash runs", () => {
+  const f = b8Fixture("r18-path-");
+  const h = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "r18-opt-")));
+  try {
+    const tool = path.join(f.dir, "tool.sh");
+    fs.writeFileSync(tool, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    fs.mkdirSync(path.join(h, "review"));
+    fs.mkdirSync(path.join(h, "toolchain", "deep"), { recursive: true });
+    fs.mkdirSync(path.join(h, "toolchain", "bin"));
+    fs.symlinkSync(path.join(h, "toolchain", "deep"), path.join(h, "review", "pivot"));
+    fs.symlinkSync(tool, path.join(h, "toolchain", "bin", "ls"));
+    const entry = `${h}/review/pivot/../bin`;
+    assert.equal(fs.realpathSync.native(`${entry}/ls`), tool, "the fixture: the kernel's reading");
+    const inProject = (p: string) => p === f.dir || p.startsWith(`${f.dir}/`);
+    const found = (guardModule as any).pathFinds("ls", [f.dir], inProject, () => false, `${entry}:/usr/bin:/bin`);
+    assert.match(found?.why ?? "", /a file the session can write/);
+    assert.equal((guardModule as any).pathHas("ls", `${entry}`), true);
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});

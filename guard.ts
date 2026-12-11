@@ -9096,9 +9096,12 @@ export function pathFinds(name: string, dirs: string[] | undefined, inProject: (
     const fixed = path.isAbsolute(entry);
     if (!fixed && dirs === undefined) return { why: `found through ${entry === "" ? "an empty entry" : entry} in PATH, in a directory the check cannot tell`, place: undefined };
     let found = 0;
-    const bases = fixed ? [entry] : dirs!.map((d) => path.resolve(d, entry || "."));
+    // Put together as bash puts them together (sh_makepath) and followed as the kernel follows them,
+    // links before `..` (council project review 10, round 18, Sol: `path.join` took
+    // `<d>/lnk/../bin/ls` for `<d>/bin/ls`).
+    const bases = fixed ? [entry] : dirs!.map((d) => `${d}/${entry || "."}`);
     for (const base of bases) {
-      const file = path.join(base, name);
+      const file = `${base.replace(/\/+$/, "")}/${name}`;
       const dir = walked(base);
       const real = walked(file);
       if (dir === undefined || real === undefined) return { why: `found through ${base} in PATH, a path the check cannot walk`, place: undefined };
@@ -9131,7 +9134,7 @@ const lexists = (p: string) => {
 export function pathHas(name: string, list = process.env.PATH): boolean {
   return (list ?? "").split(":").some((entry) => {
     if (!path.isAbsolute(entry)) return false;
-    const file = path.join(entry, name);
+    const file = `${entry.replace(/\/+$/, "")}/${name}`;
     try {
       fs.accessSync(file, fs.constants.X_OK);
       return fs.statSync(file).isFile();
