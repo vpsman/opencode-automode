@@ -2821,6 +2821,31 @@ describe("r4 B10 (hooks)", () => {
     assert.equal((await call(host, "./b10-run.sh", { sessionID: `${sessionID}-other` })).permission.effect, "ask");
     void target;
   });
+  test("review 10: with the sandbox off, an allowed runner holds an edit back until its tool call ends, its marker or not", async () => {
+    // (Round 39, Sol: a project script that execs with a fresh environment, `os.execve`, carries
+    // no marker past the grace, and an edit of what it imports later was allowed beside it.)
+    b10Script();
+    mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const host = await start({ sandbox: false, useClassifier: false });
+    const sessionID = `r39-${++ids}`;
+    const runner = await call(host, "./b10-run.sh", { sessionID });
+    assert.equal(runner.permission.effect, "allow", runner.permission.message);
+    mock.timers.tick(5 * 60_000);
+    const target = path.join(project, "r39-module.txt");
+    const edit = async (id: string) => {
+      const source = { type: "tool", messageID: "m10", id };
+      await host.tool({ tool: "edit", sessionID, messageID: "m10", id, input: { filePath: target } });
+      const event: any = { sessionID, action: "edit", resources: [target], source, effect: "allow" };
+      await host.permission(event);
+      return event;
+    };
+    const beside = await edit(`r39-edit-${ids}`);
+    assert.equal(beside.effect, "ask", beside.message);
+    assert.match(beside.message ?? "", /runs programs of the project may still be running/);
+    await host.after({ tool: "shell", sessionID, messageID: "m1", id: runner.id, status: "completed" });
+    const after = await edit(`r39-edit2-${ids}`);
+    assert.equal(after.effect, "allow", after.message);
+  });
   test("r4 B10-9: an edit the user rejects is no session write", async () => {
     const target = b10Script();
     const host = await start({ useClassifier: false });

@@ -644,11 +644,11 @@ For each shell tool call:
    runs as printed when you approve it. These are the cases where an approved command is not
    run as is. The plugin also keeps track of
    which calls may still be running, until no process of theirs is left (a call run in the
-   background ends its tool call while its process runs), and a call you approved until its
-   tool call ends as well. It knows a process by a variable in its environment: an approved
-   command run in the background that empties its environment or hands its work to another
-   process tree (`exec -c`, `env -i`, `systemd-run`) is no longer
-   seen once its tool call ends. While a push that
+   background ends its tool call while its process runs), and every call until its tool call
+   ends as well. It knows a process by a variable in its environment: a command run in the
+   background that empties its environment or hands its work to another process tree (`exec
+   -c`, `env -i`, `systemd-run`, a script that does so itself) is no longer seen once its tool
+   call ends. While a push that
    `allowFeatureBranchPush` checked may be running, every call that gets a writable `.git`
    asks (a git reader that can run an external diff or textconv included), and a push asks
    while such a call, or any call that asked, may be running; a push run in the background

@@ -548,8 +548,11 @@ export default Plugin.define({
               ? Date.now() - c.at < NEVER_STARTED_MS || running(c)
               : // (Council project review 10, round 38, Sol: an approved call runs outside the
                 // sandbox and may empty its environment, `exec -c`, losing the marker
-                // runningTokens finds it by: until its tool call ends, it may be running.)
-                (asks(c) && c.ended === undefined) || Date.now() - c.started < STARTED_GRACE_MS || running(c);
+                // runningTokens finds it by: until its tool call ends, it may be running.
+                // Round 39, Sol: so may an allowed one with the sandbox off, whose script execs
+                // with a fresh environment, `os.execve`. A call runs until its tool call ends;
+                // past that, only a background process of it, found by its marker.)
+                c.ended === undefined || Date.now() - c.started < STARTED_GRACE_MS || running(c);
         if (!alive) finish(c);
       }
     };
