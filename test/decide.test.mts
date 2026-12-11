@@ -6781,9 +6781,17 @@ describe("r4 B7", () => {
       "git rebase -s evil main", "git rebase --strategy=evil main", "git rebase --strat evil main", "git rebase -qs evil main", "git rebase -s ORT main",
       "git merge -s evil side", "git merge --strategy evil side", "git merge -sF.env plain", "git pull -s evil", "git cherry-pick --strategy evil HEAD~1", "git revert --str=evil HEAD",
     ];
+    // Round 7 (Opus): a strategy option outside ort's and recursive's, or any given to resolve,
+    // which hands it to read-tree (`-X index-output=<file>` writes an index over <file>).
+    strategies.push(
+      "git rebase -s resolve -X index-output=x main", "git rebase -s resolve --strategy-option=index-output=x main", "git cherry-pick --strategy=resolve -X index-output=x HEAD~1",
+      "git pull --rebase -s resolve -X index-output=x", "git merge -s resolve -Xindex-output=x side", "git merge -X index-output=x side", "git rebase --strategy-o=empty main",
+      "git merge -qXours side", "git rebase -s resolve -X ours main", "git revert -X reset HEAD",
+    );
     b7Each("review 10", "ask", strategies, one, (reason) => assert.match(reason, /merge strategy git does not build in/));
     for (const c of strategies) test(`review 10: not git-only: ${c}`, () => assert.ok(!gitOnly(c)));
-    const builtIn = ["git rebase -s ort main", "git rebase -sours main", "git rebase --strategy=recursive -X theirs main", "git merge -s ours side", "git merge -s resolve side", "git pull -s subtree", "git cherry-pick --strategy=ort HEAD~1", "git cherry-pick -s HEAD~1", "git revert -s HEAD"];
+    const builtIn = ["git rebase -s ort main", "git rebase -sours main", "git rebase --strategy=recursive -X theirs main", "git merge -s ours side", "git merge -s resolve side", "git pull -s subtree", "git cherry-pick --strategy=ort HEAD~1", "git cherry-pick -s HEAD~1", "git revert -s HEAD",
+      "git rebase -X theirs main", "git merge -Xours side", "git merge -s ort -X patience side", "git cherry-pick -X theirs HEAD~1", "git rebase --strategy-option=find-renames=50% main", "git pull -X subtree=lib"];
     b7Each("review 10", "allow", builtIn, one);
     for (const c of builtIn) test(`review 10: git-only: ${c}`, () => assert.ok(gitOnly(c)));
   });

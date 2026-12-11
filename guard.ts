@@ -1524,28 +1524,42 @@ const GIT_STRATEGIES = new Set(["ort", "recursive", "resolve", "octopus", "ours"
 const STRATEGY_TAKERS = new Set(["merge", "rebase", "pull", "cherry-pick", "revert"]);
 // cherry-pick and revert take only `--strategy`: their `-s` is `--signoff`.
 const STRATEGY_SHORT = new Set(["merge", "rebase", "pull"]);
-// Whether the words name a strategy that is not one of git's own. The long option counts in any
-// prefix git could take for it (`--str`, `--strategy=x`). A short word that holds an `s` counts
-// only as `-s <name>` or `-s<name>`: any other (`-qs ours`, `-Xsubtree=x`) asks.
+// Review 10 (Opus, round 7): the options ort and recursive take (`-X`, `--strategy-option`).
+// git hands each to the strategy as `--<option>`, and git's own `git-merge-resolve` passes them
+// on to `git read-tree` with the merge bases: `-s resolve -X index-output=<file>` has read-tree
+// write an index over <file> (tried with git 2.47), and a rebase keeps the option for the user's
+// `--continue`. One outside this list asks, and so does any given to resolve or octopus. (None
+// on the list is an option of read-tree, so a resolve that `pull.twohead` names gets nothing
+// from them.)
+const STRATEGY_OPTION = /^(ours|theirs|patience|histogram|ignore-space-change|ignore-all-space|ignore-space-at-eol|ignore-cr-at-eol|renormalize|no-renormalize|no-renames|find-renames(=[0-9]+%?)?|rename-threshold=[0-9]+%?|subtree(=[\w./-]*)?|diff-algorithm=(myers|minimal|patience|histogram))$/;
+// Whether the words name a strategy that is not one of git's own, or a strategy option that
+// does not stay inside ort or recursive. The long options count in any prefix git could take
+// for them (`--str`, `--strategy=x`, `--strategy-o`). A short word counts only as `-s <name>`,
+// `-s<name>`, `-X <option>` or `-X<option>`: any other that holds an `s` or an `X` (`-qs ours`,
+// `-qXours`) asks.
 export function strategyUnknown(sub: string, rest: string[], skip: Set<number> = new Set()): boolean {
   if (!STRATEGY_TAKERS.has(sub)) return false;
+  const strategies: string[] = [];
+  const options: string[] = [];
   for (let k = 0; k < rest.length; k++) {
     const w = rest[k];
     if (skip.has(k)) continue;
     if (w === "--") break;
-    let value: string | undefined;
     if (w.startsWith("--")) {
       const name = w.split("=")[0];
-      if (name.length < 3 || !"--strategy".startsWith(name)) continue;
-      value = w.includes("=") ? w.slice(w.indexOf("=") + 1) : rest[k + 1];
-    } else if (STRATEGY_SHORT.has(sub) && /^-[^-]/.test(w) && w.includes("s")) {
-      if (w === "-s") value = rest[k + 1];
-      else if (w.startsWith("-s")) value = w.slice(2);
-      else return true;
-    } else continue;
-    if (value === undefined || !GIT_STRATEGIES.has(value)) return true;
+      const value = w.includes("=") ? w.slice(w.indexOf("=") + 1) : rest[k + 1];
+      if (name.length >= 3 && "--strategy".startsWith(name)) strategies.push(value ?? "");
+      else if (name.length > "--strategy".length && "--strategy-option".startsWith(name)) options.push(value ?? "");
+      continue;
+    }
+    if (!/^-[^-]/.test(w)) continue;
+    if (w.startsWith("-X")) options.push(w === "-X" ? (rest[k + 1] ?? "") : w.slice(2));
+    else if (STRATEGY_SHORT.has(sub) && w.startsWith("-s")) strategies.push(w === "-s" ? (rest[k + 1] ?? "") : w.slice(2));
+    else if (w.includes("X") || (STRATEGY_SHORT.has(sub) && w.includes("s"))) return true;
   }
-  return false;
+  if (strategies.some((s) => !GIT_STRATEGIES.has(s))) return true;
+  if (!options.length) return false;
+  return options.some((o) => !STRATEGY_OPTION.test(o)) || strategies.some((s) => s === "resolve" || s === "octopus");
 }
 
 // What one git call does that the rules allow by the subcommand's name alone.
@@ -1578,7 +1592,7 @@ function gitCallProblem(call: GitCall, exists?: (word: string) => boolean, more 
   const longOf = (w: string, names: string[]) => names.some((l) => w.split("=")[0].length > 4 && l.startsWith(w.split("=")[0]));
   const runners = sub === "rebase" ? ["--interactive", "--edit-todo", "--exec"] : sub === "difftool" ? ["--extcmd"] : [];
   if ((sub === "rebase" || sub === "difftool") && rest.some((w) => /^-[a-zA-Z]*[xi]/.test(w) || longOf(w, runners))) return `git ${sub} with -x or -i runs a command or an editor`;
-  if (strategyUnknown(sub, rest)) return `git ${sub} names a merge strategy git does not build in: git runs it as \`git merge-<name>\`, an alias or a program on PATH`;
+  if (strategyUnknown(sub, rest)) return `git ${sub} names a merge strategy git does not build in, or a strategy option ort and recursive do not take: git runs such a strategy as \`git merge-<name>\`, an alias or a program on PATH, and hands the options to it (git-merge-resolve hands them to read-tree)`;
   if (sub === "pull" && rest.some((w) => /^--rebase=(i|interactive)$/.test(w) || (longOf(w, ["--rebase"]) && /=(i|interactive)$/.test(w)))) return "git pull --rebase=interactive runs an editor";
   const keyed = GIT_KEYED_OPTIONS[sub] ?? [];
   const short = rest.find((w) => abbreviates(w, keyed) && !keyed.includes(w.split("=")[0]));
