@@ -2867,3 +2867,17 @@ describe("council project review 10, round 26: an edit waits for no call that ma
     assert.equal(permission.effect, "allow", permission.message);
   });
 });
+
+describe("council project review 10, round 27: with the sandbox off, a call that may drop its marker asks", () => {
+  test("exec -c, env -i and the variable's name ask; the same work without them is allowed", async () => {
+    const host = await start({ useClassifier: false, sandbox: false });
+    for (const command of ["exec -c bash -c 'sleep 30; make'", "exec -cl make", "env -i make", "env - make", "env -u AUTOMODE_CALL make", "unset AUTOMODE_CALL; make", "AUTOMODE_CALL= make"]) {
+      const { permission } = await call(host, command, { sessionID: "cp10r27" });
+      assert.equal(permission.effect, "ask", command);
+    }
+    for (const command of ["bash -c 'sleep 30; make'", "make", "sleep 1; make"]) {
+      const { permission } = await call(host, command, { sessionID: "cp10r27" });
+      assert.equal(permission.effect, "allow", `${command}: ${permission.message}`);
+    }
+  });
+});

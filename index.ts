@@ -50,6 +50,13 @@ import { canonical } from "./canon.ts";
 // A command that holds the word `git` as a program's name (broad on purpose: `.git` and
 // `git.txt` are not it).
 const HOLDS_GIT = /(^|[^\w.-])git($|[^\w.-])/;
+// (Council project review 10, round 27, Sol: with the sandbox off nothing outlives a command to
+// carry its AUTOMODE_CALL token, which tells whether the call still runs: a command that empties
+// or replaces its environment (`exec -c`, `env -i`, `env -u`, naming the variable), or hands its
+// work to a process tree of another's (`systemd-run`, `at`, `tmux`, `screen`, `setpriv
+// --reset-env`), may drop it and count as over while it runs, so a write or an edit beside it
+// would not wait for it. Read bluntly from the printed text; over-reading only asks.)
+const DROPS_TOKEN = /AUTOMODE_CALL|(^|[^\w.-])exec\b[^;&|\n]*\s-[a-zA-Z]*c|(^|[^\w.-])env\b[^;&|\n]*\s(-[a-zA-Z]*[iuS]|-(?=\s|$)|--(ignore-environment|unset|split-string))|(^|[^\w.-])(systemd-run|at|batch|tmux|screen|setpriv|daemonize|start-stop-daemon)($|[^\w.-])/;
 // A command that holds `cd` or `pushd` as a word (as broad): the builtins that look a directory
 // up in CDPATH.
 const HOLDS_CD = /(^|[^\w.-])(cd|pushd)($|[^\w.-])/;
@@ -622,6 +629,7 @@ export default Plugin.define({
       }
       // Unsandboxed (the sandbox switched off), an allowed git call can move anything.
       if (call.decision.effect === "allow" && !config.sandbox) call.mover = HOLDS_GIT.test(run);
+      if (call.decision.effect === "allow" && !config.sandbox && DROPS_TOKEN.test(run)) call.decision = { ...call.decision, effect: "ask", reason: "would be allowed, but with the sandbox off it may empty its environment or hand its work to another process tree, which would hide from the plugin that it still runs, and a write or an edit beside it would not wait for it" };
       if (call.decision.effect === "allow") {
         const reason = besides(call, input.background === true);
         if (reason) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but ${reason}` };
