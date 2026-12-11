@@ -720,7 +720,10 @@ export default Plugin.define({
       const key = wrapKey(command, cwd);
       call.at = Date.now();
       toWrap.set(key, [...waiting(key), call]);
-      bound(toWrap, 200);
+      // (Council project review 10, round 40, Opus: a command whose shell had not come yet lost
+      // its place once 200 other commands followed, and its shell then got no marker. Only keys
+      // no call waits under any longer go; a call waits for the window at most.)
+      if (toWrap.size > 200) for (const k of [...toWrap.keys()]) if (!waiting(k).length) toWrap.delete(k);
       // If the user approves it, what it creates is expected, where it said it would create it.
       if (call.decision.effect === "ask" && !s.tampered) call.expects = expectedRepos(command, cwd);
       calls.set(callKey(event.messageID, event.id), call);
@@ -1078,7 +1081,9 @@ export default Plugin.define({
               markApproved(event.sessionID)();
             }
           });
-          bound(editAsks, 200);
+          // (Council project review 10, round 40, Opus: not bounded. A bound dropped the oldest
+          // edit still waiting for its answer once 200 later ones asked, and its approval then
+          // recorded nothing. An entry goes when its edit is answered or its tool call ends.)
         };
         if (event.action === "edit") {
           // An edit could build a repository where an approved command may be creating one.
@@ -1151,7 +1156,6 @@ export default Plugin.define({
             shell.decision = { ...shell.decision, approve: markApproved(shell.sessionID) };
           } else if (event.action === "edit") {
             editAsks.set(key, markApproved(event.sessionID));
-            bound(editAsks, 200);
           }
         }
         log(config, { ...base, error: (e as Error).message });

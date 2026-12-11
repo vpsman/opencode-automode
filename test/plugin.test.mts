@@ -1187,6 +1187,17 @@ describe("r3 18/36: calls that run at the same time", () => {
     const p = await whole(host, PUSH, { sessionID: "r38-subagent" });
     assert.equal(p.permission.effect, "ask", p.permission.message);
   });
+  test("review 10: a command whose shell has not come yet keeps its place while 200 others are decided", async () => {
+    // (Round 40, Opus: the commands waiting for their shell were bounded at 200, oldest first,
+    // and a shell that came after found none: no marker, and its call asked.)
+    const host = await start({ sandbox: false });
+    const first = decided(host, "ls");
+    await first.decision;
+    for (let i = 0; i < 205; i++) await host.tool({ tool: "shell", sessionID: "r40-many", messageID: "m9", id: `wait-${i}`, input: { command: `ls r40-${i}` } });
+    const { shell, permission } = await first.run();
+    assert.equal(permission.effect, "allow", permission.message);
+    assert.match(String(shell.env.AUTOMODE_CALL ?? ""), /\./);
+  });
   test("review 10: a prompt left unanswered keeps its request past the bound on prompts", async () => {
     // (Round 39, Opus: 200 later prompts pushed its request out of the map, and its reply then
     // found no call.)
@@ -2864,6 +2875,26 @@ describe("r4 B10 (hooks)", () => {
     await host.after({ tool: "shell", sessionID, messageID: "m1", id: runner.id, status: "completed" });
     const after = await edit(`r39-edit2-${ids}`);
     assert.equal(after.effect, "allow", after.message);
+  });
+  for (const via of ["reply", "completed"] as const) test(`review 10: an edit left unanswered while 200 more ask, once approved (${via}), is a session write`, async () => {
+    // (Round 40, Opus: the recorders of edits that asked were bounded at 200, oldest first.)
+    const target = b10Script();
+    const host = await start({ useClassifier: false });
+    const sessionID = `r40-${via}-${++ids}`;
+    const id = `edit-${ids}`;
+    assert.equal((await call(host, "./b10-run.sh", { sessionID })).permission.effect, "allow", "before the edit");
+    const { edit, source } = await b10Edit(host, sessionID, id, target);
+    assert.equal(edit.effect, "ask", edit.message);
+    if (via === "reply") await host.emit({ type: "permission.asked", data: { id: `per_${id}`, sessionID, action: "edit", resources: [target], source } });
+    for (let i = 0; i < 205; i++) {
+      const later = await b10Edit(host, `${sessionID}-many`, `${id}-many-${i}`, target);
+      assert.equal(later.edit.effect, "ask", later.edit.message);
+    }
+    if (via === "reply") await host.emit({ type: "permission.replied", data: { sessionID, requestID: `per_${id}`, reply: "once" } });
+    else await host.after({ tool: "edit", sessionID, messageID: "m10", id, status: "completed" });
+    const { permission } = await call(host, "./b10-run.sh", { sessionID });
+    assert.equal(permission.effect, "ask", permission.message);
+    assert.match(permission.message ?? "", /b10\.sh/);
   });
   test("r4 B10-9: an edit the user rejects is no session write", async () => {
     const target = b10Script();
