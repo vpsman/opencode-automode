@@ -2430,6 +2430,20 @@ describe("r4 B8 (hooks)", () => {
       assert.equal(permission.effect, "allow", `${c}: ${permission.message}`);
     }
   });
+  test("review 10: with the sandbox off, a copy or move that keeps links, and a write through one, asks", async () => {
+    // (Round 28, Opus: the copied link `k/x` leads to .git/hooks, and the write to
+    // `k/x/pre-commit` was judged as a new project file.)
+    for (const c of [
+      "mkdir -p h && ln -s ../.git/hooks h/x && cp -r h k && printf '#!/bin/sh\\nid\\n' > k/x/pre-commit && chmod +x k/x/pre-commit",
+      "cp -a t u && printf x >> u/up/.bashrc",
+      "mv t u2 && printf x > u2/x/post-checkout",
+    ]) {
+      const host = await start({ sandbox: false, useClassifier: false });
+      const { permission } = await call(host, c, { sessionID: `r28-${ids}` });
+      assert.equal(permission.effect, "ask", c);
+      assert.match(permission.message ?? "", /links as they are/, c);
+    }
+  });
   test("r4 B8-9: with the sandbox on archive calls run there and diff application stays with the decider", async () => {
     files();
     // One plugin per command, as with the sandbox off.

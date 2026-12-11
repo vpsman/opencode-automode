@@ -10014,6 +10014,12 @@ export function unseenWriter(cmds: Simple[]): string | undefined {
       // (Project review 6, Neon: `gh attestation download` writes the bundles it fetches.)
       if (group === "attestation" && action === "download") return why("gh attestation download", "attestation");
       if (group === undefined && words.some((w) => w === "download" || w === "clone")) return why("gh with an option before its action, which may be a download or a clone,", "release, the artifact or the repository");
+    } else if ((name === "cp" && copyReading("cp", args).keepsLinks) || (name === "mv" && !args.some((a) => /^--(help|version)$/.test(a)))) {
+      // (Council project review 10, round 28, Opus: a copy that keeps links as they are (`-r`
+      // without `-L`, `-a`, `-d`, `-P`) and a move bring a link to a new name, and a write
+      // through it in the same call (`cp -r h k && printf x > k/x/pre-commit`, `h/x ->
+      // ../.git/hooks`) lands where it leads: the words show the new name, not where it leads.)
+      return `${name} brings links as they are to new names, and a write through one goes where it leads, which cannot be seen without the sandbox`;
     } else if (name === "git") {
       const call = gitCall(args);
       if (typeof call === "string") continue;

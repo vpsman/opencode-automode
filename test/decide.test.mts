@@ -8080,6 +8080,21 @@ describe("r4 B8", () => {
     });
   });
 
+  describe("review 10: a copy or move that keeps links writes where they lead", () => {
+    // (Round 28, Opus: with the sandbox off, `cp -r h k` keeps a link `h/x -> ../.git/hooks`
+    // as a link, and a write to `k/x/pre-commit` in the same call lands in the hooks.)
+    const unseen = (c: string) => d.unseenWrites(printedText(c)!) as string | undefined;
+    for (const c of [
+      "cp -r h k", "cp -R h k", "cp -a h k", "cp -rf h k", "cp -av h/. k", "cp --recursive h k", "cp --archive h k", "cp -d l m", "cp -P l m", "cp --no-dereference l m", "cp -rH h k",
+      "mv a b", "mv -f a b", "mv -t dir a", "ls && cp -r h k", "timeout 5 mv a b", "bash -c 'cp -r h k'",
+    ]) test(`review 10: keeps links: ${JSON.stringify(c)}`, () => {
+      assert.match(unseen(c) ?? "", /links as they are/, c);
+    });
+    for (const c of ["cp a b", "cp -f a b", "cp -rL h k", "cp -r --dereference h k", "cp -aL h k", "cp --help", "mv --help", "mv --version", "echo mv a b", "ls"]) test(`review 10: keeps no links: ${JSON.stringify(c)}`, () => {
+      assert.equal(unseen(c), undefined, c);
+    });
+  });
+
   describe("B8-10: tests with force", () => {
     // The variant check's first gap: git 2.47 makes the guessed branch without an upstream
     // under `inherit` (the remote's branch has none to inherit), and writes no config.
