@@ -4867,6 +4867,32 @@ function envConfig(env: NodeJS.ProcessEnv = process.env): [string, string][] | s
 }
 // The `-c` entries every git call of the checks carries (sandbox.ts, GIT_SAFE), as git lists them.
 const CHECK_OWN_CONFIG = new Set(["core.fsmonitor=false", "core.hookspath=/dev/null", "core.untrackedcache=false", "core.askpass=", "core.pager=cat"]);
+// Council project review 10 (Opus, round 10): what git finds as the repository of a command that
+// runs in `dir` is read as the tree stands when the call is judged, but another command of the
+// same call may make a directory on git's way up into one first: `mkdir -p src/objects
+// src/refs && printf ... > src/HEAD && printf '[core]\n\tfsmonitor = ...' > src/config && git -C
+// src status` runs that fsmonitor (git 2.47: a directory with HEAD, objects/ and refs/ is a bare
+// repository, and `core.worktree` gives it the project as its work tree). Walked as git walks
+// (setup.c): at each directory its `.git` first, then the directory itself, up to the first
+// `.git` that is there. `written`: what the call's other commands write; `marks`: where they
+// write what the check cannot list (`gitMarks`: those of git commands that write the work tree,
+// which may check out a tracked `src/HEAD` or `src/config` but never a `.git`); `earlier`: the files the session wrote before, so that a
+// call that only adds the last directory (`mkdir src/refs`, no write the check lists) to a
+// HEAD and a config written before is held too.
+const GIT_DIRECTORY_PARTS = ["HEAD", "config", "commondir", "gitdir", "objects", "refs"];
+const GIT_DIRECTORY_FILES = new Set(["HEAD", "config", "commondir", "gitdir"]);
+function plantedGitDirectory(dir: string, written: Set<string>, marks: string[], earlier: Set<string>, gitMarks: string[]): string | undefined {
+  const hit = (p: string) => written.has(p) || [...written].some((w) => within(w, p)) || marks.some((m) => within(p, m) || within(m, p)) || (GIT_DIRECTORY_FILES.has(path.basename(p)) && earlier.has(p));
+  const byGit = (p: string) => gitMarks.some((m) => within(p, m) || within(m, p));
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    const dotGit = path.join(d, ".git");
+    if (hit(dotGit)) return `another command of this call writes ${dotGit}, where git looks for the repository before it runs`;
+    if (lexists(dotGit)) return undefined;
+    const part = GIT_DIRECTORY_PARTS.find((name) => hit(path.join(d, name)) || byGit(path.join(d, name)));
+    if (part) return `this call or an earlier one writes ${path.join(d, part)}, which can make ${d} a git directory that git finds, with a configuration of its own, before the repository's`;
+    if (d === path.dirname(d)) return undefined;
+  }
+}
 function repoConfigProblem(dir: string, diff: boolean, inside: (p: string) => boolean, wrote: (dir: string, file: string) => boolean, session: SessionState): string | undefined {
   const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.trim() || dir;
   const finds = (program: string) => pathFinds(program, [top], inside, wrote) === undefined;
@@ -6056,8 +6082,11 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // over, from the commit and the status taken now; where they cannot be taken, its directories
   // are marked as before (for git: the whole project).
   const worktree: WorkTreeChange[] = [];
+  // (The git commands among them: git writes no `.git` into a work tree, plantedGitDirectory.)
+  const gitWriters = new Set<Simple>();
   for (const u of found.unlisted) {
     if (u.git) {
+      gitWriters.add(u.cmd);
       const at = cwdOf(u.cmd);
       let dir: string | undefined = at;
       for (const d of u.git) dir = /[$`*?[\]]/.test(d) || /^~[^/]/.test(d) ? undefined : path.isAbsolute(tilde(d)) ? tilde(d) : dir === undefined ? undefined : `${dir}/${d}`;
@@ -6126,7 +6155,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // > t.test.js`, `f() { npm test; }; echo x > t.test.js; f`, a loop: a later command runs
   // first or beside), less what the command itself writes (`curl -O`, `git pull` in a fresh
   // session, a redirect of its own output).
-  const othersOf = new Map<Simple, { written: Set<string>; unlisted: string[] }>();
+  const othersOf = new Map<Simple, { written: Set<string>; unlisted: string[]; call: Set<string>; callMarks: string[]; callGitMarks: string[] }>();
   const others = (cmd: Simple) => {
     let known = othersOf.get(cmd);
     if (!known) {
@@ -6155,7 +6184,10 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
       };
       const rest = cmds.filter((c) => c !== cmd && !fed(c));
       const theirs = writtenBy(rest, resolve, expand, () => {});
-      known = { written: new Set([...session.files.keys(), ...session.touched, ...theirs, ...[...theirs].flatMap(spelledOf)]), unlisted: [...new Set([...session.unlisted, ...session.worktree.map((w) => w.top), ...rest.flatMap((c) => marksBy.get(c) ?? [])])] };
+      const call = new Set([...theirs, ...[...theirs].flatMap(spelledOf)]);
+      const callMarks = [...new Set(rest.filter((c) => !gitWriters.has(c)).flatMap((c) => marksBy.get(c) ?? []))];
+      const callGitMarks = [...new Set(rest.filter((c) => gitWriters.has(c)).flatMap((c) => marksBy.get(c) ?? []))];
+      known = { written: new Set([...session.files.keys(), ...session.touched, ...call]), unlisted: [...new Set([...session.unlisted, ...session.worktree.map((w) => w.top), ...callMarks, ...callGitMarks])], call, callMarks, callGitMarks };
       othersOf.set(cmd, known);
     }
     return known;
@@ -6169,6 +6201,8 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     for (const d of call.dirs) dir = dir === undefined || /[$`]/.test(d) ? undefined : path.isAbsolute(d) ? d : `${dir}/${d}`;
     if (dir === undefined) return "in a directory the check cannot tell";
     const theirs = others(cmd);
+    const planted = plantedGitDirectory(dir, theirs.call, theirs.callMarks, theirs.written, theirs.callGitMarks);
+    if (planted) return planted;
     return repoConfigProblem(dir, diff, inProject, (at, file) => theirs.written.has(file) || theirs.unlisted.some((m) => within(at, m) || within(m, at)), session);
   };
   // B9-9: after a session write a git command of the safe list is also held to the hooks it would

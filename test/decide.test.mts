@@ -5637,6 +5637,9 @@ describe("r4 N3c-2: only a glob bash expands counts", () => {
 });
 
 describe("r4 N3c-3: what it closes", () => {
+  // (Council project review 10, round 10: here the glob's mark covers the project, `.git` too,
+  // and the git checkout's own check names that first; the model's either way.)
+  expectN3c("N3c-3", "n3c", "classify", ["git checkout other && tar cf b.tar * f", "git switch other && tar cf b.tar * f"], new RegExp(`${GLOBBED.source}|where git looks for the repository`));
   // The reading's findings 1 to 3 (REVIEW-N3b-SOL).
   expectN3c("N3c-3", "n3c", ["ask", "classify"], [
     "tar -cf--checkpoint=1 f && tar -cf--checkpoint-action=exec=rec f && tar cf b.tar * f",
@@ -5652,7 +5655,6 @@ describe("r4 N3c-3: what it closes", () => {
   expectN3c("N3c-3", "n3c", "classify", [
     "tar xf dash.tar && tar cf b.tar * f",
     "cp -a tpl/. ./ && wc --f*",
-    "git checkout other && tar cf b.tar * f",
     "cp tpl/* . && tar cf b.tar * f",
     // (B9-6: the archive these tars make is a write of the call, which sends the program before
     // them to the model on its own: they make it in /dev/null, which no program runs.)
@@ -5675,7 +5677,6 @@ describe("r4 N3c-3: what it closes", () => {
   expectN3c("N3c-3", "n3c", "classify", [
     "node mk.js && tar cf /dev/null * f",
     "python3 mk.py && tar cf /dev/null * f",
-    "git switch other && tar cf b.tar * f",
     "git merge -q other && tar cf /dev/null * f",
     "git cherry-pick other && tar cf /dev/null * f",
     "{ tar xf dash.tar; } && tar cf b.tar * f",
@@ -8467,6 +8468,33 @@ describe("r4 B9", () => {
       } finally {
         process.env.GIT_CONFIG_GLOBAL = was;
         fs.rmSync(global, { force: true });
+      }
+    });
+    // Council project review 10 (Opus, round 10): another command of the call, or an earlier call,
+    // makes a directory on git's way up a git directory of its own, whose config the check never
+    // read (git 2.47: HEAD, objects/ and refs/ make `src` a bare repository, and its
+    // `core.worktree = ..` the project its work tree; its fsmonitor then runs).
+    test("review 10: a git directory planted on git's way up asks", async () => {
+      const f = b9Fixture("r10-planted-");
+      f.file("src/a.txt", "x\n");
+      const why = /a git directory that git finds|where git looks for the repository/;
+      const plant = "mkdir -p src/objects src/refs && printf 'ref: refs/heads/main\\n' > src/HEAD && printf '[core]\\n\\trepositoryformatversion = 0\\n\\tworktree = ..\\n\\tfsmonitor = ./x.sh\\n' > src/config";
+      for (const c of [`${plant} && git -C src status`, `${plant} && cd src && git status`, `${plant} && git -C src/objects log -1`, "cp -r .git/. src/ && git -C src status", "tar -xzf a.tgz -C src && git -C src status"]) {
+        const r = await b7Kind(f.dir, c);
+        assert.notEqual(r.kind, "allow", r.reason);
+        assert.match(r.reason, why, r.reason);
+      }
+      // The last part made by a call that writes nothing the check lists, after an earlier call
+      // wrote the HEAD and the config.
+      const s = new SessionState(f.dir);
+      assert.equal((await b7Kind(f.dir, "printf 'ref: refs/heads/main\\n' > src/HEAD && printf '[core]\\n\\tfsmonitor = ./x.sh\\n' > src/config", s)).kind, "allow");
+      const later = await b7Kind(f.dir, "mkdir -p src/objects src/refs && git -C src log -1", s);
+      assert.notEqual(later.kind, "allow", later.reason);
+      assert.match(later.reason, why, later.reason);
+      // Ordinary writes beside a git command stay allowed.
+      for (const c of ["printf x > src/notes.txt && git -C src status", "echo x > src/config.ts && git -C src status", "echo x > notes.txt && git status && git log -1", "mkdir -p src/out && cd src && git diff"]) {
+        const r = await b7Kind(f.dir, c);
+        assert.equal(r.kind, "allow", r.reason);
       }
     });
     // Council project review 10 (Opus): an include path is joined and followed the same way. Here

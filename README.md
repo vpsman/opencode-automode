@@ -1120,7 +1120,9 @@ message), which is why pushes and ssh use deterministic rules instead.
 - **A `.git` that is a symbolic link** (Android `repo` checkouts) cannot be made read-only, so
   in such a project every command that would be allowed asks.
 - **Late arrivals.** Sockets, credential files and git repositories created after a command
-  starts are not covered for that command (hence `git clone` and `git init` ask).
+  starts are not covered for that command (hence `git clone` and `git init` ask, and so does a
+  git command after another command of the call, or an earlier call, writes a `.git`, a `HEAD`,
+  a `config`, `objects/` or `refs/` in a directory git looks in on its way up).
 - **Schedules.** After approval, a schedule's checks run outside the sandbox with your whole
   environment (opencode starts them directly), so approve schedules with care.
 - **Background work and terminals.** Nothing a sandboxed command starts survives it, and
