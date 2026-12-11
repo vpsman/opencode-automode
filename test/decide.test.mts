@@ -9483,3 +9483,50 @@ test("review 10: PATH through ~/ finds the program bash runs", () => {
     fs.rmSync(bin, { recursive: true, force: true });
   }
 });
+
+// Council project review 10, round 19 (Opus, by probe): a filter program your own git
+// configuration names in an `allowedPaths` directory is one the session can write, as one in the
+// project is: after a write there git status runs what the session wrote, and deciding a stash
+// read the work tree in the plugin's own process, which ran it.
+test("review 10: a filter program in an allowedPaths directory is not taken for the user's own", async () => {
+  const f = b8Fixture("r19-filter-");
+  const allowed = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "r19-allowed-")));
+  const globalFile = process.env.GIT_CONFIG_GLOBAL!;
+  const before = fs.existsSync(globalFile) ? fs.readFileSync(globalFile, "utf8") : undefined;
+  const inside = (p: string) => [f.dir, allowed].some((d) => p === d || p.startsWith(`${d}/`));
+  sandbox.setPluginWritable(inside);
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-C", f.dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
+    fs.writeFileSync(path.join(f.dir, ".gitattributes"), "*.txt filter=probe\n");
+    fs.writeFileSync(path.join(f.dir, "a.txt"), "a\n");
+    git("add", ".gitattributes", "a.txt");
+    git("commit", "-qm", "filtered");
+    fs.mkdirSync(path.join(allowed, "bin"));
+    const program = path.join(allowed, "bin", "probe-clean");
+    fs.copyFileSync(execFileSync("sh", ["-c", "command -v touch"], { encoding: "utf8" }).trim(), program);
+    fs.chmodSync(program, 0o755);
+    fs.writeFileSync(globalFile, `${before ?? ""}[filter "probe"]\n\tclean = ${program} marker\n`);
+    const g: Guard = { ...guard, allowedPaths: [allowed] };
+    // (a) After a write of the program, git status reads the work tree through it.
+    const s = new SessionState(f.dir);
+    assert.equal(kind(await decideShell(g, s, f.dir, `printf x > ${program}`)), "allow");
+    for (const command of ["git status", "git diff"]) {
+      const d = await decideShell(g, s, f.dir, command);
+      assert.notEqual(kind(d), "allow", `${command}: ${d.reason}`);
+    }
+    // (b) Deciding a call that reads the work tree runs no program of a place a call can write.
+    const marker = path.join(f.dir, "marker");
+    const a = path.join(f.dir, "a.txt");
+    const later = new Date(Date.now() + 5000);
+    fs.utimesSync(a, later, later);
+    for (const command of ["git stash", "git checkout -- a.txt", "git restore a.txt"]) {
+      await decideShell(g, new SessionState(f.dir), f.dir, command);
+      assert.equal(fs.existsSync(marker), false, `${command}: the program ran in the plugin's process`);
+    }
+  } finally {
+    sandbox.setPluginWritable(undefined);
+    if (before === undefined) fs.rmSync(globalFile, { force: true });
+    else fs.writeFileSync(globalFile, before);
+    fs.rmSync(allowed, { recursive: true, force: true });
+  }
+});

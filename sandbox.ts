@@ -240,8 +240,17 @@ export interface GitResult {
 // `ssh` that would run in this process, outside the sandbox. Those entries are left out of its
 // PATH. `setPluginWritable` tells the places (index.ts); the working directory counts until then.
 let pluginWritable: ((p: string) => boolean) | undefined;
-export function setPluginWritable(writable: (p: string) => boolean): void {
+export function setPluginWritable(writable: ((p: string) => boolean) | undefined): void {
   pluginWritable = writable;
+}
+// Whether a call can write `p`, as the plugin's own PATH counts it: the project, `allowedPaths`,
+// `sandboxWritable` and every temp directory (council project review 10, round 19, Opus: for the
+// programs the checks take for the user's own, outsideProgram).
+export function pluginCanWrite(p: string): boolean {
+  const temps = [...new Set(["/tmp", "/var/tmp", "/dev/shm", os.tmpdir()].flatMap((d) => [d, realpath(d)]))];
+  const cwd = process.cwd();
+  const writable = pluginWritable ?? ((q: string) => cwd !== "/" && !within(HOME, cwd) && within(q, cwd));
+  return writable(p) || temps.some((t) => within(p, t));
 }
 // (Round 7: the loader's lists too: LD_LIBRARY_PATH, LD_PRELOAD and LD_AUDIT keep only their
 // absolute entries outside the places a call can write; with none left, the variable goes.)

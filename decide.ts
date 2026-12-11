@@ -54,7 +54,7 @@ import {
   GO_PLAIN_FLAG,
 } from "./rules.ts";
 import { scoreCommand, type ClassifierConfig } from "./kev.ts";
-import { TEMP_CODE_CACHES, dotGitTaken, findGitEntries, gitPath, namesLost, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
+import { TEMP_CODE_CACHES, dotGitTaken, pluginCanWrite, findGitEntries, gitPath, namesLost, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
 import { canonical, type Printed } from "./canon.ts";
 import { PathWalkError, PWD_LEAD, fetchDestination, functionNames, pathFinds, pathHas, procRelative, runsItsWords, tempDirs, unseenWriter } from "./guard.ts";
 import { bentEnv, bentPath, gitOnlyReads, runsAnyProgram, runsProjectCode } from "./guard.ts";
@@ -4704,7 +4704,8 @@ export interface WorkTreeChange {
 // own `git-lfs clean -- %f`, in the user's global configuration) when all of this holds:
 //   - it is plain words (no quote, variable, substitution, redirect, `;`, `&` or `|`);
 //   - its first word is an absolute path, or a name found on PATH before any entry of PATH that
-//     is relative, to a file outside the project (`inside`) and outside the temp directory;
+//     is relative, to a file outside the project (`inside`) and every other place a call can
+//     write (sandbox.ts, pluginCanWrite);
 //   - that program is not one that runs what its words name (a shell, an interpreter, a wrapper,
 //     a build tool, a package manager: guard.ts, runsItsWords);
 //   - every other word is an option, a placeholder (`%f`), or a word without `/` or `.` that
@@ -4741,8 +4742,9 @@ export function outsideProgram(value: string, top: string, inside: (p: string) =
   } catch {
     return false;
   }
-  const temp = realish(os.tmpdir());
-  if ([file, real].some((f) => inside(f) || within(f, temp))) return false;
+  // (Council project review 10, round 19, Opus: and every other place a call can write, an
+  // `allowedPaths` or `sandboxWritable` directory and each temp directory, not os.tmpdir() alone.)
+  if ([file, real].some((f) => inside(f) || pluginCanWrite(f))) return false;
   return rest.every((w) => /^%[A-Za-z]$/.test(w) || w.replace(/^-+/, "").split("=").every((part) => !/[\/.]/.test(part) && (part === "" || !lexists(path.join(top, part)))));
 }
 // Council project review 1, round 2: a program the repository's own configuration names (the
@@ -4922,7 +4924,7 @@ function plantedGitDirectory(dir: string, written: Set<string>, marks: string[],
 }
 function repoConfigProblem(dir: string, diff: boolean, inside: (p: string) => boolean, wrote: (dir: string, file: string) => boolean, session: SessionState, writable: string[] = []): string | undefined {
   const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "") || dir;
-  const finds = (program: string) => pathFinds(program, [top], inside, wrote) === undefined;
+  const finds = (program: string) => pathFinds(program, [top], (p) => inside(p) || pluginCanWrite(p), wrote) === undefined;
   // B9-4: the keys of every file an include of the repository's own names, whatever its condition
   // (`git config --list --includes` lists an `includeIf` file only while its condition holds when
   // the call is judged, and a command of the call can make it hold: `git switch dev && git
