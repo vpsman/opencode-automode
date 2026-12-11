@@ -3270,6 +3270,7 @@ export function psEnvironments(args: string[], here = true): boolean {
   // command's name).
   let unixFlags = "";
   let forest = false;
+  let context = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a.startsWith("--")) {
@@ -3278,6 +3279,7 @@ export function psEnvironments(args: string[], here = true): boolean {
       const value = cut >= 0 ? a.slice(cut + 1) : PS_LONG_VALUED.test(head) ? args[++i] : undefined;
       if (head === "--format" && value !== undefined) formats.push(value);
       if (head === "--forest") forest = true;
+      if (head === "--context") context = true;
       continue;
     }
     const unix = a.startsWith("-");
@@ -3314,6 +3316,11 @@ export function psEnvironments(args: string[], here = true): boolean {
   // `-T` beside `-m` or `-L`.)
   const threads = ["T", "L", "m"].filter((l) => unixFlags.includes(l));
   if ((threads.length && (forest || unixFlags.includes("H"))) || threads.length > 1) again = true;
+  // (Council project review 10, Sol: an explicit format beside a standard format or a format
+  // modifier, `-efo args`, `-ef -o pid`, `-l --format pid`, is "conflicting format options" in
+  // process_sf_options, and procps-ng 4.0.4 reads the words again as BSD ones. The UNIX letters
+  // that set one are F, M, P, Z, c, f, j, l, y and z; `--context` sets one too.)
+  if (formats.length && (/[FMPZcfjlyz]/.test(unixFlags) || context)) again = true;
   if (unixE && again) return true;
   // (Round 44, Opus: read again as BSD, `-u` in `ps -xu -e` takes no value, so `-e` is BSD `e`.)
   if (again) {

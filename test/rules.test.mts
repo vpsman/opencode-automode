@@ -445,6 +445,18 @@ const CASES: [string, string, Want, Record<string, string[]>?][] = [
   ["p10 yq glob expression", "yq q.y? d.yaml", "ask"],
   ["p10 yq bracket glob expression", "yq q.y[q] d.yaml", "ask"],
   ["p10 ok yq quoted index", "yq '.items[0]' d.yaml", "allow"],
+  // Council project review 10 (Sol): an explicit format beside a standard format or a modifier
+  // fails procps' UNIX reading, and the BSD one takes `e` for the environment (procps-ng 4.0.4).
+  ["p10 ps -efo args", "ps -efo args", "ask"],
+  ["p10 ps -ef -o args", "ps -ef -o args", "ask"],
+  ["p10 ps -efo args -p", "ps -efo args -p 1234", "ask"],
+  ["p10 ps -eco args", "ps -eco args", "ask"],
+  ["p10 ps -eMo args", "ps -eMo args", "ask"],
+  ["p10 ps -e -l --format", "ps -e -l --format args", "ask"],
+  ["p10 ps -e --context -o", "ps -e --context -o args", "ask"],
+  ["p10 ok ps -eo args", "ps -eo pid,args", "allow"],
+  ["p10 ok ps -ef", "ps -ef", "allow"],
+  ["p10 ok ps -fo args", "ps -fo pid,args", "allow"],
   ["p3r14 grep --regexp= .env", "grep --regexp=SECRET .env", "ask"],
   ["p3r14 grep -efoo .env", "grep -efoo .env", "ask"],
   ["p3r14 grep -iefoo .env", "grep -iefoo .env", "ask"],
