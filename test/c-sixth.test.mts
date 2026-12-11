@@ -790,6 +790,36 @@ test("review 10: an inherited backup suffix or xz option does not rename what a 
     }
   }));
 
+// Council project review 10 (Sol, round 7): a read-only mount holds a path, not the file: a
+// protected file that also has an ordinary name in the project is rewritten through that name.
+// opencode's files and a hook manager's file with another name ask, for a call and for an edit,
+// as a hard-linked file inside their directories does.
+test("review 10: opencode's files and a hook manager's file with another name ask", () =>
+  fixture((r) => {
+    for (const name of ["AGENTS.md", "opencode.json", ".pre-commit-config.yaml"]) write(path.join(r, name), "x\n");
+    const p0 = plan({ ...opts(r), gitWritable: false });
+    assert.equal(p0.problem, undefined, "the fixture");
+    for (const name of ["AGENTS.md", "opencode.json", ".pre-commit-config.yaml"]) {
+      const protectedFile = path.join(r, name);
+      const other = path.join(r, "notes.txt");
+      fs.linkSync(protectedFile, other);
+      try {
+        const p = plan({ ...opts(r), gitWritable: false });
+        assert.match(p.problem ?? "", new RegExp(`${protectedFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} has 2 hard links`), name);
+        const edit = sandbox.protectedPaths({ projectRoots: [r], allowedPaths: [], project: r }).problems;
+        assert.ok(edit.some((text) => text.includes(protectedFile) && /hard links/.test(text)), `${name}, an edit: ${edit.join("; ")}`);
+        // Run for real: through the other name the protected file is rewritten.
+        const ran = sandboxed({ ...p, problem: undefined }, "echo planted >> notes.txt", r);
+        assert.equal(ran.status, 0, ran.stderr);
+        assert.match(fs.readFileSync(protectedFile, "utf8"), /planted/, name);
+      } finally {
+        fs.rmSync(other);
+        fs.writeFileSync(protectedFile, "x\n");
+      }
+    }
+    assert.equal(plan({ ...opts(r), gitWritable: false }).problem, undefined, "the fixture: put back");
+  }));
+
 // ---- 10. layouts ----
 
 test("r4 21: a git directory kept apart from its work tree is no top of its own; a bare repository is", () =>

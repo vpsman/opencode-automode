@@ -464,7 +464,8 @@ For each shell tool call:
      link to a directory that itself holds a link, to a directory that is or holds one a call
      can write, through another link a call could replace, out of a directory a call could
      replace with a `..`, to a place not there yet, or to a file with a hard link makes every
-     call ask, and so does a file with a hard link in those directories themselves. That
+     call ask, and so does a file with a hard link in those directories themselves, or one of
+     these files, or a hook manager's file, that has another name. That
      includes `.opencode/node_modules` installed by bun or pnpm, which link the files from their
      store, as the project's own `node_modules` usually does: remove that `node_modules` and
      install again as copies (`bun install --backend=copyfile`, or pnpm with

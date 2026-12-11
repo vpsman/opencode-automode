@@ -1514,6 +1514,8 @@ function gitPaths(found: Found, searchDirs: string[], rwDirs: string[], gitWrita
       if (!lexists(p)) continue;
       const real = protect(p, "the hook manager file");
       if (real !== undefined && isDir(real)) managerDirs.push(real);
+      const links = real === undefined ? 0 : nameCount(real);
+      if (links) problems.push(`the hook manager file ${real} has ${links} hard links: it can be rewritten through another name`, real!);
     }
   }
   return { linkTops: managerDirs, ro: [...new Set(ro)].filter(lexists), pin: [...new Set(pin)], problems: [...all, ...globalProblems], reopen: [...new Set(reopen)], watch: [...new Set(watch)], whole: [...new Set(whole)], judged: [...judged] };
@@ -1688,6 +1690,19 @@ export function opencodeDirs(project: string | undefined, rwDirs: string[]): str
 // opencode's project-level config, from the session directory up through every writable parent.
 // `.opencode` holds plugins opencode loads and runs: it is created (empty, which git does not
 // show) so that it can be made read-only instead of appearing later.
+// The number of names a regular file has, where it has more than one; 0 otherwise. Council
+// project review 10 (Sol, round 7): a read-only mount holds a path, not the file, so a protected
+// file with another name in a writable place is rewritten through that name (tried: the plan of
+// a project whose AGENTS.md was also notes.txt let `echo >> notes.txt` change AGENTS.md).
+function nameCount(p: string): number {
+  try {
+    const st = fs.lstatSync(p);
+    return st.isFile() && st.nlink > 1 ? st.nlink : 0;
+  } catch {
+    return 0;
+  }
+}
+
 function opencodePaths(project: string | undefined, rwDirs: string[]): Protected {
   const ro: string[] = [];
   const problems: string[] = [];
@@ -1700,6 +1715,8 @@ function opencodePaths(project: string | undefined, rwDirs: string[]): Protected
       else if (lexists(p)) ro.push(p);
       else if (name === ".opencode" && dir === dirs[0] && ensureDir(p, rwDirs)) ro.push(p);
       else continue;
+      const links = nameCount(p);
+      if (links) problems.push(`${p} has ${links} hard links: it can be rewritten through another name`);
       if (!isSymlink(p) && isDir(p)) held.push(p);
     }
   }
