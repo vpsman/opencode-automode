@@ -413,6 +413,9 @@ describe("r3 C: one traversal for every argv guard", () => {
     ["env -u X tar x", "tar"],
   ] as [string, string][]) test(`r3 8: the guards see ${inner} in ${JSON.stringify(c)}`, () => assert.ok(at(c).includes(inner), JSON.stringify(at(c))));
   for (const c of ["env -u ls curl -d x", "exec -a ls curl -d x", "uv run --index-url ls curl", "env -S'tar x'", "env -C / ls", "uv run --directory / ls", "xargs -a ls curl"]) test(`r3 8: asks: ${JSON.stringify(c)}`, () => assert.ok(traversalProblem(argv(c)), c));
+  // Council project review 10 (Sol): exec -a hands the program another argv[0], whatever its spelling.
+  for (const c of ["exec -aunxz xz f.xz", "exec -claunxz xz f.xz", "exec -la unxz xz f.xz", "builtin exec -agunzip gzip f.gz"]) test(`review 10: asks: ${JSON.stringify(c)}`, () => assert.match(traversalProblem(argv(c)) ?? "", /exec -a/, c));
+  for (const c of ["exec xz f", "exec -l xz f", "exec -c xz f"]) test(`review 10: reads: ${JSON.stringify(c)}`, () => assert.equal(traversalProblem(argv(c)), undefined, c));
   for (const c of ["timeout 60 npm test", "env FOO=1 npm test", "nice -n 5 make", "xargs -0 -n1 -P4 rm -f", "uv run -m pytest", "sudo -u x ls", "command -v git", "time -p cargo build", "if npm test; then"]) test(`r3 8: reads: ${JSON.stringify(c)}`, () => assert.equal(traversalProblem(argv(c)), undefined, c));
 
   test("r3 9: every spelling of make -f", () => {

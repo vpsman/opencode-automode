@@ -3686,7 +3686,10 @@ const WRAPPER_SPECS: Record<string, OptionSpec> = {
   nohup: {},
   setsid: { short: "cfw", long: ["--ctty", "--fork", "--wait"] },
   stdbuf: { shortValue: "ioe", longValue: ["--input", "--output", "--error"] },
-  exec: { short: "cl", shortValue: "a" },
+  // (Council project review 10, Sol: `exec -a NAME` hands the program another argv[0], which xz,
+  // gzip, busybox and others read to choose what they do, `exec -aunxz xz f.xz`; the rules judge
+  // the program by its file name. Every spelling of `-a` asks.)
+  exec: { short: "cl", shortValue: "a", stop: { "-a": "exec -a gives the program another name, which some programs read to choose what they do" } },
   chrt: {
     short: "abdfiorRv",
     shortValue: "TPD",
