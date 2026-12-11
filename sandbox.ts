@@ -243,13 +243,26 @@ let pluginWritable: ((p: string) => boolean) | undefined;
 export function setPluginWritable(writable: ((p: string) => boolean) | undefined): void {
   pluginWritable = writable;
 }
+// (Council project review 10, round 25, Opus: one process may set the plugin up for more than one
+// location, each with its project and writable paths. Every live instance's places count, and an
+// instance's go when it is disposed of; the last one set up does not replace the others.)
+const instanceWritable = new Set<(p: string) => boolean>();
+export function addPluginWritable(writable: (p: string) => boolean): () => void {
+  instanceWritable.add(writable);
+  return () => void instanceWritable.delete(writable);
+}
+function writableNow(): (p: string) => boolean {
+  const cwd = process.cwd();
+  if (pluginWritable === undefined && instanceWritable.size === 0) return (p) => cwd !== "/" && !within(HOME, cwd) && within(p, cwd);
+  const instances = [...instanceWritable];
+  return (p) => !!pluginWritable?.(p) || instances.some((w) => w(p));
+}
 // Whether a call can write `p`, as the plugin's own PATH counts it: the project, `allowedPaths`,
 // `sandboxWritable` and every temp directory (council project review 10, round 19, Opus: for the
 // programs the checks take for the user's own, outsideProgram).
 export function pluginCanWrite(p: string): boolean {
   const temps = [...new Set(["/tmp", "/var/tmp", "/dev/shm", os.tmpdir()].flatMap((d) => [d, realpath(d)]))];
-  const cwd = process.cwd();
-  const writable = pluginWritable ?? ((q: string) => cwd !== "/" && !within(HOME, cwd) && within(q, cwd));
+  const writable = writableNow();
   return writable(p) || temps.some((t) => within(p, t));
 }
 // (Round 7: the loader's lists too: LD_LIBRARY_PATH, LD_PRELOAD and LD_AUDIT keep only their
@@ -268,14 +281,12 @@ function pluginLoader(env: NodeJS.ProcessEnv): void {
 }
 function cleanList(entries: string[]): string[] {
   const temps = [...new Set(["/tmp", "/var/tmp", "/dev/shm", os.tmpdir()].flatMap((d) => [d, realpath(d)]))];
-  const cwd = process.cwd();
-  const writable = pluginWritable ?? ((p: string) => cwd !== "/" && !within(HOME, cwd) && within(p, cwd));
+  const writable = writableNow();
   return entries.filter((e) => path.isAbsolute(e) && ![e, realpath(e)].some((p) => writable(p) || temps.some((t) => within(p, t))));
 }
 export function pluginPath(list = process.env.PATH ?? ""): string {
   const temps = [...new Set(["/tmp", "/var/tmp", "/dev/shm", os.tmpdir()].flatMap((d) => [d, realpath(d)]))];
-  const cwd = process.cwd();
-  const writable = pluginWritable ?? ((p: string) => cwd !== "/" && !within(HOME, cwd) && within(p, cwd));
+  const writable = writableNow();
   const kept = list
     .split(":")
     .filter((e) => path.isAbsolute(e) && ![e, realpath(e)].some((p) => writable(p) || temps.some((t) => within(p, t))))

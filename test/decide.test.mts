@@ -9673,3 +9673,17 @@ test("review 10: tsc --init's tsconfig.json counts for the commands after it, a 
     assert.equal(r.kind, "allow", `${command}: ${r.reason}`);
   }
 });
+
+test("review 10: a chosen version or output file counts in a cluster of short options too", async () => {
+  const f = b8Fixture("r25-cluster-");
+  fs.writeFileSync(path.join(f.dir, "Makefile"), "all:\n\t@true\n");
+  assert.equal((await b7Kind(f.dir, "make")).kind, "allow", "the fixture: a build in a session that wrote nothing");
+  for (const command of ["uv lock -qP 'x==1.0' && make", "uv lock -vvP x==1.0 && make", "uv lock -UPx==1.0 && make", "ruff check -qo r.txt . && make", "ruff check -qor.txt . && make", "uv export -qo r.txt && make", "uv pip compile r.in -qo r.txt && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.notEqual(r.kind, "allow", `${command}: ${r.reason}`);
+  }
+  for (const command of ["uv lock -q && make", "ruff check -q . && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.equal(r.kind, "allow", `${command}: ${r.reason}`);
+  }
+});

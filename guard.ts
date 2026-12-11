@@ -6432,8 +6432,13 @@ function optionValues(args: string[], short: string | undefined, long: string[])
     const eq = a.indexOf("=");
     const head = eq > 0 ? a.slice(0, eq) : a;
     if (head.startsWith("--") && long.includes(head.slice(2))) out.push(eq > 0 ? a.slice(eq + 1) : (args[++k] ?? ""));
-    else if (short !== undefined && a === `-${short}`) out.push(args[++k] ?? "");
-    else if (short !== undefined && a.startsWith(`-${short}`) && !a.startsWith("--")) out.push(a.slice(2).replace(/^=/, ""));
+    // (Council project review 10, round 25, Opus: in a cluster too, `uv lock -qP x==1`, `ruff check
+    // -qo r.txt`, as clap and argparse read one: the rest of the word after the letter, or the next
+    // word. Over-reading a letter that is another option's value only asks.)
+    else if (short !== undefined && /^-[^-]/.test(a) && a.slice(1).split("=")[0].includes(short)) {
+      const rest = a.slice(a.indexOf(short, 1) + 1).replace(/^=/, "");
+      out.push(rest || (args[++k] ?? ""));
+    }
   }
   return out;
 }

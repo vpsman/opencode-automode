@@ -49,6 +49,7 @@ interface Host {
 const hosts: Host[] = [];
 // opencode's sessions and the one each was started from (a subagent's).
 const sessionParents = new Map<string, string>();
+const sessionForks = new Map<string, string>();
 
 async function start(config?: unknown, options?: unknown, raw?: string): Promise<Host> {
   fs.mkdirSync(path.dirname(configFile), { recursive: true });
@@ -62,7 +63,7 @@ async function start(config?: unknown, options?: unknown, raw?: string): Promise
   const ctx = {
     options,
     location: { directory: project },
-    session: { get: async ({ sessionID }: { sessionID: string }) => ({ id: sessionID, parentID: sessionParents.get(sessionID) }) },
+    session: { get: async ({ sessionID }: { sessionID: string }) => ({ id: sessionID, parentID: sessionParents.get(sessionID), ...(sessionForks.has(sessionID) ? { fork: { sessionID: sessionForks.get(sessionID) } } : {}) }) },
     tool: hook("tool"),
     shell: hook("shell"),
     permission: hook("permission"),
@@ -2783,11 +2784,46 @@ test("review 10: after a restart, a subagent's session counts as its resumed par
     sessionParents.set("r24-c", "r24-p");
     sessionParents.set("r24-gc", "r24-c");
     const second = await start({ useClassifier: false });
-    assert.equal((await call(second, "make", { sessionID: "r24-new" })).permission.effect, "allow", "the fixture: a build in a new session that wrote nothing");
+    { const n = await call(second, "make", { sessionID: "r24-new" }); assert.equal(n.permission.effect, "allow", `the fixture: a build in a new session that wrote nothing: ${n.permission.message}`); }
+    // (Round 25, Opus: a fork of it carries its conversation too; it speaks first here, as every
+    // session shares one record and a mark the next one makes would hide its own.)
+    sessionForks.set("r25-f", "r24-p");
+    const fork = await call(second, "make", { sessionID: "r25-f" });
+    assert.notEqual(fork.permission.effect, "allow", fork.permission.message);
     const child = await call(second, "make", { sessionID: "r24-gc" });
     assert.notEqual(child.permission.effect, "allow", child.permission.message);
   } finally {
     sessionParents.clear();
+    sessionForks.clear();
     fs.rmSync(path.join(project, "Makefile"), { force: true });
+  }
+});
+
+test("review 10: a second instance in the process leaves the first one's writable places out of the plugin's PATH", async () => {
+  // Two locations outside the temp directories (which always count), each with an instance.
+  const hook = () => ({ hook: async () => ({ dispose: async () => {} }) });
+  const setup = (directory: string) => (plugin as any).setup({ options: undefined, location: { directory }, tool: hook(), shell: hook(), permission: hook(), event: { subscribe: ({ signal }: { signal: AbortSignal }) => (async function* () { await new Promise<void>((r) => signal.addEventListener("abort", () => r())); })() } });
+  const [a, b] = ["r25-a", "r25-b"].map((n) => {
+    const d = path.join(home, n);
+    fs.mkdirSync(path.join(d, "bin"), { recursive: true });
+    return d;
+  });
+  const kept = (d: string) => pluginPath(`${d}/bin:/usr/bin`).split(":").includes(`${d}/bin`);
+  try {
+    assert.ok(kept(a) && kept(b), "the fixture: neither is a place a call can write before any instance");
+    const disposeA = await setup(a);
+    assert.ok(!kept(a), "the first instance's project is left out");
+    const disposeB = await setup(b);
+    try {
+      assert.ok(!kept(a), "the first instance's project, with the second set up");
+      assert.ok(!kept(b), "the second instance's project");
+    } finally {
+      await disposeB();
+    }
+    assert.ok(!kept(a), "the first instance's project, the second disposed of");
+    assert.ok(kept(b), "the second's project no longer counts once it is gone");
+    await disposeA();
+  } finally {
+    for (const d of [a, b]) fs.rmSync(d, { recursive: true, force: true });
   }
 });

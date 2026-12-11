@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { compileRules, compilePattern, within } from "./rules.ts";
 import { closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
-import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, plan, realpath, Scan, setPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
+import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, plan, realpath, Scan, addPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath } from "./guard.ts";
 import { canonical } from "./canon.ts";
@@ -324,7 +324,7 @@ export default Plugin.define({
     // leaves out of its PATH (sandbox.ts, pluginPath).
     // (Council project review 10, round 23, Opus: each directory as configured and where it leads,
     // as for the project. The plan makes where it leads writable, and PATH may name that.)
-    setPluginWritable((p) => {
+    const dropWritable = addPluginWritable((p) => {
       const top = realpath(project);
       return within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d) || within(p, realpath(d)));
     });
@@ -367,24 +367,29 @@ export default Plugin.define({
       let known = lineage.get(id);
       if (!known) {
         known = (async () => {
-          const get = (ctx as { session?: { get?: (input: { sessionID: string }) => Promise<{ parentID?: string } | undefined> } }).session?.get;
+          const get = (ctx as { session?: { get?: (input: { sessionID: string }) => Promise<{ parentID?: string; fork?: { sessionID?: string } } | undefined> } }).session?.get;
           if (typeof get !== "function") return;
           const s = session(id);
           if (s.resumed) return;
           const mark = () => markEverywhere(s, [...config.allowedPaths, ...config.sandboxWritable]);
-          let at = id;
-          for (let hop = 0; hop < 64; hop++) {
-            let parent: string | undefined;
+          // (Round 25, Opus: a fork carries the conversation it was forked from as well.)
+          const seen = new Set([id]);
+          const queue = [id];
+          while (queue.length) {
+            if (seen.size > 64) return mark();
+            let info: { parentID?: string; fork?: { sessionID?: string } } | undefined;
             try {
-              parent = (await get.call((ctx as { session?: unknown }).session, { sessionID: at }))?.parentID;
+              info = await get.call((ctx as { session?: unknown }).session, { sessionID: queue.shift()! });
             } catch {
               return mark();
             }
-            if (!parent) return;
-            if (sessions.get(parent)?.resumed ?? fs.existsSync(momentFile(parent))) return mark();
-            at = parent;
+            for (const up of [info?.parentID, info?.fork?.sessionID]) {
+              if (!up || seen.has(up)) continue;
+              if (sessions.get(up)?.resumed ?? fs.existsSync(momentFile(up))) return mark();
+              seen.add(up);
+              queue.push(up);
+            }
           }
-          mark();
         })();
         lineage.set(id, known);
       }
@@ -1068,6 +1073,7 @@ export default Plugin.define({
       await shellHook.dispose();
       await afterHook.dispose();
       await toolHook.dispose();
+      dropWritable();
     };
   },
 });
