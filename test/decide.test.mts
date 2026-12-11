@@ -9612,3 +9612,16 @@ test("review 10: an option's output file and go mod edit -fmt count for the comm
     assert.notEqual(r.kind, "allow", r.reason);
   }
 });
+
+// Council project review 10, round 23 (Sol): a virtual environment is files (pyvenv.cfg, the
+// activation scripts), so a build after one in the same call runs after a write.
+test("review 10: creating a virtual environment counts for the commands after it", async () => {
+  const f = b8Fixture("r23-venv-");
+  fs.writeFileSync(path.join(f.dir, "Makefile"), "all:\n\t@true\n");
+  assert.equal((await b7Kind(f.dir, "make")).kind, "allow", "the fixture: a build in a session that wrote nothing");
+  { const v = await b7Kind(f.dir, "python3 -m venv --without-pip .venv"); assert.equal(v.kind, "allow", v.reason); }
+  for (const command of ["python3 -m venv --without-pip e && make", "python3 -m venv e1 e2; make", "uv venv && make", "uv venv --python 3.12 env && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.notEqual(r.kind, "allow", r.reason);
+  }
+});

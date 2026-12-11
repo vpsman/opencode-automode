@@ -6397,6 +6397,23 @@ function shredFiles(args: string[]): string[] {
   return files;
 }
 
+// The directories `python -m venv DIR...` and `uv venv [DIR]` make a virtual environment in (uv's
+// default is .venv), read as the rules read them (rules.ts venvTargets): every word that is not an
+// option or an option's value, every word after `--`.
+function venvDirs(name: string, args: string[]): string[] | undefined {
+  const pick = (rest: string[], valued: string[]) => {
+    const dashes = rest.indexOf("--");
+    const head = dashes < 0 ? rest : rest.slice(0, dashes);
+    return [...head.filter((a, k) => !a.startsWith("-") && !valued.includes(head[k - 1] ?? "")), ...(dashes < 0 ? [] : rest.slice(dashes + 1))];
+  };
+  if (/^python3?(\.\d+)?$/.test(name) && args[0] === "-m" && args[1] === "venv") return pick(args.slice(2), ["--prompt"]);
+  if (name === "uv" && args.find((a) => !a.startsWith("-")) === "venv") {
+    const dirs = pick(args.slice(args.indexOf("venv") + 1), ["--python", "-p", "--prompt", "--index-url", "--extra-index-url"]);
+    return dirs.length ? dirs : [".venv"];
+  }
+  return undefined;
+}
+
 export function writesOf(
   cmds: Simple[],
   filesOnly?: (sources: string[], cmd: Simple) => boolean,
@@ -6425,6 +6442,10 @@ export function writesOf(
       // (Council project review 10, round 21, Sol: shred overwrites its files, as tee and truncate
       // write theirs; the value of -n, -s, --iterations, --size and --random-source is no file.)
       else if (name === "shred") shredFiles(args).forEach((f) => add(f, true));
+      // (Council project review 10, round 23, Sol: a virtual environment is files, pyvenv.cfg and
+      // its activation scripts, not only a directory, so a build after one in the same call runs
+      // after a write. Its pyvenv.cfg stands for them.)
+      else if (venvDirs(name, args)) venvDirs(name, args)!.forEach((d) => add(`${d.replace(/\/+$/, "")}/pyvenv.cfg`, true));
       // (Council project review 10, round 22, Sol: what an option names for its output, as the
       // rules read it: `journalctl --cursor-file=x`, `zip --out x`, `docker --iidfile x`.)
       else if (optionWrittenFiles(name, args)?.length) optionWrittenFiles(name, args)!.forEach((f) => add(f, true));
