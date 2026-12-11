@@ -435,6 +435,16 @@ const CASES: [string, string, Want, Record<string, string[]>?][] = [
   ["p3r14 yq -P ~/.ssh/id_rsa", "yq -P ~/.ssh/id_rsa", "ask"],
   ["p3r14 yq -i AGENTS.md x.yaml", "yq -i AGENTS.md x.yaml", "ask"],
   ["p3r14 yq -i expansion op0", 'yq -i "$f" x.yaml', "ask"],
+  // Council project review 10 (Opus): yq reads a first operand ending in `.yq` as a file of the
+  // expression, as --from-file does; a glob there may match one.
+  ["p10 yq expression file", "yq q.yq d.yaml", "ask"],
+  ["p10 yq e expression file", "yq e q.yq d.yaml", "ask"],
+  ["p10 yq expression file alone", "yq q.yq", "ask"],
+  ["p10 yq expression file piped", "cat d.yaml | yq q.yq", "ask"],
+  ["p10 yq expression file after --", "yq -- q.yq d.yaml", "ask"],
+  ["p10 yq glob expression", "yq q.y? d.yaml", "ask"],
+  ["p10 yq bracket glob expression", "yq q.y[q] d.yaml", "ask"],
+  ["p10 ok yq quoted index", "yq '.items[0]' d.yaml", "allow"],
   ["p3r14 grep --regexp= .env", "grep --regexp=SECRET .env", "ask"],
   ["p3r14 grep -efoo .env", "grep -efoo .env", "ask"],
   ["p3r14 grep -iefoo .env", "grep -iefoo .env", "ask"],

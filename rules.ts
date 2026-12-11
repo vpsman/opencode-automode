@@ -3870,6 +3870,10 @@ export function yqReading(args: string[]): YqReading {
   // yq's `load`, `load_str`, `load_props`, `load_base64`, `load_xml` read files from the expression
   // (project review 3, round 14, Opus, Neon), and `eval(...)` evaluates a built expression (round 15, Neon).
   if ((nullInput ? ops : ops.slice(0, 1)).some((o) => /\b(?:load(?:_\w+)?|eval)\s*\(/.test(o))) plain = false;
+  // yq takes a first operand ending in `.yq` for a file of the expression, as `--from-file` names
+  // one (cmd/utils.go, processArgs), and the check does not read that file (council project
+  // review 10, Opus: `yq q.yq d.yaml` with `load_str(".env")` in q.yq).
+  if (ops.length && /\.yq$/.test(ops[0])) plain = false;
   const files = inPlace ? (ops.length === 1 ? ops : ops.slice(1)) : ops.slice(1);
   return { plain, inPlace, nullInput, operands: ops, files, ...(op0Index !== undefined ? { op0Index } : {}) };
 }
@@ -5823,6 +5827,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   }
   if (name === "yq") {
     const yq = yqReading(args);
+    // A glob for the first operand may match a file ending in `.yq`, which yq reads as the
+    // expression (yqReading; council project review 10).
+    if (yq.op0Index !== undefined && cmd.glob?.[offset + 1 + yq.op0Index]) return worst(verdict, ask(`yq with a glob for its expression (${yq.operands[0]}), which may name a file of the expression`));
     if (yq.inPlace) {
       let targets = yq.files;
       // mikefarah yq v4 treats an existing non-directory first operand as an input file (expression
