@@ -1101,10 +1101,11 @@ message), which is why pushes and ssh use deterministic rules instead.
 - **`/tmp` is shared.** It stays writable and shared with other processes, because agents and
   opencode's own tools pass files through it, and it is walked before every allowed command
   (see the scan budget above). A tool that keeps code it runs later in a temp directory under a
-  name the sandbox does not cover (see "Writes" above) runs what a sandboxed call left there. A repository there, or in a `sandboxWritable` directory, has
-  its existing hooks and config made read-only; what cannot be protected in it (a missing
-  include, a symbolic or hard link) is left, where the same thing in the project or an
-  `allowedPaths` directory would make the command ask. Your global hooks directory is
+  name the sandbox does not cover (see "Writes" above) runs what a sandboxed call left there. A repository there has its existing hooks and config
+  made read-only; what cannot be protected in it (a missing include, a symbolic or hard link) is
+  left, where the same thing in the project or an `allowedPaths` directory would make the
+  command ask. A `sandboxWritable` directory is not walked, so a repository in it is left
+  writable whole: what lands there may run outside the sandbox later (see above). Your global hooks directory is
   checked wherever it lies.
 - **The plugin's own `git status`** (to see what a git call changed) runs only in the
   project's repositories, whose configuration every sandboxed call has read-only; a git call
