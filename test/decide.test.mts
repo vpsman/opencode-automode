@@ -9574,3 +9574,27 @@ test("review 10: a write by shred counts for the commands after it in the call",
     assert.notEqual(r.kind, "allow", r.reason);
   }
 });
+
+// Council project review 10, round 22 (Opus): the rules' own git lookups (whether git ignores a
+// directory a searcher passes over) ran with the whole PATH, so a `git` a sandboxed call left in a
+// writable entry of it ran in the plugin's process while `rg` was decided. They run as the
+// plugin's own git does, with PATH's writable entries left out.
+test("review 10: deciding a searcher starts no git from a PATH entry a call can write", async () => {
+  const f = b8Fixture("r22-rg-");
+  const marker = path.join(f.dir, "planted-git-ran");
+  const bin = path.join(f.dir, "node_modules", ".bin");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(f.dir, "node_modules", "x.js"), "x\n");
+  fs.writeFileSync(path.join(f.dir, ".gitignore"), "node_modules/\n");
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\ntouch '${marker}'\nexit 1\n`, { mode: 0o755 });
+  const was = process.env.PATH;
+  sandbox.setPluginWritable((p) => p === f.dir || p.startsWith(`${f.dir}/`));
+  try {
+    process.env.PATH = `${bin}:${was}`;
+    for (const command of ["rg TODO", "rg -n TODO src", "fd a.js"]) await decideShell(guard, new SessionState(f.dir), f.dir, command);
+    assert.equal(fs.existsSync(marker), false, "the planted git ran in the plugin's process");
+  } finally {
+    process.env.PATH = was;
+    sandbox.setPluginWritable(undefined);
+  }
+});

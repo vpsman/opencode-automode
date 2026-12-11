@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { makeScope, readVerdict, SECRET_PATHS } from "./rules.ts";
+import { makeScope, readVerdict, SECRET_PATHS, setPluginGit } from "./rules.ts";
 
 const HOME = os.homedir();
 
@@ -303,6 +303,9 @@ export const gitEnv = (): NodeJS.ProcessEnv => {
   return env;
 };
 export const gitArgs = (args: string[]) => [...GIT_SAFE, ...args];
+// The rules' own git lookups (rules.ts gitSafeRun) run as the plugin's own do (council project
+// review 10, round 22, Opus).
+setPluginGit({ env: () => gitEnv(), args: gitArgs });
 // A path git prints on a line of its own (`rev-parse --show-toplevel`, `--git-dir`): the line end
 // taken off and nothing else, since a space at either end is part of the path (council project
 // review 10, round 15, Sol: trimmed, `/tmp/w ` was looked for as `/tmp/w`).

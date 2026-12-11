@@ -7481,8 +7481,20 @@ const gitSafeEnv = (): NodeJS.ProcessEnv => {
   for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_INDEX_FILE", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_EDITOR"]) delete env[name];
   return env;
 };
+// Council project review 10, round 22 (Opus): the plugin's own git, as sandbox.ts runs it
+// (gitEnv: PATH without an entry a call can write, the loader's lists cleaned, every variable that
+// moves git elsewhere dropped; gitArgs: hooks, fsmonitor and signatures off). sandbox.ts hands it
+// over when it loads (it imports this file); a check run without it (this file's own tests) keeps
+// the settings above.
+let pluginGit: { env: () => NodeJS.ProcessEnv; args: (args: string[]) => string[] } | undefined;
+export function setPluginGit(git: { env: () => NodeJS.ProcessEnv; args: (args: string[]) => string[] }): void {
+  pluginGit = git;
+}
 const gitSafeRun = (dir: string, args: string[], input = ""): string | undefined => {
-  const r = spawnSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat", "-C", dir, ...args], { input, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"], timeout: 3000, env: gitSafeEnv() });
+  const env = pluginGit ? { ...pluginGit.env(), GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1" } : gitSafeEnv();
+  if (pluginGit) delete env.GIT_INDEX_FILE;
+  const argv = pluginGit ? pluginGit.args(["-C", dir, ...args]) : ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat", "-C", dir, ...args];
+  const r = spawnSync("git", argv, { input, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"], timeout: 3000, env });
   return r.status === 0 || typeof r.stdout === "string" ? r.stdout : undefined;
 };
 function plainIgnoreFile(p: string): boolean {
