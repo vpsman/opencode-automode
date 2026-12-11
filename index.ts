@@ -587,6 +587,23 @@ export default Plugin.define({
       return undefined;
     };
 
+    // (Council project review 10, rounds 35 and 36, Sol: what approving an ask whose writes no
+    // check read records: an ask the decision threw on, an allow turned into an ask after the
+    // decision (it then runs unsandboxed and as issued), an edit whose check threw. The project
+    // and every place a call can write are marked whole, as decide.ts withApproval marks such an
+    // ask; where the marking throws too, the root is marked, so that every program after it goes
+    // to the model.)
+    const markApproved = (id: string) => () => {
+      let s: SessionState | undefined;
+      try {
+        s = session(id);
+        markEverywhere(s, [...config.allowedPaths, ...config.sandboxWritable]);
+      } catch {
+        if (s && !s.unlisted.includes("/")) s.unlisted.push("/");
+      }
+      if (s) s.record.writes++;
+    };
+
     const toolHook = await ctx.tool.hook("execute.before", async (event) => {
       if (!config.enabled) return;
       if (event.tool !== "shell" && event.tool !== "bash") return;
@@ -617,19 +634,8 @@ export default Plugin.define({
       try {
         decision = await decide(s, cwd, command, scan);
       } catch (e) {
-        // (Council project review 10, round 35, Sol: an ask the decision threw on is one whose
-        // writes nothing read: once approved, the project and every place a call can write are
-        // marked whole, as decide.ts withApproval marks such an ask. Where the marking throws
-        // too, the root is marked, so that every program after it goes to the model.)
-        const approve = () => {
-          try {
-            markEverywhere(s, [...config.allowedPaths, ...config.sandboxWritable]);
-          } catch {
-            if (!s.unlisted.includes("/")) s.unlisted.push("/");
-          }
-          s.record.writes++;
-        };
-        decision = { effect: "ask", by: "rules", rule: "ask", reason: `automode failed, asking instead: ${(e as Error).message}`, approve };
+        // (Round 35, Sol: an ask the decision threw on: its approval marks, markApproved.)
+        decision = { effect: "ask", by: "rules", rule: "ask", reason: `automode failed, asking instead: ${(e as Error).message}`, approve: markApproved(event.sessionID) };
       }
       // Council project review 1, round 9: an edit or a write recorded between the decision and
       // now (the call is not yet marked decided, so the hold-back does not see it).
@@ -694,6 +700,9 @@ export default Plugin.define({
         if (reason) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but ${reason}` };
       }
       if (call.decision.effect !== "allow") call.mover = false;
+      // (Round 36, Sol: an allow this hook turned into an ask has no recorder of its own; every
+      // ask the decision makes has one, decide.ts withApproval.)
+      if (call.decision.effect === "ask" && !call.decision.approve) call.decision = { ...call.decision, approve: markApproved(event.sessionID) };
       // An approved prompt runs unsandboxed: it could move HEAD under a checked push. Say so.
       if (call.decision.effect === "ask") call.decision = { ...call.decision, reason: call.decision.reason + pushNote(call) };
       call.decided = true;
@@ -747,7 +756,9 @@ export default Plugin.define({
       call.ended = Date.now();
       // A command the plugin asked about only runs to the end when the user approved it. This
       // also covers an approval whose event has not arrived yet.
-      if (event.status === "completed" && call.decision.effect === "ask") approved(call);
+      // (Round 36, Sol: and a call the permission hook turned into an ask, whose decision is
+      // still the allow.)
+      if (event.status === "completed" && (call.decision.effect === "ask" || call.downgraded)) approved(call);
       // The per-call check, before the result goes back (opencode awaits this hook), also for a
       // call whose background process lives on: a plant is renamed, and every session pauses.
       if (call.gitCall) {
@@ -1028,6 +1039,9 @@ export default Plugin.define({
           if (decision.effect === "allow") call.started ??= Date.now();
           else if (call.decision.effect === "allow") {
             call.downgraded = true;
+            // (Round 36, Sol: approved, it runs unsandboxed and as issued, by a shell the checks
+            // did not judge (a PATH that finds another program): markApproved.)
+            call.decision = { ...call.decision, approve: markApproved(call.sessionID) };
             decision.reason += pushNote(call);
           }
           apply(event, decision);
@@ -1039,8 +1053,13 @@ export default Plugin.define({
         const editAsked = (from: number, first?: Decision) => {
           if (event.action !== "edit" || !event.source) return;
           editAsks.set(callKey(event.source.messageID, event.source.id), () => {
-            first?.approve?.();
-            for (const resource of event.resources.slice(first ? from + 1 : from)) decideFile(guard, session(event.sessionID), project, fileOf(resource))?.approve?.();
+            try {
+              first?.approve?.();
+              for (const resource of event.resources.slice(first ? from + 1 : from)) decideFile(guard, session(event.sessionID), project, fileOf(resource))?.approve?.();
+            } catch {
+              // (Round 36: a check that throws at the approval: markApproved.)
+              markApproved(event.sessionID)();
+            }
           });
           bound(editAsks, 200);
         };
@@ -1104,6 +1123,19 @@ export default Plugin.define({
         if (event.effect === "allow") {
           event.effect = "ask";
           event.message = reason;
+        }
+        // (Round 36, Sol: what this ask's approval records: an edit's, by its tool call, and a
+        // shell call's that was allowed, as a downgraded one's: markApproved.)
+        if (event.effect === "ask" && event.source) {
+          const key = callKey(event.source.messageID, event.source.id);
+          const shell = event.action === "shell" ? calls.get(key) : undefined;
+          if (shell && shell.decision.effect === "allow") {
+            shell.downgraded = true;
+            shell.decision = { ...shell.decision, approve: markApproved(shell.sessionID) };
+          } else if (event.action === "edit") {
+            editAsks.set(key, markApproved(event.sessionID));
+            bound(editAsks, 200);
+          }
         }
         log(config, { ...base, error: (e as Error).message });
       }

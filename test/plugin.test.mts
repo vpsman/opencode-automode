@@ -1046,7 +1046,9 @@ describe("r3 18/36: calls that run at the same time", () => {
         assert.equal(fs.readFileSync(head, "utf8"), "ref: refs/heads/main\n", "the external diff really moved HEAD");
       }
       assert.equal(d.permission.effect, "ask", "a writable .git must not run beside the push");
-      await d.over();
+      // (Council project review 10, round 36: not approved, it ends without running: an approved
+      // ask would count as a write anywhere in the project, and the diff after it would ask.)
+      await host.after({ tool: "shell", sessionID: "r3", messageID: "m3", id: d.id, status: "error" });
       await p.over();
       assert.equal((await whole(host, "git diff --ext-diff")).permission.effect, "allow");
     } finally {
@@ -2686,6 +2688,64 @@ describe("r4 B10 (hooks)", () => {
     }
     const { permission } = await call(host, "./b10-run.sh", { sessionID });
     assert.equal(permission.effect, "ask", permission.message);
+  });
+  // (Round 36, Sol: an allow turned into an ask after the decision, approved, runs unsandboxed and
+  // as issued, and may write what no check read: a script after it goes to the model.)
+  const approve = async (host: Host, sessionID: string, id: string, via: string, action = "shell", resources: string[] = []) => {
+    const source = { type: "tool", messageID: action === "edit" ? "m10" : "m1", id };
+    if (via === "reply") {
+      await host.emit({ type: "permission.asked", data: { id: `per_${id}`, sessionID, action, resources, source } });
+      await host.emit({ type: "permission.replied", data: { sessionID, requestID: `per_${id}`, reply: "once" } });
+    } else {
+      await host.after({ tool: action === "edit" ? "edit" : "shell", sessionID, messageID: source.messageID, id, status: "completed" });
+    }
+  };
+  for (const via of ["reply", "completed"] as const) test(`review 10: an allow whose shell never came, approved (${via}), is a session write`, async () => {
+    b10Script();
+    const host = await start({ useClassifier: false });
+    const sessionID = `r36a-${via}-${++ids}`;
+    const unwrapped = await call(host, "ls", { sessionID, noShell: true });
+    assert.equal(unwrapped.permission.effect, "ask");
+    assert.match(unwrapped.permission.message ?? "", /could not be sandboxed/);
+    await approve(host, sessionID, unwrapped.id, via, "shell", ["ls"]);
+    const { permission } = await call(host, "./b10-run.sh", { sessionID });
+    assert.equal(permission.effect, "ask", permission.message);
+  });
+  for (const via of ["reply", "completed"] as const) test(`review 10: an allow the tool hook turns into an ask, approved (${via}), is a session write`, async () => {
+    b10Script();
+    const host = await start({ sandbox: false, useClassifier: false });
+    const sessionID = `r36b-${via}-${++ids}`;
+    const dropped = await call(host, "env -i ls", { sessionID });
+    assert.equal(dropped.permission.effect, "ask");
+    assert.match(dropped.permission.message ?? "", /empty its environment/);
+    await approve(host, sessionID, dropped.id, via, "shell", ["env -i ls"]);
+    const { permission } = await call(host, "./b10-run.sh", { sessionID });
+    assert.equal(permission.effect, "ask", permission.message);
+  });
+  for (const via of ["reply", "completed"] as const) test(`review 10: an edit whose check threw, approved (${via}), is a session write`, async () => {
+    const target = b10Script();
+    const host = await start({ useClassifier: false });
+    const sessionID = `r36c-${via}-${++ids}`;
+    const id = `edit-${ids}`;
+    const original = fs.openSync;
+    fs.openSync = ((p: any, flags: any, ...rest: any[]) => {
+      if (typeof flags === "number" && flags & 0x200000) throw Object.assign(new Error("EMFILE: too many open files"), { code: "EMFILE" });
+      return (original as any)(p, flags, ...rest);
+    }) as any;
+    let edit: any;
+    try {
+      ({ edit } = await b10Edit(host, sessionID, id, path.join(project, "package.json")));
+    } finally {
+      fs.openSync = original;
+    }
+    assert.equal(edit.effect, "ask");
+    assert.match(edit.message ?? "", /automode failed/);
+    await approve(host, sessionID, id, via, "edit", [path.join(project, "package.json")]);
+    const { permission } = await call(host, "./b10-run.sh", { sessionID });
+    assert.equal(permission.effect, "ask", permission.message);
+    // (Round 36, Opus: and in another session of the project, a subagent's, which shares the record.)
+    assert.equal((await call(host, "./b10-run.sh", { sessionID: `${sessionID}-other` })).permission.effect, "ask");
+    void target;
   });
   test("r4 B10-9: an edit the user rejects is no session write", async () => {
     const target = b10Script();
