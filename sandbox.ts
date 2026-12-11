@@ -43,25 +43,50 @@ const SSH_VISIBLE = /^(known_hosts(\.old)?|config|authorized_keys|.*\.pub)$/;
 const DEV_WRITABLE = ["/dev/null", "/dev/zero", "/dev/full"];
 
 // Whether git takes the `.git` at `p` as the repository and looks no further (setup.c,
-// setup_git_directory_gently), read through a link as git reads it: a file (a pointer, which git
-// follows or dies on), or a directory that is a git directory itself (a HEAD git accepts, and
-// objects/ and refs/ or commondir). Any other `.git`, an empty directory or a link to nothing,
-// and git tries the directory that holds it as a bare repository.
+// setup_git_directory_gently_1), read through a link as git reads it: a regular file (a pointer,
+// which git follows or dies on), or a directory git's is_git_directory accepts. Any other `.git`
+// (an empty directory, one whose objects/ git cannot enter, a fifo, a link to nothing), and git
+// tries the directory that holds it as a bare repository. Where git would die instead, this says
+// not taken: the directory around it is then held as a repository too, which only asks more.
+// (Council project review 10, rounds 11 and 12, Sol; each case checked with git 2.47.)
 export function dotGitTaken(p: string): boolean {
   try {
-    if (!fs.statSync(p).isDirectory()) return true;
-    const has = (name: string) => fs.existsSync(path.join(p, name));
-    return headAccepted(path.join(p, "HEAD")) && ((has("objects") && has("refs")) || has("commondir"));
+    const st = fs.statSync(p);
+    if (st.isFile()) return true;
+    return st.isDirectory() && isGitDirectory(p);
   } catch {
     return false;
   }
 }
-// validate_headref: a link into refs/, `ref: refs/...`, or an object name.
+// is_git_directory: a HEAD validate_headref accepts, and objects/ and refs/ that pass
+// access(X_OK) in the common directory (`commondir`, relative to the git directory, as
+// get_common_dir_noenv reads it).
+function isGitDirectory(dir: string): boolean {
+  if (!headAccepted(path.join(dir, "HEAD"))) return false;
+  let common = dir;
+  const pointer = path.join(dir, "commondir");
+  if (fs.existsSync(pointer)) {
+    const data = fs.readFileSync(pointer, "latin1").replace(/[\r\n]+$/, "");
+    if (!data) return false;
+    common = path.isAbsolute(data) ? data : path.join(dir, data);
+  }
+  const enters = (name: string) => {
+    try {
+      fs.accessSync(path.join(common, name), fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return enters("objects") && enters("refs");
+}
+// validate_headref: a link into refs/, `ref:` and git's spaces before `refs/`, or an object
+// name's hex digits first.
 function headAccepted(head: string): boolean {
   try {
     if (fs.lstatSync(head).isSymbolicLink()) return fs.readlinkSync(head).startsWith("refs/");
-    const text = fs.readFileSync(head, "latin1").slice(0, 256);
-    return /^ref:\s*refs\//.test(text) || /^[0-9a-f]{40}(?:[0-9a-f]{24})?(?:\s|$)/.test(text);
+    const text = fs.readFileSync(head, "latin1").slice(0, 255);
+    return /^ref:[ \t\n\r]*refs\//.test(text) || /^[0-9a-fA-F]{40}/.test(text);
   } catch {
     return false;
   }
@@ -447,6 +472,10 @@ function scanRoot(root: string, skip: Set<string>, secrets: boolean): Found {
               // not a linked worktree
             }
           }
+        } else {
+          // (Council project review 10, round 12, Opus: a fifo or socket `.git`, which git passes
+          // over to try the directory around it, and which a call could swap for a pointer.)
+          found.problems.push(`${p} is neither a directory nor a file, which git passes over`);
         }
         continue;
       }

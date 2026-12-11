@@ -871,6 +871,70 @@ test("review 10: a bare repository beside an empty .git is a repository", () =>
     assert.match(decision.reason ?? "", /a git directory that git finds/);
   }));
 
+// Council project review 10, round 12 (Sol): git's is_git_directory wants objects/ and refs/ it
+// can enter (access X_OK), in the common directory `commondir` names, and validate_headref's HEAD;
+// a `.git` that is neither a regular file nor such a directory (a fifo) is passed over too. Each
+// layout is put to git itself, and dotGitTaken must agree with it.
+test("review 10: dotGitTaken agrees with git on each .git", () =>
+  fixture(async (r) => {
+    const head = "ref: refs/heads/main\n";
+    const layouts: [string, (dotGit: string) => void][] = [
+      ["files 0644", (g) => { write(path.join(g, "HEAD"), head); for (const n of ["objects", "refs"]) { write(path.join(g, n), ""); fs.chmodSync(path.join(g, n), 0o644); } }],
+      ["files 0755", (g) => { write(path.join(g, "HEAD"), head); for (const n of ["objects", "refs"]) { write(path.join(g, n), ""); fs.chmodSync(path.join(g, n), 0o755); } }],
+      ["objects 0600", (g) => { write(path.join(g, "HEAD"), head); fs.mkdirSync(path.join(g, "objects")); fs.mkdirSync(path.join(g, "refs")); fs.chmodSync(path.join(g, "objects"), 0o600); }],
+      ["commondir to a store", (g) => { write(path.join(g, "HEAD"), head); fs.mkdirSync(path.join(g, "..", "..", "store-a", "objects"), { recursive: true }); fs.mkdirSync(path.join(g, "..", "..", "store-a", "refs")); write(path.join(g, "commondir"), "../../store-a\n"); }],
+      ["commondir to nothing", (g) => { write(path.join(g, "HEAD"), head); write(path.join(g, "commondir"), "../../nowhere\n"); }],
+      ["own stores, commondir to nothing", (g) => { write(path.join(g, "HEAD"), head); fs.mkdirSync(path.join(g, "objects")); fs.mkdirSync(path.join(g, "refs")); write(path.join(g, "commondir"), "../../nowhere\n"); }],
+      ["HEAD ref: and a tab", (g) => { write(path.join(g, "HEAD"), "ref:\t refs/heads/main\n"); fs.mkdirSync(path.join(g, "objects")); fs.mkdirSync(path.join(g, "refs")); }],
+      ["HEAD hex then junk", (g) => { write(path.join(g, "HEAD"), "0123456789ABCDEF0123456789abcdef01234567junk"); fs.mkdirSync(path.join(g, "objects")); fs.mkdirSync(path.join(g, "refs")); }],
+      ["HEAD leading space", (g) => { write(path.join(g, "HEAD"), ` ${head}`); fs.mkdirSync(path.join(g, "objects")); fs.mkdirSync(path.join(g, "refs")); }],
+    ];
+    const outers: string[] = [];
+    for (const [i, [name, make]] of layouts.entries()) {
+      const outer = path.join(r, `l${i}`);
+      for (const n of ["objects", "refs", "hooks"]) fs.mkdirSync(path.join(outer, n), { recursive: true });
+      write(path.join(outer, "HEAD"), head);
+      write(path.join(outer, "config"), "[core]\n\tbare = true\n");
+      fs.mkdirSync(path.join(outer, ".git"));
+      make(path.join(outer, ".git"));
+      const found = gitIn(outer, "rev-parse", "--absolute-git-dir").trim();
+      assert.ok(found === outer || found === path.join(outer, ".git"), `${name}: git takes ${found}`);
+      assert.equal(sandbox.dotGitTaken(path.join(outer, ".git")), found !== outer, `${name}: git takes ${found}`);
+      if (found === outer) outers.push(outer);
+    }
+    assert.equal(outers.length, 5, "the fixtures: git passes over five of the nine");
+    const p = plan({ ...opts(r), gitWritable: false });
+    assert.equal(p.problem, undefined, p.problem);
+    const covers = (list: string[], held: string) => list.some((x) => held === x || held.startsWith(`${x}/`));
+    for (const outer of outers) assert.ok(covers(p.ro, path.join(outer, "config")), `${outer}/config is read-only for a call`);
+    // Planted in the same call beside a `.git/` whose stores are plain files.
+    const t = path.join(r, "t");
+    fs.mkdirSync(path.join(t, ".git"), { recursive: true });
+    write(path.join(t, ".git", "HEAD"), head);
+    for (const n of ["objects", "refs"]) write(path.join(t, ".git", n), "");
+    const planted = "mkdir -p t/objects t/refs && printf 'ref: refs/heads/main\\n' > t/HEAD && printf '[core]\\n\\tfsmonitor = ./x.sh\\n' > t/config && git -C t status";
+    const decision = await d.decideShell(guard(), new d.SessionState(r), r, planted);
+    assert.notEqual(decision.effect, "allow", decision.reason);
+    assert.match(decision.reason ?? "", /a git directory that git finds/);
+    // Round 12, Opus: a fifo `.git` (an allowed `tar -x` can make one), then the rest planted.
+    const fifo = path.join(r, "fifo");
+    fs.mkdirSync(fifo);
+    execFileSync("mkfifo", [path.join(fifo, ".git")]);
+    assert.equal(sandbox.dotGitTaken(path.join(fifo, ".git")), false, "a fifo .git is passed over");
+    assert.match(plan({ ...opts(r), gitWritable: false }).problem ?? "", /neither a directory nor a file/, "the plan refuses a fifo .git");
+    const u = path.join(r, "u");
+    for (const n of ["objects", "refs"]) fs.mkdirSync(path.join(u, n), { recursive: true });
+    execFileSync("mkfifo", [path.join(u, ".git")]);
+    for (const command of [
+      "printf 'ref: refs/heads/main\\n' > u/HEAD && printf '[core]\\n\\tworktree = ..\\n\\tfsmonitor = ./x.sh\\n' > u/config && git -C u status",
+      "printf 'ref: refs/heads/main\\n' > u/HEAD && printf '[core]\\n\\tfsmonitor = ./x.sh\\n' > u/config && cd u && git status",
+      "printf 'ref: refs/heads/main\\n' > u/HEAD && printf '[core]\\n\\tfsmonitor = ./x.sh\\n' > u/config && git -C u/objects diff",
+    ]) {
+      const fifoDecision = await d.decideShell(guard(), new d.SessionState(r), r, command);
+      assert.notEqual(fifoDecision.effect, "allow", `${command}: ${fifoDecision.reason}`);
+    }
+  }));
+
 // ---- 10. layouts ----
 
 test("r4 21: a git directory kept apart from its work tree is no top of its own; a bare repository is", () =>

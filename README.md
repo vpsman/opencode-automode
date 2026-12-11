@@ -593,7 +593,7 @@ For each shell tool call:
    set opencode's shell to bash), the sandbox self-test failed at startup, a protection
    cannot be put in place (a `core.hooksPath` behind a symlink or one git expands in a way
    the plugin does not follow, such as `~user/...`, or one set under a condition; a `.git`
-   that is a link; a symbolic or hard link in a read-only git directory, as above; a git
+   that is a link, or neither a directory nor a file; a symbolic or hard link in a read-only git directory, as above; a git
    directory too large to look through for links), or the scan of the writable
    directories hit its limit or met a directory it cannot list. So does an allowed command
    that could only fail in the sandbox: `gh`, `docker` and the bus clients (`systemctl`,
