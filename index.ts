@@ -41,7 +41,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { compileRules, compilePattern, isRootLike, within } from "./rules.ts";
-import { closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
+import { checkouts, closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
 import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, plan, realpath, Scan, addPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath } from "./guard.ts";
@@ -265,6 +265,18 @@ interface Call {
   ended?: number;
 }
 
+// Council project review 10, round 29, Sol: one opencode server runs an instance of the plugin
+// for each location it serves, and two locations may hold the same files (a directory and one
+// inside it, two worktrees of one repository): what a session of one wrote there runs in a
+// session of the other. One record of what was written serves every instance in the process
+// whose checkouts overlap another's, as it serves every session of one instance.
+const RECORDS = new Set<{ roots: string[]; state: SessionState }>();
+const checkoutsOf = (dir: string): string[] => {
+  const found = checkouts(dir);
+  return [...new Set([...found, dir].map(realish))];
+};
+const overlap = (a: string[], b: string[]) => a.some((x) => b.some((y) => within(x, y) || within(y, x)));
+
 export default Plugin.define({
   id: "opencode-automode",
   async setup(ctx) {
@@ -357,6 +369,7 @@ export default Plugin.define({
     });
 
     const sessions = new Map<string, SessionState>();
+    let shared: { roots: string[]; state: SessionState } | undefined;
     const session = (id: string) => {
       let s = sessions.get(id);
       // (B8-5: with its id, so that the moment it is measured from outlives a restart.)
@@ -364,7 +377,13 @@ export default Plugin.define({
         s = new SessionState(project, id);
         // Council project review 1: one record of what was written for every session of the
         // project. A subagent's session, or a second one, runs what another session wrote.
-        const first = sessions.values().next().value;
+        let first = sessions.values().next().value;
+        if (!first) {
+          const roots = checkoutsOf(project);
+          first = [...RECORDS].find((r) => overlap(r.roots, roots))?.state;
+          shared = { roots, state: s };
+          RECORDS.add(shared);
+        }
         if (first) {
           s.files = first.files;
           s.touched = first.touched;
@@ -1114,6 +1133,7 @@ export default Plugin.define({
 
     return async () => {
       stop.abort();
+      if (shared) RECORDS.delete(shared);
       for (const s of sessions.values()) closeGitSnapshot(s);
       sessions.clear();
       calls.clear();

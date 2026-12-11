@@ -39,6 +39,7 @@ assert.ok(configFile.startsWith(home) && !home.startsWith("/tmp"), "run through 
 
 type Hook = (event: any) => unknown;
 interface Host {
+  directory: string;
   tool: Hook;
   after: Hook;
   shell: Hook;
@@ -51,18 +52,25 @@ const hosts: Host[] = [];
 const sessionParents = new Map<string, string>();
 const sessionForks = new Map<string, string>();
 
-async function start(config?: unknown, options?: unknown, raw?: string): Promise<Host> {
+async function start(config?: unknown, options?: unknown, raw?: string, directory = project): Promise<Host> {
   fs.mkdirSync(path.dirname(configFile), { recursive: true });
   if (raw !== undefined) fs.writeFileSync(configFile, raw);
   else if (config !== undefined) fs.writeFileSync(configFile, JSON.stringify(config));
   else fs.rmSync(configFile, { force: true });
+  // opencode runs one instance of a plugin per location: a new one for a location replaces the
+  // one before it, which is disposed of first (instances whose files overlap share one record of
+  // what was written, council project review 10, round 29).
+  for (const h of hosts.filter((h) => h.directory === directory)) {
+    hosts.splice(hosts.indexOf(h), 1);
+    await h.stop();
+  }
   const hooks: Record<string, Hook> = {};
   const hook = (kind: string) => ({ hook: async (name: string, fn: Hook) => ((hooks[`${kind}.${name}`] = fn), { dispose: async () => {} }) });
   const queue: unknown[] = [];
   let wake: (() => void) | undefined;
   const ctx = {
     options,
-    location: { directory: project },
+    location: { directory },
     session: { get: async ({ sessionID }: { sessionID: string }) => ({ id: sessionID, parentID: sessionParents.get(sessionID), ...(sessionForks.has(sessionID) ? { fork: { sessionID: sessionForks.get(sessionID) } } : {}) }) },
     tool: hook("tool"),
     shell: hook("shell"),
@@ -80,6 +88,7 @@ async function start(config?: unknown, options?: unknown, raw?: string): Promise
   };
   const dispose = await (plugin as any).setup(ctx);
   const host: Host = {
+    directory,
     tool: hooks["tool.execute.before"],
     after: hooks["tool.execute.after"],
     shell: hooks["shell.create.before"],
@@ -87,7 +96,7 @@ async function start(config?: unknown, options?: unknown, raw?: string): Promise
     // (opencode puts the location an event happened in on it; an event given without one here
     // is this project's, and one given `location: undefined` names none.)
     async emit(event) {
-      queue.push(event && typeof event === "object" && !("location" in event) ? { location: { directory: project }, ...event } : event);
+      queue.push(event && typeof event === "object" && !("location" in event) ? { location: { directory }, ...event } : event);
       wake?.();
       await new Promise((r) => setTimeout(r, 20));
     },
@@ -105,11 +114,11 @@ let ids = 0;
 const GIT_OWN = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^GIT_(CONFIG_GLOBAL|CONFIG_SYSTEM|CONFIG_NOSYSTEM|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|NO_REPLACE_OBJECTS)$/.test(name))) as Record<string, string>;
 const baseEnv = () => ({ PATH: process.env.PATH!, HOME: home, LANG: "C.UTF-8", TERM: "xterm-256color", OPENCODE_TERMINAL: "1", ...GIT_OWN });
 // One shell tool call, as opencode makes it.
-async function call(host: Host, command: string, o: { shell?: string; env?: Record<string, string | undefined>; noShell?: boolean; sessionID?: string } = {}) {
+async function call(host: Host, command: string, o: { shell?: string; env?: Record<string, string | undefined>; noShell?: boolean; sessionID?: string; cwd?: string } = {}) {
   const id = `call-${++ids}`;
   const sessionID = o.sessionID ?? "s1";
   await host.tool({ tool: "shell", sessionID, messageID: "m1", id, input: { command } });
-  const shell = { command, cwd: project, timeout: 120000, shell: o.shell ?? "/bin/bash", env: { ...baseEnv(), ...o.env } as Record<string, string | undefined> };
+  const shell = { command, cwd: o.cwd ?? project, timeout: 120000, shell: o.shell ?? "/bin/bash", env: { ...baseEnv(), ...o.env } as Record<string, string | undefined> };
   if (!o.noShell) await host.shell(shell);
   const permission: any = { sessionID, action: "shell", resources: [command], source: { type: "tool", messageID: "m1", id }, effect: "allow" };
   await host.permission(permission);
@@ -2631,6 +2640,65 @@ describe("council project review 1: one record of what was written for every ses
       fs.rmSync(pkg, { force: true });
     }
   });
+});
+
+// Council project review 10, round 29, Sol: one opencode server runs an instance of the plugin
+// for each location it serves, and two locations may share files (a directory and one inside
+// it, two worktrees of one repository).
+test("review 10: what one instance's session wrote counts for another instance whose project shares those files", async () => {
+  const sub = path.join(project, "r29-sub");
+  fs.mkdirSync(sub, { recursive: true });
+  // (The sandbox makes its project's `.opencode`, empty; one made for the other instance's
+  // project would pause these sessions, which is not what this is about.)
+  fs.mkdirSync(path.join(project, ".opencode"), { recursive: true });
+  const pkg = path.join(sub, "package.json");
+  fs.writeFileSync(pkg, '{"name":"x","version":"1.0.0","scripts":{"test":"echo ok"}}\n');
+  try {
+    const b = await start({ useClassifier: false }, undefined, undefined, sub);
+    const before = await call(b, "npm test", { sessionID: "r29-b", cwd: sub });
+    assert.equal(before.permission.effect, "allow", `the fixture: ${before.permission.message}`);
+    await b.after({ tool: "shell", sessionID: "r29-b", messageID: "m1", id: before.id, status: "completed" });
+    const a = await start({ useClassifier: false });
+    const wrote = await call(a, "sed -i 's/echo ok/echo changed/' r29-sub/package.json", { sessionID: "r29-a" });
+    assert.equal(wrote.permission.effect, "allow", wrote.permission.message);
+    await a.after({ tool: "shell", sessionID: "r29-a", messageID: "m1", id: wrote.id, status: "completed" });
+    for (const id of ["r29-b", "r29-b2"]) {
+      const { permission } = await call(b, "npm test", { sessionID: id, cwd: sub });
+      assert.equal(permission.effect, "ask", id);
+      assert.match(permission.message, /package\.json/, id);
+    }
+  } finally {
+    fs.rmSync(sub, { recursive: true, force: true });
+  }
+});
+
+test("review 10: and so for two worktrees of one repository, whichever instance starts first", async () => {
+  const main = path.join(tmp, "r29-main");
+  const wt = path.join(tmp, "r29-wt");
+  const git = (...args: string[]) => execFileSync("git", ["-C", main, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: ["ignore", "pipe", "pipe"] });
+  fs.mkdirSync(main, { recursive: true });
+  execFileSync("git", ["init", "-q", main]);
+  fs.writeFileSync(path.join(main, "package.json"), '{"name":"x","version":"1.0.0","scripts":{"test":"echo ok"}}\n');
+  git("add", "package.json");
+  git("commit", "-qm", "r29");
+  git("worktree", "add", "-q", wt);
+  for (const d of [main, wt]) fs.mkdirSync(path.join(d, ".opencode"), { recursive: true });
+  try {
+    const a = await start({ useClassifier: false }, undefined, undefined, main);
+    const b = await start({ useClassifier: false }, undefined, undefined, wt);
+    const before = await call(b, "npm test", { sessionID: "r29w-b", cwd: wt });
+    assert.equal(before.permission.effect, "allow", `the fixture: ${before.permission.message}`);
+    await b.after({ tool: "shell", sessionID: "r29w-b", messageID: "m1", id: before.id, status: "completed" });
+    const wrote = await call(a, `sed -i 's/echo ok/echo changed/' ${wt}/package.json`, { sessionID: "r29w-a", cwd: main });
+    assert.equal(wrote.permission.effect, "allow", wrote.permission.message);
+    await a.after({ tool: "shell", sessionID: "r29w-a", messageID: "m1", id: wrote.id, status: "completed" });
+    const { permission } = await call(b, "npm test", { sessionID: "r29w-b", cwd: wt });
+    assert.equal(permission.effect, "ask");
+    assert.match(permission.message, /package\.json/);
+  } finally {
+    fs.rmSync(wt, { recursive: true, force: true });
+    fs.rmSync(main, { recursive: true, force: true });
+  }
 });
 
 describe("council project review 1, round 2: what the record and the shell's environment carry", () => {

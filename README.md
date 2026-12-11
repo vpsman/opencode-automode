@@ -1118,10 +1118,12 @@ message), which is why pushes and ssh use deterministic rules instead.
   without the entries a call can write (the project, `allowedPaths`, `sandboxWritable`, the
   temp directories, relative ones): where the only `git` on `PATH` is in one of those (a
   project-local toolchain), its lookups fail and the calls that need them ask.
-- **Calls running at the same time** are tracked within one opencode process. Two opencode
-  processes on one checkout do not see each other's calls: a push one of them checked and a
-  git-only call of the other do not hold each other back, and an approval in one opens no
-  new-repository window in the other.
+- **Calls running at the same time** are tracked within one opencode process, for one location
+  it serves. Two opencode processes on one checkout, or two locations of one server that share
+  files (a directory and one inside it, two worktrees of one repository), do not see each
+  other's calls: a push one of them checked and a git-only call of the other do not hold each
+  other back, and an approval in one opens no new-repository window in the other. What a
+  session wrote does count across such locations of one server: they share one record.
 - **Root.** `lockwrite` refuses to start as root rather than support it: with opencode
   running as uid 0 every command that would be allowed asks.
 - **A `.git` that is a symbolic link** (Android `repo` checkouts) cannot be made read-only, so
