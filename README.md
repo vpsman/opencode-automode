@@ -945,8 +945,11 @@ message), which is why pushes and ssh use deterministic rules instead.
   opencode runs some project files itself, after an edit and outside the sandbox: with
   `formatter` set in an opencode config, a formatter the project names (`./vendor/bin/pint`
   for a `composer.json` that requires it, prettier and its config, `mix format` and
-  `.formatter.exs`), and with `lsp` set, the servers you name. Leave both unset where calls
-  are auto-allowed. A bare repository committed inside the project (a directory holding
+  `.formatter.exs`), and with `lsp` set, the servers you name; and with a worktree start
+  command set in a project's settings, opencode runs it (`bash -lc`, your whole environment)
+  in every worktree the agent creates (`opencode_worktree_create`, which asks nothing), on the
+  files as committed, a script the session changed and committed among them. Leave all three
+  unset where calls are auto-allowed. A bare repository committed inside the project (a directory holding
   `HEAD`, `objects/`, `refs/` and a `config`) is a git directory of its own: git run in it, or
   with `-C` to it, runs what that config names (`core.fsmonitor` and the rest), in the sandbox.
 - **Credentials are found by name.** A secret in a file the rules do not recognise is
