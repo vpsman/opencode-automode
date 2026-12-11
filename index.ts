@@ -544,7 +544,10 @@ export default Plugin.define({
             ? running(c)
             : c.started === undefined
               ? Date.now() - c.at < NEVER_STARTED_MS || running(c)
-              : Date.now() - c.started < STARTED_GRACE_MS || running(c);
+              : // (Council project review 10, round 38, Sol: an approved call runs outside the
+                // sandbox and may empty its environment, `exec -c`, losing the marker
+                // runningTokens finds it by: until its tool call ends, it may be running.)
+                (asks(c) && c.ended === undefined) || Date.now() - c.started < STARTED_GRACE_MS || running(c);
         if (!alive) finish(c);
       }
     };
@@ -719,9 +722,11 @@ export default Plugin.define({
       // A call that may still run stays in the table whatever its size: its completion hook must
       // find it, for the check of what it left in the git directories it could write (round 4,
       // finding 21). The oldest calls that are over go first.
+      // (Round 38, Sol: and so does a prompt not yet answered, which the sweep may have retired:
+      // its approval must still find the call.)
       for (const [key, old] of calls) {
         if (calls.size <= 500) break;
-        if (!live.has(old)) calls.delete(key);
+        if (!live.has(old) && !(asks(old) && old.started === undefined && old.ended === undefined && !old.rejected)) calls.delete(key);
       }
       // The log holds the command as issued, and the text that runs in its place when the two differ.
       const { printed, ...logged } = call.decision;
@@ -737,8 +742,10 @@ export default Plugin.define({
       call.started ??= Date.now();
       // (Council project review 10, round 37, Opus: a prompt left unanswered past
       // NEVER_STARTED_MS was retired by the sweep; approved, it runs now, and a push or an edit
-      // beside it must see it again: from now it counts as started, kept while it runs.)
-      if (call.ended === undefined && !call.rejected) live.add(call);
+      // beside it must see it again: from now it counts as started, kept while it runs.
+      // Round 38, Sol: an approval learned from the completion too, of a call whose background
+      // process may live on: the sweep retires it once no process of it is left.)
+      if (!call.rejected) live.add(call);
       // What the approved command writes is the session's writing, as an allowed command's is
       // (round 4, finding 4): the decision recorded it for this moment. It runs once.
       call.decision.approve?.();

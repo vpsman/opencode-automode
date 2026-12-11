@@ -1151,6 +1151,64 @@ describe("r3 18/36: calls that run at the same time", () => {
     assert.equal(p.permission.effect, "ask", p.permission.message);
     assert.match(p.permission.message ?? "", /you were asked about/);
   });
+  const replyOnce = async (host: Host, id: string, command: string) => {
+    await host.emit({ type: "permission.asked", data: { id: `per_${id}`, sessionID: "r3", action: "shell", resources: [command], source: { type: "tool", messageID: "m3", id } } });
+    await host.emit({ type: "permission.replied", data: { sessionID: "r3", requestID: `per_${id}`, reply: "once" } });
+  };
+  test("review 10: an approved call holds a push back until its tool call ends, its marker or not", async () => {
+    // (Round 38, Sol: approved, it runs unsandboxed and may empty its environment, `exec -c`;
+    // past the grace no process of it carries the marker, but its tool call has not ended.)
+    mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const host = await push();
+    const command = "exec -c bash -c 'git checkout main && npm test'";
+    const a = await whole(host, command);
+    assert.equal(a.permission.effect, "ask");
+    await replyOnce(host, a.id, command);
+    mock.timers.tick(5 * 60_000);
+    const p = await whole(host, PUSH, { sessionID: "r38-subagent" });
+    assert.equal(p.permission.effect, "ask", p.permission.message);
+    await host.after({ tool: "shell", sessionID: "r3", messageID: "m3", id: a.id, status: "completed" });
+    await host.after({ tool: "shell", sessionID: "r38-subagent", messageID: "m3", id: p.id, status: "error" });
+    assert.equal((await whole(host, PUSH, { sessionID: "r38-subagent" })).permission.effect, "allow");
+  });
+  test("review 10: a prompt left unanswered keeps its call past the table's bound", async () => {
+    // (Round 38, Sol: retired by the sweep after the hour, the call was then dropped from the
+    // table once 500 calls followed, and its approval found nothing.)
+    mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    // (The sandbox off: no plan for each of the 505 calls that fill the table.)
+    const host = await start({ allowFeatureBranchPush: true, sandbox: false });
+    const command = "git checkout main && npm test";
+    const a = await whole(host, command);
+    assert.equal(a.permission.effect, "ask");
+    mock.timers.tick(61 * 60_000);
+    for (let i = 0; i < 505; i++) await host.tool({ tool: "shell", sessionID: "r38-many", messageID: "m9", id: `many-${i}`, input: { command: "true" } });
+    await replyOnce(host, a.id, command);
+    const p = await whole(host, PUSH, { sessionID: "r38-subagent" });
+    assert.equal(p.permission.effect, "ask", p.permission.message);
+  });
+  test("review 10: a background prompt approved by its completion holds a push back while its process runs", async () => {
+    // (Round 38, Sol: retired after the hour, its approval learned from the completion, which a
+    // background call reports while its process lives on.)
+    mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const host = await push();
+    const command = "git checkout main && npm test";
+    const a = await whole(host, command, { background: true });
+    assert.equal(a.permission.effect, "ask");
+    mock.timers.tick(61 * 60_000);
+    assert.equal((await whole(host, "ls", { sessionID: "r38-other" })).permission.effect, "allow");
+    const child = spawn("sleep", ["30"], { env: a.shell.env as NodeJS.ProcessEnv, stdio: "ignore" });
+    const gone = new Promise((r) => child.on("exit", r));
+    try {
+      await host.after({ tool: "shell", sessionID: "r3", messageID: "m3", id: a.id, status: "completed" });
+      const p = await whole(host, PUSH, { sessionID: "r38-subagent" });
+      assert.equal(p.permission.effect, "ask", p.permission.message);
+      await host.after({ tool: "shell", sessionID: "r38-subagent", messageID: "m3", id: p.id, status: "error" });
+    } finally {
+      child.kill();
+      await gone;
+    }
+    assert.equal((await whole(host, PUSH, { sessionID: "r38-subagent" })).permission.effect, "allow");
+  });
   test("r3 18: a push run in the background asks", async () => {
     const host = await push();
     const p = await whole(host, PUSH, { background: true });
