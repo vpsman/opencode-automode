@@ -2906,7 +2906,21 @@ function submoduleDirs(dir: string, session: SessionState): { inModules: string[
       const value = worktree.out.replace(/\n$/, "");
       if (worktree.status === 0) tops.push(realpath(followed(value.startsWith("/") ? value : `${module}/${value}`)));
     }
-    const inTree = workTreeSubmodules(tops, session.snapshot?.inside.keys() ?? [], session.snapshot?.tops);
+    // The snapshot holds the project's git directories only. A work tree outside it (a repository
+    // in a temp directory or an `allowedPaths` one) is looked through here, its own submodules
+    // kept in their work trees with it (council project review 10, round 14, Opus: `lib/.git`
+    // of a superproject extracted into a temp directory was never a candidate, and an allowed
+    // `git status` ran its fsmonitor).
+    const candidates = new Set<string>(session.snapshot?.inside.keys() ?? []);
+    const topsOf = new Map<string, Set<string>>([...(session.snapshot?.tops ?? new Map<string, ReadonlySet<string>>())].map(([k, v]) => [k, new Set(v)]));
+    const outsideRoots = tops.filter((t) => !(session.roots ?? []).some((root) => within(t, realpath(root))));
+    if (outsideRoots.length) {
+      const seen = findGitEntries(outsideRoots);
+      if (seen.problems.length) return undefined;
+      for (const gitDir of seen.gitDirs) candidates.add(gitDir);
+      for (const [gitDir, own] of seen.tops) topsOf.set(gitDir, new Set([...(topsOf.get(gitDir) ?? []), ...own]));
+    }
+    const inTree = workTreeSubmodules(tops, candidates, topsOf);
     if (inTree.problem) return undefined;
     const fresh = inTree.dirs.filter((module) => !walked.has(module));
     settled = !fresh.length;

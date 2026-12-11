@@ -9262,3 +9262,35 @@ describe("round 114: ssh with harmless options goes to the model", () => {
     "ssh lab 'find / -fprintf /tmp/x %p'",
   ]);
 });
+
+// Council project review 10, round 14 (Opus): the submodule checks took their candidates from the
+// session's snapshot, which holds the project's git directories only. A superproject in a temp
+// directory whose submodule keeps its git directory in its work tree (`lib/.git`) was not looked
+// through, and an allowed `git status` there ran that submodule's fsmonitor.
+test("review 10: a submodule kept in its own work tree, in a repository in a temp directory, is read", async () => {
+  const f = b8Fixture("r14-submodule-");
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), "r14-"));
+  try {
+    const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const up = path.join(t, "up");
+    const w = path.join(t, "w");
+    for (const dir of [up, w]) {
+      execFileSync("git", ["init", "-q", "-b", "main", dir]);
+      fs.writeFileSync(path.join(dir, "f"), "x\n");
+      git(dir, "add", "f");
+      git(dir, "commit", "-qm", "one");
+    }
+    execFileSync("git", ["clone", "-q", up, path.join(w, "lib")]);
+    git(w, "submodule", "add", "-q", up, "lib");
+    git(w, "commit", "-qm", "a submodule");
+    assert.ok(fs.statSync(path.join(w, "lib", ".git")).isDirectory(), "the fixture: lib keeps its git directory");
+    git(path.join(w, "lib"), "config", "core.fsmonitor", "./x.sh");
+    const s = new SessionState(f.dir);
+    assert.equal((await b7Kind(f.dir, `echo x > ${w}/notes`, s)).kind, "allow");
+    const r = await b7Kind(f.dir, `git -C ${w} status`, s);
+    assert.notEqual(r.kind, "allow", r.reason);
+    assert.match(r.reason, /fsmonitor/);
+  } finally {
+    fs.rmSync(t, { recursive: true, force: true });
+  }
+});
