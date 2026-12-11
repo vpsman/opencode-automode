@@ -3959,6 +3959,11 @@ export interface CopyReading {
   keepsLinks: boolean;
   installDir: boolean;
   exchange: boolean;
+  // cp's `--parents` and a copy that follows links (`-L`, `--dereference`), read as the tool
+  // reads its options: a `--` that is an option's value (`-S --`) ends nothing (council project
+  // review 10, Sol, round 9).
+  parents: boolean;
+  dereferences: boolean;
   unknown?: string;
 }
 export function copyReading(cmd: string, args: string[]): CopyReading {
@@ -3973,6 +3978,7 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
   let preserveLinks = false;
   let installDir = false;
   let exchange = false;
+  let parents = false;
   let unknown: string | undefined;
   let ended = false;
   const names = Object.keys(spec.long);
@@ -4018,6 +4024,7 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
         else if (full === "symbolic" || full === "symbolic-link") symbolic = true;
         else if (full === "directory") installDir = true;
         else if (full === "exchange") exchange = true;
+        else if (full === "parents") parents = true;
       } else if (kind === "optional") {
         if (full === "preserve" && attached !== undefined && attached.split(",").some((v) => v === "links" || v === "all")) preserveLinks = true;
       }
@@ -4062,6 +4069,8 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
     keepsLinks: cmd === "cp" && (noDeref || preserveLinks || (recursive && !deref)),
     installDir: cmd === "install" && installDir,
     exchange: cmd === "mv" && exchange,
+    parents: cmd === "cp" && parents,
+    dereferences: deref,
     ...(unknown ? { unknown } : {}),
   };
 }

@@ -1666,7 +1666,15 @@ test("review 10: cp --parents is judged where each source lands, its whole path 
       assert.notEqual(await effect(c), "allow", c);
     }
     expectAllow(await effect("cp --parents r10src/lib/a.txt r10out"), "cp --parents of a plain file");
+    // Round 9 (Sol): a `--` that is `-S`'s value ends nothing; cp reads `--parents` after it
+    // (GNU cp 9: `cp -S -- --parents src/sub/a out` wrote out/src/sub/a, tried). Where a file
+    // of that name is there, no check of a new option-like name asks for it.
+    fs.writeFileSync(path.join(repo, "--parents"), "");
+    for (const c of ["cp -S -- --parents r10src/.git/hooks/post-checkout r10out", "cp --suffix -- --parents r10src/.git/hooks/post-checkout r10out", "cp -t r10out -S -- --parents r10src/.git/hooks/post-checkout"]) {
+      assert.notEqual(await effect(c), "allow", c);
+    }
   } finally {
+    fs.rmSync(path.join(repo, "--parents"), { force: true });
     fs.rmSync(path.join(repo, "r10src"), { recursive: true, force: true });
     fs.rmSync(path.join(repo, "r10out"), { recursive: true, force: true });
   }

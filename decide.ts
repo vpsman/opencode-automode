@@ -4151,13 +4151,13 @@ function writeProblem(cmds: Simple[], cwdOf: (cmd: Simple) => string | undefined
       // `--deref` follow links too.)
       const nothing = copiesNothing(tool, args);
       const head = args.indexOf("--") < 0 ? args : args.slice(0, args.indexOf("--"));
-      const follow = head.some((a) => (a.length >= 5 && "--dereference".startsWith(a)) || a === "--copy-links" || a === "--copy-dirlinks" || a === "--copy-unsafe-links" || (tool === "rsync" ? /^-[a-zA-Z]*[Lk]/.test(a) : /^-[a-zA-Z]*L/.test(a)));
+      const follow = !!copy?.dereferences || head.some((a) => (a.length >= 5 && "--dereference".startsWith(a)) || a === "--copy-links" || a === "--copy-dirlinks" || a === "--copy-unsafe-links" || (tool === "rsync" ? /^-[a-zA-Z]*[Lk]/.test(a) : /^-[a-zA-Z]*L/.test(a)));
       if ((how === "last" || tool === "mv") && !installDir && !nothing && given.length && (tdir !== undefined || opFiles.length > 1)) {
         const dest = herePlus(tdir ?? opFiles.at(-1)!);
         const dir = cwdOf(cmd);
         const asFile = tdir === undefined && tool !== "rsync" && args.some((a) => a === "--no-target-directory" || /^-[a-zA-Z]*T/.test(a));
         let into = tdir !== undefined || (!asFile && (dest.endsWith("/") || opFiles.length > 2));
-        const parents = tool === "cp" && head.some((a) => a.length >= 4 && "--parents".startsWith(a));
+        const parents = tool === "cp" && (!!copy?.parents || head.some((a) => a.length >= 4 && "--parents".startsWith(a)));
         if (!into && !asFile && dir !== undefined) {
           try {
             into = fs.statSync(path.resolve(dir, tilde(dest))).isDirectory();
