@@ -888,6 +888,22 @@ test("review 10: dotGitTaken agrees with git on each .git", () =>
       ["HEAD ref: and a tab", (g) => { write(path.join(g, "HEAD"), "ref:\t refs/heads/main\n"); fs.mkdirSync(path.join(g, "objects")); fs.mkdirSync(path.join(g, "refs")); }],
       ["HEAD hex then junk", (g) => { write(path.join(g, "HEAD"), "0123456789ABCDEF0123456789abcdef01234567junk"); fs.mkdirSync(path.join(g, "objects")); fs.mkdirSync(path.join(g, "refs")); }],
       ["HEAD leading space", (g) => { write(path.join(g, "HEAD"), ` ${head}`); fs.mkdirSync(path.join(g, "objects")); fs.mkdirSync(path.join(g, "refs")); }],
+      ["commondir of a line end only", (g) => { write(path.join(g, "HEAD"), head); fs.mkdirSync(path.join(g, "objects")); fs.mkdirSync(path.join(g, "refs")); write(path.join(g, "commondir"), "\n"); }],
+      // Round 13, Sol: `commondir` through a link before `..` (`lnk-a/..` is `far-a`, not the root).
+      ["commondir through a link, stores where .. reads", (g) => {
+        write(path.join(g, "HEAD"), head);
+        fs.mkdirSync(path.join(r, "far-a", "sub"), { recursive: true });
+        fs.symlinkSync("far-a/sub", path.join(r, "lnk-a"));
+        for (const n of ["objects", "refs"]) fs.mkdirSync(path.join(r, "store-b", n), { recursive: true });
+        write(path.join(g, "commondir"), "../../lnk-a/../store-b\n");
+      }],
+      ["commondir through a link, stores where the link leads", (g) => {
+        write(path.join(g, "HEAD"), head);
+        fs.mkdirSync(path.join(r, "far-c", "sub"), { recursive: true });
+        fs.symlinkSync("far-c/sub", path.join(r, "lnk-c"));
+        for (const n of ["objects", "refs"]) fs.mkdirSync(path.join(r, "far-c", "store-d", n), { recursive: true });
+        write(path.join(g, "commondir"), "../../lnk-c/../store-d\n");
+      }],
     ];
     const outers: string[] = [];
     for (const [i, [name, make]] of layouts.entries()) {
@@ -902,7 +918,7 @@ test("review 10: dotGitTaken agrees with git on each .git", () =>
       assert.equal(sandbox.dotGitTaken(path.join(outer, ".git")), found !== outer, `${name}: git takes ${found}`);
       if (found === outer) outers.push(outer);
     }
-    assert.equal(outers.length, 5, "the fixtures: git passes over five of the nine");
+    assert.equal(outers.length, 6, "the fixtures: git passes over six of the twelve");
     const p = plan({ ...opts(r), gitWritable: false });
     assert.equal(p.problem, undefined, p.problem);
     const covers = (list: string[], held: string) => list.some((x) => held === x || held.startsWith(`${x}/`));

@@ -59,20 +59,29 @@ export function dotGitTaken(p: string): boolean {
   }
 }
 // is_git_directory: a HEAD validate_headref accepts, and objects/ and refs/ that pass
-// access(X_OK) in the common directory (`commondir`, relative to the git directory, as
-// get_common_dir_noenv reads it).
+// access(X_OK) in the common directory: `commondir`'s bytes, relative to the git directory,
+// resolved link by link before any `..` (get_common_dir_noenv, strbuf_add_real_path; council
+// project review 10, round 13, Sol: joined by path.join, `../lnk/../store` was read as `../store`).
 function isGitDirectory(dir: string): boolean {
   if (!headAccepted(path.join(dir, "HEAD"))) return false;
-  let common = dir;
+  let common = Buffer.from(dir);
   const pointer = path.join(dir, "commondir");
   if (fs.existsSync(pointer)) {
-    const data = fs.readFileSync(pointer, "latin1").replace(/[\r\n]+$/, "");
-    if (!data) return false;
-    common = path.isAbsolute(data) ? data : path.join(dir, data);
+    let data = fs.readFileSync(pointer);
+    // An empty file git dies on; one of line ends only names the git directory itself.
+    if (!data.length) return false;
+    let end = data.length;
+    while (end && (data[end - 1] === 0x0a || data[end - 1] === 0x0d)) end--;
+    data = data.subarray(0, end);
+    try {
+      common = fs.realpathSync.native(data[0] === 0x2f ? data : Buffer.concat([common, Buffer.from("/"), data]), { encoding: "buffer" });
+    } catch {
+      return false;
+    }
   }
   const enters = (name: string) => {
     try {
-      fs.accessSync(path.join(common, name), fs.constants.X_OK);
+      fs.accessSync(Buffer.concat([common, Buffer.from(`/${name}`)]), fs.constants.X_OK);
       return true;
     } catch {
       return false;
@@ -240,6 +249,12 @@ export const gitEnv = (): NodeJS.ProcessEnv => {
   // whose `uploadpack` a repository's config names (council project review 1).
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", SSH_ASKPASS_REQUIRE: "never", GIT_PAGER: "cat", GIT_NO_LAZY_FETCH: "1", PATH: pluginPath() };
   for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_EDITOR"]) delete env[name];
+  // (Council project review 10, round 13, Sol: and every other variable that moves git to another
+  // repository, store or configuration, GIT_COMMON_DIR first: set for this process and not for
+  // the shell, the checks read one repository's config and the shell's git another's.
+  // gitElsewhere asks for a shell that has one. GIT_EXEC_PATH is cleaned by pluginLoader, and
+  // GIT_CONFIG_PARAMETERS stays: its entries are the ones repoConfigProblem reads to check.)
+  for (const name of Object.keys(env)) if (GIT_ELSEWHERE.test(name) && name !== "GIT_EXEC_PATH" && name !== "GIT_CONFIG_PARAMETERS") delete env[name];
   pluginLoader(env);
   return env;
 };

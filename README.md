@@ -520,7 +520,8 @@ For each shell tool call:
      `sandboxKeepEnv` says; the same holds when a session's shell has another value than
      opencode for `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM`,
      `GIT_CEILING_DIRECTORIES`, `GIT_DISCOVERY_ACROSS_FILESYSTEM` or
-     `GIT_NO_REPLACE_OBJECTS`.
+     `GIT_NO_REPLACE_OBJECTS`. The plugin's own git lookups leave the first kind out, so a
+     shell without them is judged for the repository it runs in.
    - **Hidden**: your whole runtime directory (systemd user manager, D-Bus session bus,
      gpg-agent, other tools' sockets), the system D-Bus, Docker, containerd, podman, libvirt,
      LXD and X11 socket directories, any other socket under `/run` or the temp dirs that you
