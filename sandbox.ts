@@ -1813,10 +1813,13 @@ function sockets(keep: Set<string>, found: Found, problems: string[], scan?: Sca
 export function protectedPaths(o: Pick<PlanOptions, "projectRoots" | "allowedPaths" | "project">, scan?: Scan): { paths: string[]; problems: string[] } {
   const searchDirs = [...new Set([...o.projectRoots, ...o.allowedPaths].map(realpath))];
   const found = discover(searchDirs, { scan });
-  const git = gitPaths(found, searchDirs, searchDirs, false, searchDirs);
+  const temps = ["/tmp", "/var/tmp", os.tmpdir()].map(realpath);
+  // (Council project review 10, Opus: a hooks directory or an included config file in a temp
+  // directory is held for an edit as the plan holds it for a call: temp directories are writable.)
+  const git = gitPaths(found, searchDirs, [...new Set([...searchDirs, ...temps])], false, searchDirs);
   // (Round 8: opencode's directories in the writable parents a call has, temp ones included, as
   // the plan has them.)
-  const opencode = opencodePaths(o.project, [...new Set([...searchDirs, ...["/tmp", "/var/tmp", os.tmpdir()].map(realpath)])]);
+  const opencode = opencodePaths(o.project, [...new Set([...searchDirs, ...temps])]);
   // An edit asks where a call would (ninth pass).
   const links = linksOut((git.whole ?? []).map((dir) => ({ dir })), found.gitDirs, searchDirs, ["/tmp", "/var/tmp", os.tmpdir()].map(realpath), new Set(git.judged));
   const linked = linkedInto([...(git.linkTops ?? []), ...(opencode.linkTops ?? [])], searchDirs);

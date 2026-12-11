@@ -69,3 +69,25 @@ test("r4 closing F3: a file included plainly and then under a condition is read 
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
+
+// Council project review 10 (Opus): a hooks directory or an included config file in a temp
+// directory is held for an edit (protectedPaths) as the plan holds it for a call.
+test("review 10: a core.hooksPath and an include in a temp directory are held for edits too", () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "c-closing-r10-")));
+  const tmp = scratch("r10");
+  try {
+    const r = repo(home);
+    const hooks = path.join(tmp, "hooks");
+    const inc = path.join(tmp, "x.inc");
+    fs.mkdirSync(hooks);
+    fs.writeFileSync(inc, "[user]\n\tname = t\n");
+    fs.appendFileSync(path.join(r, ".git", "config"), `[core]\n\thooksPath = ${hooks}\n[include]\n\tpath = ${inc}\n`);
+    const p = plan(opts(r));
+    for (const held of [hooks, inc]) assert.ok(p.ro.includes(held) || p.problem !== undefined, `the plan holds ${held}`);
+    const edit = protectedPaths({ projectRoots: [r], allowedPaths: [], project: r });
+    for (const held of [hooks, inc]) assert.ok(edit.paths.includes(held) || edit.problems.length > 0, `an edit of ${held} asks`);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
