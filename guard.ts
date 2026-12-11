@@ -9999,7 +9999,7 @@ export function unseenWriter(cmds: Simple[]): string | undefined {
   for (const cmd of cmds) for (const at of programs(cmd.argv)) {
     const name = path.basename(cmd.argv[at]);
     const args = cmd.argv.slice(at + 1);
-    if ((name === "cp" || name === "install" || name === "ln") && symlinks.some((c) => c !== cmd) && !args.some((a) => /^--(help|version)$/.test(a))) {
+    if ((name === "cp" || name === "install" || name === "ln") && symlinks.some((c) => c !== cmd) && !copiesNothing(name, args)) {
       return `${name} copies or links in a call whose other command creates a link, and what it writes may land where that link leads, which cannot be seen without the sandbox`;
     }
     if (name === "link") return "link makes a hard link, which to a symbolic link is that link again, its text read from the new name's directory, so a write through it goes where it leads from there, which cannot be seen without the sandbox";
@@ -10026,7 +10026,7 @@ export function unseenWriter(cmds: Simple[]): string | undefined {
       // (Project review 6, Neon: `gh attestation download` writes the bundles it fetches.)
       if (group === "attestation" && action === "download") return why("gh attestation download", "attestation");
       if (group === undefined && words.some((w) => w === "download" || w === "clone")) return why("gh with an option before its action, which may be a download or a clone,", "release, the artifact or the repository");
-    } else if ((name === "cp" && copyReading("cp", args).keepsLinks) || (name === "mv" && !args.some((a) => /^--(help|version)$/.test(a)))) {
+    } else if ((name === "cp" && copyReading("cp", args).keepsLinks) || (name === "mv" && !copiesNothing("mv", args))) {
       // (Council project review 10, round 28, Opus: a copy that keeps links as they are (`-r`
       // without `-L`, `-a`, `-d`, `-P`) and a move bring a link to a new name, and a write
       // through it in the same call (`cp -r h k && printf x > k/x/pre-commit`, `h/x ->
@@ -10037,7 +10037,10 @@ export function unseenWriter(cmds: Simple[]): string | undefined {
       // made among it (`ln -s .git/hooks d && ln -sfnb a.txt d` leaves `d~ -> .git/hooks`).
       // Round 30, Opus: and so do cp's and install's, `cp -b h dst` with `dst/h` a made link.)
       return `${name} makes a backup: it renames what it replaces, a link as a link, to a name the words do not show, and a write through it goes where it leads, which cannot be seen without the sandbox`;
-    } else if (name === "ln" && (() => { const r = copyReading("ln", args); return !r.symbolic && !r.dereferences; })() && !args.some((a) => /^--(help|version)$/.test(a))) {
+    } else if (name === "ln" && (() => { const r = copyReading("ln", args); return !r.symbolic && !r.dereferences; })() && !copiesNothing("ln", args)) {
+      // (Round 32, Sol: `--help` or `--version` is the exception only where getopt reads it as
+      // an option, copiesNothing: after `--`, `ln -- --help d`, or as an option's value, it is
+      // a file's name, and here a symbolic link's.)
       // (Round 31, Sol: a hard link to a symbolic link (ln's default, `-P`) is that link again,
       // its relative text read from the new name's directory: `ln a/b/c/l d/l` with
       // `l -> ../../x` makes `d/l` lead to the project's parent's `x`, not to `a/x`.)
