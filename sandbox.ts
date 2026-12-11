@@ -2038,11 +2038,13 @@ const SHELL_OWN = /^(BASH_ENV|ENV|SHELLOPTS|BASHOPTS|POSIXLY_CORRECT|BASH_COMPAT
 export const shellOwn = (name: string) => SHELL_OWN.test(name);
 // Variables that change the name a writer gives what it makes: the backup suffix and backup kind
 // of cp, mv, install and ln (`SIMPLE_BACKUP_SUFFIX=.md` makes `cp -b f AGENTS` write
-// `AGENTS.md`), and xz's default options (`XZ_OPT=--suffix=.md`). The checks read a backup or a
-// compressed file's name from the command line with the programs' default suffixes, and a command
-// that sets one of these asks (guard.ts); a sandboxed shell is not handed an inherited one either
-// (council project review 10, Sol). `sandboxKeepEnv` keeps one by name, as with SHELL_OWN.
-const NAMES_OUTPUT = /^(SIMPLE_BACKUP_SUFFIX|VERSION_CONTROL|XZ_OPT|XZ_DEFAULTS)$/;
+// `AGENTS.md`), xz's default options (`XZ_OPT=--suffix=.md`) and bzip2's (`BZIP2=-d` makes a
+// compression a decompression; round 5, Opus). The checks read a backup or a compressed file's
+// name from the command line with the programs' default suffixes and modes, and a command that
+// sets one of these asks (guard.ts); a sandboxed shell is not handed an inherited one either
+// (council project review 10, Sol). gzip 1.13 refuses `-S` and `-d` in GZIP. `sandboxKeepEnv`
+// keeps one by name, as with SHELL_OWN.
+const NAMES_OUTPUT = /^(SIMPLE_BACKUP_SUFFIX|VERSION_CONTROL|XZ_OPT|XZ_DEFAULTS|BZIP2|BZIP)$/;
 // git's own variables that make a git command work in another repository, on another index or
 // object store, or with another configuration than the one in the directory it runs in (round 4,
 // finding 21, seventh pass). The plugin's own git lookups go to the repository in the command's

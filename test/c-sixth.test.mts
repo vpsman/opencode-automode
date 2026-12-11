@@ -769,23 +769,23 @@ test("r4 29: an inherited CDPATH, BASHOPTS, SHELLOPTS or GLOBIGNORE changes neit
 // programs' default suffixes, so an inherited variable that changes them is not handed on.
 test("review 10: an inherited backup suffix or xz option does not rename what a sandboxed writer makes", () =>
   fixture(async (r) => {
-    for (const name of ["n1", "AGENTS", "c"]) write(path.join(r, name), "x\n");
-    const inherited = { SIMPLE_BACKUP_SUFFIX: ".md", VERSION_CONTROL: "simple", XZ_OPT: "--suffix=.md", XZ_DEFAULTS: "--suffix=.md" };
+    for (const name of ["n1", "AGENTS", "c", "b"]) write(path.join(r, name), "x\n");
+    const inherited = { SIMPLE_BACKUP_SUFFIX: ".md", VERSION_CONTROL: "simple", XZ_OPT: "--suffix=.md", XZ_DEFAULTS: "--suffix=.md", BZIP2: "-d", BZIP: "-d" };
     const { keep, dropped } = envKept({ ...inherited, EDITOR: "vi" }, []);
     for (const name of Object.keys(inherited)) assert.ok(dropped.includes(name) && !keep.includes(name), `${name} is dropped`);
     assert.ok(keep.includes("EDITOR"));
     const p = plan({ ...opts(r), gitWritable: false });
     assert.equal(p.problem, undefined);
-    const ran = sandboxed(p, "cp -b n1 AGENTS && xz c", r, inherited);
+    const ran = sandboxed(p, "cp -b n1 AGENTS && xz c && bzip2 b", r, inherited);
     assert.equal(ran.status, 0, ran.stderr);
     assert.equal(fs.existsSync(path.join(r, "AGENTS.md")), false, "cp's backup took the inherited suffix");
     assert.equal(fs.existsSync(path.join(r, "c.md")), false, "xz took the inherited suffix");
-    assert.ok(fs.existsSync(path.join(r, "AGENTS~")) && fs.existsSync(path.join(r, "c.xz")));
+    assert.ok(fs.existsSync(path.join(r, "AGENTS~")) && fs.existsSync(path.join(r, "c.xz")) && fs.existsSync(path.join(r, "b.bz2")), "bzip2 compressed as judged");
     // Named in sandboxKeepEnv it is yours to keep.
     assert.ok(envKept(inherited, ["SIMPLE_BACKUP_SUFFIX"]).keep.includes("SIMPLE_BACKUP_SUFFIX"));
     // A command that sets one goes to the model (the guard's ENV_HARMLESS does not list them).
     const g = guard();
-    for (const command of ["SIMPLE_BACKUP_SUFFIX=.md cp -b n1 AGENTS", "export VERSION_CONTROL=simple; cp -b n1 AGENTS", "XZ_OPT=--suffix=.md xz c", "env XZ_DEFAULTS=--suffix=.md xz c"]) {
+    for (const command of ["SIMPLE_BACKUP_SUFFIX=.md cp -b n1 AGENTS", "export VERSION_CONTROL=simple; cp -b n1 AGENTS", "XZ_OPT=--suffix=.md xz c", "env XZ_DEFAULTS=--suffix=.md xz c", "BZIP2=-d bzip2 b"]) {
       assert.equal((await d.decideShell(g, new d.SessionState(r), r, command)).effect, "ask", command);
     }
   }));
