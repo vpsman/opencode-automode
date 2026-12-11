@@ -1033,6 +1033,21 @@ export default Plugin.define({
       const base = { sessionID: event.sessionID, action: event.action, before: event.effect };
       try {
         await inherit(event.sessionID);
+        // (Council project review 10, round 47, Opus: opencode looks a new session's project up by
+        // running hg, outside any sandbox, where it finds a `.hg` (2.2.7 and 2.5.1 project.ts,
+        // hgDiscover), and runs it for its status and diff: in a Mercurial repository, what is
+        // not a shell call, an edit or a read asks too (those ask by the plan's problem), and a
+        // subagent asks while an allowed call that writes may still be making one.)
+        if (event.effect === "allow" && event.action !== "shell" && event.action !== "edit" && event.action !== "read") {
+          const hg = mercurialRepos([project, realpath(project)]);
+          const writer = event.action === "subagent" ? [...live].find((c) => c.decided && c.decision.effect === "allow" && !c.downgraded && c.decision.writes) : undefined;
+          if (hg.length || writer) {
+            const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: hg.length ? hg[0] : `a new session makes opencode look for its project's repository, running hg where it finds a .hg, and another allowed call that writes may still be running (${clip(writer!.command, 80)})` };
+            apply(event, decision);
+            log(config, { ...base, ...decision });
+            return;
+          }
+        }
         if (event.action === "shell") {
           const call = event.source ? calls.get(callKey(event.source.messageID, event.source.id)) : undefined;
           if (!call) {

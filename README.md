@@ -374,7 +374,10 @@ For each shell tool call:
      anywhere along the links it leads through, or one whose `..` leads back out of a directory a
      call could replace, cannot be held. In a Mercurial repository opencode runs `hg` itself, which
      runs the hooks its config names; nothing here guards those, so there every call and edit
-     asks, and a write to a `.hg` directory asks anywhere.
+     asks, and a write to a `.hg` directory asks anywhere. opencode also runs `hg` to find the
+     project of each new session where it finds a `.hg`: a subagent asks there, and while an
+     allowed call that writes may still be running; a `.hg` that appears (an archive unpacked)
+     pauses, as a `.git` that appears does.
      A write outside the project (to `/tmp`, or a directory `allowedPaths` names) counts for
      the project's own runners too: links in the project or above it (`scripts -> /tmp/x`,
      `../.cargo/config.toml -> ../dots/x`), and the configs runners read upward, let it reach

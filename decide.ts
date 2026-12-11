@@ -537,6 +537,10 @@ interface GitSnapshot {
   // under a name no command line shows (round 3, finding 24).
   opencodeInside: Set<string>;
   hookFiles: Set<string>;
+  // (Council project review 10, round 47, Opus) Which `.hg` were at the session directory, the
+  // roots and every directory above them: one that appears makes opencode run hg (sandbox.ts,
+  // mercurialRepos), at a new session's project lookup or its next start.
+  hgDirs: Set<string>;
   // The operation state in each git directory and linked worktree's git directory (gitState).
   state: Map<string, Map<string, string>>;
 }
@@ -738,6 +742,7 @@ function takeSnapshot(roots: string[], project: string, scan?: Scan, accepted: (
       opencodeFiles: new Set(opencodeFiles(project, roots).filter(lexists)),
       opencodeInside: new Set(opencodeInside(project, roots)),
       hookFiles: new Set(hookFiles(roots, found)),
+      hgDirs: new Set(hgMarkers(project, roots).filter(lexists)),
       state: new Map(gitDirs.flatMap((d) => [...gitState(d)])),
     };
     snapshotCleanup.register(snapshot, held);
@@ -1239,6 +1244,15 @@ const lexists = (p: string) => {
 };
 // Every place opencode would load a project-level file from: the session directory and each
 // writable directory above it (a session can start in a subdirectory of the checkout).
+// Where a `.hg` would make the session directory or a root part of a Mercurial repository.
+const hgMarkers = (project: string, roots: string[]) => {
+  const out = new Set<string>();
+  for (const start of [project, ...roots].map(realpath)) for (let dir = start; ; dir = path.dirname(dir)) {
+    out.add(path.join(dir, ".hg"));
+    if (dir === "/") break;
+  }
+  return [...out];
+};
 const opencodeFiles = (project: string, roots: string[]) => opencodeDirs(project, roots.map(realpath)).flatMap((dir) => OPENCODE_PROJECT_FILES.map((f) => path.join(dir, f)));
 
 function readLink(p: string): string | undefined {
@@ -1359,6 +1373,9 @@ function layoutChanges(session: SessionState, scan?: Scan): { replaced: Change[]
   // can be made read-only.
   for (const p of opencodeFiles(session.project, roots)) {
     if (p !== path.join(session.project, ".opencode") && !snap.opencodeFiles.has(p) && lexists(p)) appeared.push({ path: p, text: `${p} appeared (opencode loads it without asking)`, opencode: true });
+  }
+  for (const p of hgMarkers(session.project, roots)) {
+    if (!snap.hgDirs.has(p) && lexists(p)) appeared.push({ path: p, text: `${p} appeared (opencode runs hg there itself, outside the sandbox, and hg runs the hooks its config names)`, opencode: true });
   }
   for (const p of opencodeInside(session.project, roots)) {
     if (!snap.opencodeInside.has(p)) appeared.push({ path: p, text: `${p} appeared (opencode loads it without asking)`, opencode: true });

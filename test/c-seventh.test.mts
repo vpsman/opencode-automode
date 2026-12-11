@@ -476,6 +476,17 @@ test("r4 21: a hook manager's directory the plan made in a work tree does not pa
     assert.match(d.gitTampered(session) ?? "", /\.husky appeared/);
   }));
 
+test("review 10, round 47: a .hg that appears at the work tree or above it is named", () =>
+  fixture(async (r, g, session) => {
+    // (Opus: an archive can drop one in under a name no command line shows, and opencode then runs
+    // hg there itself, outside the sandbox, at a new session's project lookup.)
+    commit(r);
+    d.projectRoots(session);
+    assert.equal(d.gitTampered(session), undefined);
+    write(path.join(r, ".hg", "hgrc"), "[hooks]\n");
+    assert.match(d.gitTampered(session) ?? "", /\.hg appeared \(opencode runs hg there itself/);
+  }));
+
 // ---- 5. the remote git picks ----
 
 test("r4 12: where a tag has the branch's name, the branch's own remote settings are still the ones read", () =>

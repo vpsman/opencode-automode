@@ -3049,6 +3049,33 @@ describe("r4 B10 (hooks)", () => {
       fs.rmSync(path.join(project, ".hg"), { recursive: true, force: true });
     }
   });
+  test("review 10: a subagent asks in a Mercurial repository, and while an allowed call that writes may still be running", async () => {
+    // (Round 47, Opus: opencode looks a new session's project up by running hg where it finds a
+    // .hg, outside any sandbox; an allowed `tar xf` of an archive the session wrote can put one
+    // there under a name no command line shows.)
+    const host = await start({ useClassifier: false });
+    const subagent = async (sessionID: string) => {
+      const permission: any = { sessionID, action: "subagent", resources: ["general"], effect: "allow" };
+      await host.permission(permission);
+      return permission;
+    };
+    assert.equal((await subagent("r47-plain")).effect, "allow");
+    // An allowed call that writes, still running.
+    const { id } = await call(host, "printf 'x\\n' > r47-file", { sessionID: "r47-writer" });
+    const during = await subagent("r47-during");
+    assert.equal(during.effect, "ask", during.message);
+    assert.match(during.message ?? "", /another allowed call that writes may still be running/);
+    await host.after({ tool: "shell", sessionID: "r47-writer", messageID: "m1", id, status: "completed" });
+    assert.equal((await subagent("r47-after")).effect, "allow");
+    fs.mkdirSync(path.join(project, ".hg"));
+    try {
+      const hg = await subagent("r47-hg");
+      assert.equal(hg.effect, "ask", hg.message);
+      assert.match(hg.message ?? "", /is a Mercurial repository/);
+    } finally {
+      fs.rmSync(path.join(project, ".hg"), { recursive: true, force: true });
+    }
+  });
   test("review 10: a file tool's path with a backslash asks, as opencode 2.2.7 checks it as a slash", async () => {
     // (Round 42, Sol: opencode 2.2.7 hands the permission `r42/hook` for `r42\hook`, and writes
     // `r42\hook`, here a link the project holds into the hooks.)
