@@ -2449,6 +2449,9 @@ describe("r4 B8 (hooks)", () => {
       // (Round 29, Opus: ln's backup renames the link the call made.)
       "ln -s .git/hooks d && ln -sfnb a.txt d && printf '#!/bin/sh\\nid\\n' > d~/pre-commit && chmod +x d~/pre-commit",
       "ln -s .git/config c && ln -sfb a.txt c && printf x >> c~",
+      // (Round 30, Opus: cp's backup renames a link the call made, as ln's does.)
+      "mkdir -p dst && ln -s ../.git/hooks dst/h && cp -b h dst && printf '#!/bin/sh\\nid\\n' > dst/h~/pre-commit && chmod +x dst/h~/pre-commit",
+      "mkdir -p dst && ln -s ../.git/config dst/h && cp --backup=numbered h dst && printf x >> 'dst/h.~1~'",
     ]) {
       const host = await start({ sandbox: false, useClassifier: false });
       const { permission } = await call(host, c, { sessionID: `r28-${ids}` });
