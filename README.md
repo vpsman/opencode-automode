@@ -744,7 +744,9 @@ defaults would silently drop `enabled: false` and your own ask and deny rules.
 
 ## Settings
 
-`~/.config/opencode/automode.json` (see `automode.example.json`):
+`~/.config/opencode/automode.json` (see `automode.example.json`). It is read once, when opencode
+starts the plugin: a change, a new deny rule or a file made invalid takes effect after a restart
+of opencode.
 
 | Setting | Default | Meaning |
 |---|---|---|
