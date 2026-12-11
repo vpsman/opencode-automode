@@ -549,6 +549,9 @@ For each shell tool call:
      `CDPATH`, `GLOBIGNORE`, `POSIXLY_CORRECT`, `IFS`, `PROMPT_COMMAND`, `PS0` to `PS4`,
      functions exported as `BASH_FUNC_*`, ...) are taken out of every shell the plugin sees
      while it is enabled: with the sandbox on or off, and for a command you approved too.
+     Variables that rename what a writer makes (`SIMPLE_BACKUP_SUFFIX`, `VERSION_CONTROL`,
+     `XZ_OPT`, `XZ_DEFAULTS`) are taken out of sandboxed shells, so a backup or a compressed
+     file gets the default name the checks read.
      `sandboxKeepEnv` keeps any of them by name. Private keys in `~/.ssh` are never visible.
      The ssh agent (wherever its socket lives), `known_hosts` and `config` are visible only to
      a tool call that is a single plain `git fetch/pull/push/ls-remote` at the top of one of

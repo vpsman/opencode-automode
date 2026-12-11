@@ -765,6 +765,31 @@ test("r4 29: an inherited CDPATH, BASHOPTS, SHELLOPTS or GLOBIGNORE changes neit
     }
   }));
 
+// Council project review 10 (Sol): the checks read a backup's or an xz output's name with the
+// programs' default suffixes, so an inherited variable that changes them is not handed on.
+test("review 10: an inherited backup suffix or xz option does not rename what a sandboxed writer makes", () =>
+  fixture(async (r) => {
+    for (const name of ["n1", "AGENTS", "c"]) write(path.join(r, name), "x\n");
+    const inherited = { SIMPLE_BACKUP_SUFFIX: ".md", VERSION_CONTROL: "simple", XZ_OPT: "--suffix=.md", XZ_DEFAULTS: "--suffix=.md" };
+    const { keep, dropped } = envKept({ ...inherited, EDITOR: "vi" }, []);
+    for (const name of Object.keys(inherited)) assert.ok(dropped.includes(name) && !keep.includes(name), `${name} is dropped`);
+    assert.ok(keep.includes("EDITOR"));
+    const p = plan({ ...opts(r), gitWritable: false });
+    assert.equal(p.problem, undefined);
+    const ran = sandboxed(p, "cp -b n1 AGENTS && xz c", r, inherited);
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.equal(fs.existsSync(path.join(r, "AGENTS.md")), false, "cp's backup took the inherited suffix");
+    assert.equal(fs.existsSync(path.join(r, "c.md")), false, "xz took the inherited suffix");
+    assert.ok(fs.existsSync(path.join(r, "AGENTS~")) && fs.existsSync(path.join(r, "c.xz")));
+    // Named in sandboxKeepEnv it is yours to keep.
+    assert.ok(envKept(inherited, ["SIMPLE_BACKUP_SUFFIX"]).keep.includes("SIMPLE_BACKUP_SUFFIX"));
+    // A command that sets one goes to the model (the guard's ENV_HARMLESS does not list them).
+    const g = guard();
+    for (const command of ["SIMPLE_BACKUP_SUFFIX=.md cp -b n1 AGENTS", "export VERSION_CONTROL=simple; cp -b n1 AGENTS", "XZ_OPT=--suffix=.md xz c", "env XZ_DEFAULTS=--suffix=.md xz c"]) {
+      assert.equal((await d.decideShell(g, new d.SessionState(r), r, command)).effect, "ask", command);
+    }
+  }));
+
 // ---- 10. layouts ----
 
 test("r4 21: a git directory kept apart from its work tree is no top of its own; a bare repository is", () =>

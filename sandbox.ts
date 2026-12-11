@@ -2033,6 +2033,13 @@ const ENV_KNOWN =
 // finding 29). `sandboxKeepEnv` names the ones that are yours to keep.
 const SHELL_OWN = /^(BASH_ENV|ENV|SHELLOPTS|BASHOPTS|POSIXLY_CORRECT|BASH_COMPAT|GLOBIGNORE|GLOBSORT|CDPATH|EXECIGNORE|BASH_LOADABLES_PATH|IFS|PROMPT_COMMAND|PS[0-4]|BASH_XTRACEFD|BASH_ALIASES|BASH_CMDS|histchars|BASH_FUNC_.*)$/;
 export const shellOwn = (name: string) => SHELL_OWN.test(name);
+// Variables that change the name a writer gives what it makes: the backup suffix and backup kind
+// of cp, mv, install and ln (`SIMPLE_BACKUP_SUFFIX=.md` makes `cp -b f AGENTS` write
+// `AGENTS.md`), and xz's default options (`XZ_OPT=--suffix=.md`). The checks read a backup or a
+// compressed file's name from the command line with the programs' default suffixes, and a command
+// that sets one of these asks (guard.ts); a sandboxed shell is not handed an inherited one either
+// (council project review 10, Sol). `sandboxKeepEnv` keeps one by name, as with SHELL_OWN.
+const NAMES_OUTPUT = /^(SIMPLE_BACKUP_SUFFIX|VERSION_CONTROL|XZ_OPT|XZ_DEFAULTS)$/;
 // git's own variables that make a git command work in another repository, on another index or
 // object store, or with another configuration than the one in the directory it runs in (round 4,
 // finding 21, seventh pass). The plugin's own git lookups go to the repository in the command's
@@ -2066,8 +2073,9 @@ export function envKept(env: Record<string, string | undefined>, keepEnv: string
     if (value === undefined || name.startsWith("AUTOMODE_")) continue;
     // Proxy settings are needed to reach the network at all; one that carries a password is not kept.
     const proxy = /^(no_proxy|((https?|all|ftp)_proxy))$/i.test(name) && !value.includes("@");
-    // The shell's own variables (SHELL_OWN): a sandboxed shell gets its defaults.
-    const prompt = shellOwn(name);
+    // The shell's own variables (SHELL_OWN), and those that name a writer's output (NAMES_OUTPUT):
+    // a sandboxed shell gets their defaults.
+    const prompt = shellOwn(name) || NAMES_OUTPUT.test(name);
     const ok = keepEnv.includes(name) || name === "SSH_AUTH_SOCK" || proxy || (prompt || (name !== "PWD" && name !== "OLDPWD" && ENV_SECRET_NAME.test(name)) ? false : ENV_KNOWN.test(name) || plainValue(value));
     (ok ? keep : dropped).push(name);
   }
