@@ -4920,7 +4920,7 @@ function plantedGitDirectory(dir: string, written: Set<string>, marks: string[],
     if (d === path.dirname(d)) return undefined;
   }
 }
-function repoConfigProblem(dir: string, diff: boolean, inside: (p: string) => boolean, wrote: (dir: string, file: string) => boolean, session: SessionState): string | undefined {
+function repoConfigProblem(dir: string, diff: boolean, inside: (p: string) => boolean, wrote: (dir: string, file: string) => boolean, session: SessionState, writable: string[] = []): string | undefined {
   const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "") || dir;
   const finds = (program: string) => pathFinds(program, [top], inside, wrote) === undefined;
   // B9-4: the keys of every file an include of the repository's own names, whatever its condition
@@ -4958,9 +4958,10 @@ function repoConfigProblem(dir: string, diff: boolean, inside: (p: string) => bo
       } catch {
         return `${key}, which names a file the check cannot walk to`;
       }
-      // (A file under a temp directory is the session's to write as well.)
-      const temp = tempDirs();
-      if ([named, file].some((f) => (inside(f) ? !f.split("/").includes(".git") : temp.some((t) => within(f, t))))) return `${key}, which names ${value}, a file the session can write`;
+      // (A file under a temp directory, an `allowedPaths` one or a `sandboxWritable` one is the
+      // session's to write as well: council project review 10, round 18, Opus.)
+      const temp = [...tempDirs(), ...writable];
+      if ([named, file].some((f) => (inside(f) ? !f.split("/").includes(".git") : temp.some((t) => within(f, t) || within(f, realish(t)))))) return `${key}, which names ${value}, a file the session can write`;
       // B10-10: a file that is not there holds no keys: git skips it silently. (Not where a link
       // on the way leads nowhere: it may lead where the session writes.)
       if (plainlyAbsent(file)) return undefined;
@@ -6248,7 +6249,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     const theirs = others(cmd);
     const planted = plantedGitDirectory(dir, theirs.call, theirs.callMarks, theirs.written, theirs.callGitMarks);
     if (planted) return planted;
-    return repoConfigProblem(dir, diff, inProject, (at, file) => theirs.written.has(file) || theirs.unlisted.some((m) => within(at, m) || within(m, at)), session);
+    return repoConfigProblem(dir, diff, inProject, (at, file) => theirs.written.has(file) || theirs.unlisted.some((m) => within(at, m) || within(m, at)), session, extraOf(guard));
   };
   // B9-9: after a session write a git command of the safe list is also held to the hooks it would
   // run that are there (the safe list's own question only: runtimeReads keeps gitConfigProblem).

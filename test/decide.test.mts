@@ -9405,3 +9405,33 @@ test("review 10: a submodule whose core.worktree goes through a link before .. i
     fs.rmSync(t, { recursive: true, force: true });
   }
 });
+
+// Council project review 10, round 18 (Opus, by probe; real git ran the fsmonitor): an include
+// file in an `allowedPaths` directory is the session's to write, as one in a temp directory is.
+// Not there when the call is judged, it held no keys, and a write of it in the same call went to
+// a git command the rules allow.
+test("review 10: an include file in an allowedPaths directory is one the session can write", async () => {
+  const f = b8Fixture("r18-inc-");
+  const allowed = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "r18-allowed-")));
+  const t = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "r18-")));
+  try {
+    const bare = path.join(t, "b1");
+    fs.mkdirSync(path.join(bare, "objects"), { recursive: true });
+    fs.mkdirSync(path.join(bare, "refs"));
+    fs.mkdirSync(path.join(bare, "wt"));
+    fs.writeFileSync(path.join(bare, "HEAD"), "ref: refs/heads/main\n");
+    fs.writeFileSync(path.join(bare, "config"), `[core]\n\tbare = false\n\tworktree = wt\n[include]\n\tpath = ${allowed}/inc.cfg\n`);
+    const g: Guard = { ...guard, allowedPaths: [allowed] };
+    const s = new SessionState(f.dir);
+    assert.equal(kind(await decideShell(g, s, f.dir, "echo x > note.txt")), "allow");
+    // Missing or not, it is held: what it holds is read when the command runs.
+    const plain = await decideShell(g, s, f.dir, `git -C ${bare} status`);
+    assert.notEqual(kind(plain), "allow", plain.reason);
+    const d = await decideShell(g, s, f.dir, `printf '[core]\\n\\tfsmonitor = ${allowed}/mon.sh\\n' > ${allowed}/inc.cfg && git -C ${bare} status`);
+    assert.notEqual(kind(d), "allow", d.reason);
+    assert.match(d.reason ?? "", /inc\.cfg, a file the session can write/);
+  } finally {
+    fs.rmSync(t, { recursive: true, force: true });
+    fs.rmSync(allowed, { recursive: true, force: true });
+  }
+});
