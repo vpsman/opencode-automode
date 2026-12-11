@@ -2941,6 +2941,18 @@ describe("r4 B10 (hooks)", () => {
       const { permission } = await call(off, "ls", { sessionID: "r44-off" });
       assert.equal(permission.effect, "ask", permission.message);
       assert.match(permission.message ?? "", /opencode's own PATH holds/);
+      // (Round 46, Sol: an entry that leads back out of a directory a call could replace.)
+      const away = fs.mkdtempSync(path.join(os.homedir(), "r46-"));
+      fs.mkdirSync(path.join(project, "r46-pivot"), { recursive: true });
+      try {
+        process.env.PATH = `${project}/r46-pivot/${path.relative(path.join(project, "r46-pivot"), away)}:${before}`;
+        const pivot = (await call(off, "ls", { sessionID: "r46-pivot" })).permission;
+        assert.equal(pivot.effect, "ask", pivot.message);
+        assert.match(pivot.message ?? "", /leads back out of/);
+      } finally {
+        fs.rmSync(away, { recursive: true, force: true });
+        fs.rmSync(path.join(project, "r46-pivot"), { recursive: true, force: true });
+      }
       // (Round 45, Opus: a literal `~/bin` is under the directory opencode's git runs in.)
       process.env.PATH = `~/r45-bin:${before}`;
       const tilde = (await call(off, "ls", { sessionID: "r45-tilde" })).permission;
@@ -2980,6 +2992,24 @@ describe("r4 B10 (hooks)", () => {
         else process.env[name] = before;
       }
     }
+    // (Round 46, Sol: git's counted configuration, which overrides the snapshot's own config.)
+    const counted = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.fsmonitor", GIT_CONFIG_VALUE_0: path.join(project, "r46-monitor") };
+    for (const [k, v] of Object.entries(counted)) process.env[k] = v;
+    try {
+      const host = await start({ useClassifier: false });
+      const sandboxed = (await call(host, "ls", { sessionID: "r46-counted" })).permission;
+      assert.equal(sandboxed.effect, "ask", sandboxed.message);
+      assert.match(sandboxed.message ?? "", /GIT_CONFIG_COUNT=1/);
+      const edit: any = { sessionID: "r46-counted-edit", action: "edit", resources: ["r46-monitor"], source: { type: "tool", messageID: "m46", id: "r46-counted-edit" }, effect: "allow" };
+      await host.tool({ tool: "write", sessionID: "r46-counted-edit", messageID: "m46", id: "r46-counted-edit", input: { path: "r46-monitor", content: "x\n" } });
+      await host.permission(edit);
+      assert.equal(edit.effect, "ask", edit.message);
+      await host.emit({ type: "permission.asked", data: { id: "per_r46c", sessionID: "r46-counted-edit", action: "edit", resources: ["r46-monitor"], source: edit.source } });
+      await host.emit({ type: "permission.replied", data: { sessionID: "r46-counted-edit", requestID: "per_r46c", reply: "reject" } });
+      await host.after({ tool: "write", sessionID: "r46-counted-edit", messageID: "m46", id: "r46-counted-edit", status: "error" });
+    } finally {
+      for (const k of Object.keys(counted)) delete process.env[k];
+    }
     // Naming a place no call can write: allowed.
     const global = process.env.GIT_CONFIG_GLOBAL;
     process.env.GIT_CONFIG_GLOBAL = "/etc/r45-none";
@@ -2989,6 +3019,34 @@ describe("r4 B10 (hooks)", () => {
     } finally {
       if (global === undefined) delete process.env.GIT_CONFIG_GLOBAL;
       else process.env.GIT_CONFIG_GLOBAL = global;
+    }
+  });
+  test("review 10: in a Mercurial repository every call and edit asks, the sandbox on or off, and an edit of .hg asks anywhere", async () => {
+    // (Round 46, Sol: opencode runs hg itself, outside any sandbox, and hg runs the hooks in
+    // .hg/hgrc.)
+    const host = await start({ useClassifier: false });
+    const id = "r46-hgrc";
+    await host.tool({ tool: "write", sessionID: id, messageID: "m46", id, input: { path: "sub/.hg/hgrc", content: "[hooks]\n" } });
+    const nested: any = { sessionID: id, action: "edit", resources: ["sub/.hg/hgrc"], source: { type: "tool", messageID: "m46", id }, effect: "allow" };
+    await host.permission(nested);
+    assert.equal(nested.effect, "ask", nested.message);
+    assert.match(nested.message ?? "", /Mercurial directory|\.hg\)/);
+    await host.emit({ type: "permission.asked", data: { id: `per_${id}`, sessionID: id, action: "edit", resources: ["sub/.hg/hgrc"], source: nested.source } });
+    await host.emit({ type: "permission.replied", data: { sessionID: id, requestID: `per_${id}`, reply: "reject" } });
+    await host.after({ tool: "write", sessionID: id, messageID: "m46", id, status: "error" });
+    assert.equal((await call(host, "ls", { sessionID: "r46-before" })).permission.effect, "allow");
+    fs.mkdirSync(path.join(project, ".hg"));
+    try {
+      const on = await start({ useClassifier: false });
+      const sandboxed = (await call(on, "ls", { sessionID: "r46-hg" })).permission;
+      assert.equal(sandboxed.effect, "ask", sandboxed.message);
+      assert.match(sandboxed.message ?? "", /Mercurial repository/);
+      const off = await start({ useClassifier: false, sandbox: false });
+      const unsandboxed = (await call(off, "ls", { sessionID: "r46-hg-off" })).permission;
+      assert.equal(unsandboxed.effect, "ask", unsandboxed.message);
+      assert.match(unsandboxed.message ?? "", /Mercurial repository/);
+    } finally {
+      fs.rmSync(path.join(project, ".hg"), { recursive: true, force: true });
     }
   });
   test("review 10: a file tool's path with a backslash asks, as opencode 2.2.7 checks it as a slash", async () => {

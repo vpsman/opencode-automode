@@ -1755,7 +1755,7 @@ export function scopeFor(guard: Guard, session: SessionState, cwd: string, rules
 }
 
 // Upstream's wording names Pi; say what it means here.
-const reword = (reason: string) => reason.replace(/Pi's own files/g, "opencode's own files (config, AGENTS.md, CLAUDE.md, a hook manager's, .git)");
+const reword = (reason: string) => reason.replace(/Pi's own files/g, "opencode's own files (config, AGENTS.md, CLAUDE.md, a hook manager's, .git, .hg)");
 
 function fromRules(v: Verdict): Decision {
   const effect: Effect = v.action === "deny" ? "deny" : v.action === "allow" ? "allow" : "ask";
@@ -6671,7 +6671,7 @@ const HOOK_MANAGER_NAME = new RegExp(`^(${literal(HOOK_MANAGER_FILES)})$`);
 const OPENCODE_NAME = new RegExp(`^(${literal(OPENCODE_PROJECT_FILES)})$`);
 // Every name a write asks about, wherever it appears in a path: `.git`, opencode's project files and
 // the hook managers' files.
-const PROTECTED_NAMES = [".git", ...OPENCODE_PROJECT_FILES, ...HOOK_MANAGER_FILES];
+const PROTECTED_NAMES = [".git", ".hg", ...OPENCODE_PROJECT_FILES, ...HOOK_MANAGER_FILES];
 
 // Files the sandbox keeps read-only for shell commands; the edit tool must not be a way around.
 function protectedFile(guard: Guard, session: SessionState, target: string, scan: Scan): string | undefined {
@@ -6680,6 +6680,8 @@ function protectedFile(guard: Guard, session: SessionState, target: string, scan
   // `.opencode/` asks, wherever it leads).
   const parts = [...path.resolve(target).split("/"), ...p.split("/")];
   if (parts.includes(".git")) return "changes a file inside a git directory (hooks and config run code)";
+  // (Round 46, Sol: and a Mercurial one, whose hooks opencode's own hg runs.)
+  if (parts.includes(".hg")) return "changes a file inside a Mercurial directory (hooks and config run code, and opencode runs hg itself)";
   if (parts.some((part) => OPENCODE_NAME.test(part))) return "changes opencode's project-level config, which opencode loads without asking";
   if (parts.some((part) => HOOK_MANAGER_NAME.test(part))) return "changes a hook manager's files, which git hooks run";
   const roots = projectRoots(session, scan);

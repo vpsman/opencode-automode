@@ -1090,6 +1090,20 @@ describe("council project review 1: the code caches in the temp directories", ()
   });
 });
 
+describe("review 10, round 46: a Mercurial repository", () => {
+  // (Sol: opencode runs hg itself, outside any sandbox, in a Mercurial repository, and hg runs the
+  // hooks its config names.)
+  test("in one, every call asks", () => {
+    assert.equal(planFor("ls").problem, undefined);
+    fs.mkdirSync(path.join(repo, ".hg"));
+    try {
+      assert.match(planFor("ls").problem ?? "", /is a Mercurial repository/);
+    } finally {
+      fs.rmSync(path.join(repo, ".hg"), { recursive: true, force: true });
+    }
+  });
+});
+
 describe("review 10, round 44: the directories of opencode's own PATH", () => {
   // (Opus: opencode runs git, for its snapshots, and rg by its own PATH outside the sandbox: a
   // call that may write a directory of that PATH could put one there.)
@@ -1163,6 +1177,18 @@ describe("review 10, round 44: the directories of opencode's own PATH", () => {
       } finally {
         fs.rmSync(outside, { recursive: true, force: true });
         for (const name of ["r45-via", "r45-later", "r45-real", "r45-inner"]) fs.rmSync(path.join(repo, name), { recursive: true, force: true });
+      }
+      // (Round 46, Sol: a directory a `..` leads back out of, which a call could replace with a
+      // link, ends where it leads now outside every writable place.)
+      const away = fs.mkdtempSync(path.join(os.homedir(), "r46-"));
+      fs.mkdirSync(path.join(repo, "r46-pivot"));
+      try {
+        const back = `${repo}/r46-pivot/${path.relative(path.join(repo, "r46-pivot"), away)}`;
+        assert.ok(back.includes("/r46-pivot/../"), back);
+        assert.match(withPath([back], () => planFor("ls").problem) ?? "", /leads back out of .*r46-pivot/);
+      } finally {
+        fs.rmSync(away, { recursive: true, force: true });
+        fs.rmSync(path.join(repo, "r46-pivot"), { recursive: true, force: true });
       }
     } finally {
       fs.rmSync(link, { force: true });

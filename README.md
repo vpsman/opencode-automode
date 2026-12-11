@@ -369,8 +369,12 @@ For each shell tool call:
      it leads once a call makes what is missing of it. They run with opencode's own environment
      too: where a variable of it names a place a call can write (`LD_PRELOAD`,
      `GIT_CONFIG_GLOBAL`, `OPENCODE_RIPGREP_PATH`, the others the checks read), every call and
-     edit asks. An entry reached through a link a call could change, anywhere along the links it
-     leads through, cannot be held.
+     edit asks, as it does where git's counted configuration (`GIT_CONFIG_COUNT`,
+     `GIT_CONFIG_PARAMETERS`) is set. An entry reached through a link a call could change,
+     anywhere along the links it leads through, or one whose `..` leads back out of a directory a
+     call could replace, cannot be held. In a Mercurial repository opencode runs `hg` itself, which
+     runs the hooks its config names; nothing here guards those, so there every call and edit
+     asks, and a write to a `.hg` directory asks anywhere.
      A write outside the project (to `/tmp`, or a directory `allowedPaths` names) counts for
      the project's own runners too: links in the project or above it (`scripts -> /tmp/x`,
      `../.cargo/config.toml -> ../dots/x`), and the configs runners read upward, let it reach

@@ -1871,7 +1871,8 @@ function opencodePaths(project: string | undefined, rwDirs: string[]): Protected
 // every call and edit ask: an empty or relative entry (found from where opencode runs a
 // program), one that is itself a directory every call may write, one reached through a link a
 // call could change, one that already holds git or rg, one that cannot be made.)
-export function opencodePathDirs(rwDirs: string[], list = process.env.PATH): Protected {
+// `make`: make a missing directory that can be held (false: count it, with the sandbox off).
+export function opencodePathDirs(rwDirs: string[], list = process.env.PATH, make = true): Protected {
   const ro: string[] = [];
   const problems: string[] = [];
   const writable = (p: string) => rwDirs.some((d) => within(p, d));
@@ -1883,7 +1884,9 @@ export function opencodePathDirs(rwDirs: string[], list = process.env.PATH): Pro
   // that lies where a call may write, which it could point elsewhere; `made`: a missing directory
   // on the way a call could make, with a `..` after it; `real`: where the entry leads, or will
   // once what is missing of it is made (undefined: where no call could make it).
-  const walk = (p: string): { via?: string; made?: string; real?: string } => {
+  // (Round 46, Sol: and a directory a `..` leads back out of is on the way too: one a call could
+  // replace with a link, `pivot` in `<project>/pivot/../../bin`, sends the entry elsewhere.)
+  const walk = (p: string): { via?: string; made?: string; left?: string; real?: string } => {
     let cur = "/";
     const rest = p.split("/").filter(Boolean);
     let hops = 0;
@@ -1891,6 +1894,7 @@ export function opencodePathDirs(rwDirs: string[], list = process.env.PATH): Pro
       const part = rest.shift()!;
       if (part === ".") continue;
       if (part === "..") {
+        if (cur !== "/" && writable(path.dirname(cur))) return { left: cur };
         cur = path.dirname(cur);
         continue;
       }
@@ -1922,7 +1926,11 @@ export function opencodePathDirs(rwDirs: string[], list = process.env.PATH): Pro
       problems.push(`opencode's own PATH holds ${named}, which is found from the directory a program runs in, where a call may put one: ${runs}`);
       continue;
     }
-    const { via, made, real } = walk(entry);
+    const { via, made, left, real } = walk(entry);
+    if (left) {
+      problems.push(`opencode's own PATH holds ${entry}, which leads back out of ${left} with \`..\`, a directory a call could replace with a link: ${runs}`);
+      continue;
+    }
     if (via) {
       problems.push(`opencode's own PATH holds ${entry}, reached through ${via}, a link a call could change: ${runs}`);
       continue;
@@ -1938,7 +1946,7 @@ export function opencodePathDirs(rwDirs: string[], list = process.env.PATH): Pro
     }
     const held = ["git", "rg"].find((name) => lexists(path.join(real, name)));
     if (held) problems.push(`opencode's own PATH holds ${entry}, a directory a call may write, and it holds ${held}: ${runs}`);
-    else if (isDir(real) || (!lexists(real) && ensureDir(real, rwDirs))) ro.push(real);
+    else if (isDir(real) || (!lexists(real) && (!make || ensureDir(real, rwDirs)))) ro.push(real);
     else problems.push(`opencode's own PATH holds ${entry}, a directory a call may write, and it cannot be made read-only: ${runs}`);
   }
   return { ro, pin: [], problems };
@@ -2046,6 +2054,24 @@ function sockets(keep: Set<string>, found: Found, problems: string[], scan?: Sca
 
 // What stays read-only for every command, to make the edit tool ask; and what could not be
 // protected, which makes every edit ask as it makes a shell command ask (round 3, finding 11).
+// (Council project review 10, round 46, Sol: opencode runs hg itself, outside any sandbox, in a
+// location it found to be a Mercurial repository (2.2.7 and 2.5.1 plugin/vcs/hg.ts: `hg status`
+// and `hg diff`, with the whole environment), and hg runs the hooks and extensions its config
+// names. Nothing here holds a Mercurial repository's config or what it names, so in one every call
+// and edit asks.)
+export function mercurialRepos(roots: string[]): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const root of roots) {
+    for (let dir = realpath(root); !seen.has(dir); dir = path.dirname(dir)) {
+      seen.add(dir);
+      if (lexists(path.join(dir, ".hg"))) problems.push(`${dir} is a Mercurial repository: opencode runs hg there itself, outside the sandbox, and hg runs the hooks and extensions its config names, which this plugin does not guard`);
+      if (dir === "/") break;
+    }
+  }
+  return [...new Set(problems)];
+}
+
 export function protectedPaths(o: Pick<PlanOptions, "projectRoots" | "allowedPaths" | "project">, scan?: Scan): { paths: string[]; problems: string[] } {
   const searchDirs = [...new Set([...o.projectRoots, ...o.allowedPaths].map(realpath))];
   const found = discover(searchDirs, { scan });
@@ -2062,7 +2088,7 @@ export function protectedPaths(o: Pick<PlanOptions, "projectRoots" | "allowedPat
   // An edit asks where a call would (ninth pass).
   const links = linksOut((git.whole ?? []).map((dir) => ({ dir })), found.gitDirs, searchDirs, temps, new Set(git.judged));
   const linked = linkedInto([...(git.linkTops ?? []), ...(opencode.linkTops ?? [])], searchDirs, temps);
-  return { paths: [...git.ro, ...opencode.ro, ...linked.ro, ...pathDirs.ro], problems: [...found.problems, ...git.problems, ...links, ...opencode.problems, ...linked.problems, ...pathDirs.problems] };
+  return { paths: [...git.ro, ...opencode.ro, ...linked.ro, ...pathDirs.ro], problems: [...found.problems, ...git.problems, ...links, ...opencode.problems, ...linked.problems, ...pathDirs.problems, ...mercurialRepos([...o.projectRoots, ...(o.project ? [o.project] : [])])] };
 }
 
 // `scan`: the walks of this call's decision, used again here (round 3, finding 40).
@@ -2199,7 +2225,7 @@ export function plan(o: PlanOptions, scan?: Scan): Plan {
   const ro = [...new Set([...git.ro, ...opencode.ro, ...followed.ro, ...closed, ...pathDirs.ro])];
   const caches = codeCaches(rwDirs);
   const tmpfs = ["/dev/shm", ...caches.tmpfs];
-  const problems = [...found.problems, ...lookupProblems, ...git.problems, ...opencode.problems, ...followed.problems, ...caches.problems, ...pathDirs.problems];
+  const problems = [...found.problems, ...lookupProblems, ...git.problems, ...opencode.problems, ...followed.problems, ...caches.problems, ...pathDirs.problems, ...mercurialRepos([...o.projectRoots, ...(o.project ? [o.project] : [])])];
   // ssh-using commands see known_hosts, config and public keys; private keys stay hidden.
   // Credential files in the project and the allowed paths, at any depth.
   const inProject = [...found.secrets];

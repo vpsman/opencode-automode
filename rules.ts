@@ -4278,7 +4278,7 @@ function writeTargets(cmd: string, args: string[], scope: Scope, literalInput = 
   // (Round 11, Opus: a patch place as the kernel walks it, `-dext/..`.)
   for (const v of places) {
     const w = walked(v, scope);
-    if (w && protectedPlace(w, scope)) return piAsk(`${cmd} changes opencode's own files (config, AGENTS.md, CLAUDE.md, a hook manager's, .git): ${v}`);
+    if (w && protectedPlace(w, scope)) return piAsk(`${cmd} changes opencode's own files (config, AGENTS.md, CLAUDE.md, a hook manager's, .git, .hg): ${v}`);
     if (w && !isLocal(w, scope)) return outside(`${cmd} writes outside the working directory: ${v}`, w);
   }
   for (const t of [...targets, ...places.filter((v) => /[/~]/.test(v) || v.startsWith(".") || (!!resolveWord(v, scope) && fs.existsSync(resolveWord(v, scope)!)))]) {

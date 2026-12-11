@@ -42,9 +42,9 @@ import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { compileRules, compilePattern, isRootLike, within } from "./rules.ts";
 import { checkouts, closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
-import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, plan, realpath, Scan, addPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
+import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, mercurialRepos, opencodePathDirs, plan, realpath, Scan, addPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
 import { loadConfig, type Config } from "./config.ts";
-import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath } from "./guard.ts";
+import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath, tempDirs } from "./guard.ts";
 import { canonical } from "./canon.ts";
 
 // A command that holds the word `git` as a program's name (broad on purpose: `.git` and
@@ -622,6 +622,12 @@ export default Plugin.define({
     // (guard.ts bentEnv): opencode's own git and rg read it.
     const opencodeEnvBent = () => {
       const top = realpath(project);
+      // (Round 46, Sol: and git's counted configuration, which overrides its config files, the
+      // snapshot's own `core.fsmonitor=false` among them: `core.fsmonitor` naming a project file
+      // runs it. Any is enough to ask.)
+      const count = process.env.GIT_CONFIG_COUNT?.trim();
+      if (count && count !== "0") return `GIT_CONFIG_COUNT=${count}`;
+      if (process.env.GIT_CONFIG_PARAMETERS) return `GIT_CONFIG_PARAMETERS=${process.env.GIT_CONFIG_PARAMETERS}`;
       return bentEnv((p) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d)));
     };
 
@@ -736,8 +742,15 @@ export default Plugin.define({
         // (Round 45, Opus: opencode's spawns take its PATH as it is: `~/bin` is a directory under
         // the one git runs in, not the home directory, as bash would read it.)
         const relative = (process.env.PATH ?? "").split(":").find((e) => !path.isAbsolute(e));
-        const bent = relative !== undefined ? relative || "an empty entry" : bentPath((p) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d)));
+        // (Round 46, Sol: and each entry as the plan walks it, links and `..` and all, nothing made.)
+        const rw = [...new Set([top, project, ...config.allowedPaths, ...config.sandboxWritable, ...tempDirs()].map(realpath))];
+        const walked = opencodePathDirs(rw, process.env.PATH, false);
+        const bent = relative !== undefined ? relative || "an empty entry" : walked.ro[0] ?? bentPath((p) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d)));
         if (bent !== undefined) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but opencode's own PATH holds ${bent}, a directory a call can write, and with the sandbox off nothing keeps a call from putting a program there that opencode runs itself (git, for its snapshots, and rg), outside any sandbox. Start opencode without it to have calls allowed` };
+        else if (walked.problems.length) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but ${walked.problems[0]}. Start opencode without it to have calls allowed` };
+        // (Round 46, Sol: and a Mercurial repository, whose hooks opencode's own hg runs.)
+        const hg = call.decision.effect === "allow" ? mercurialRepos([project, top]) : [];
+        if (hg.length) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but ${hg[0]}` };
       }
       if (call.decision.effect === "allow" && !config.sandbox && DROPS_TOKEN.test(run)) call.decision = { ...call.decision, effect: "ask", reason: "would be allowed, but with the sandbox off it may empty its environment or hand its work to another process tree, which would hide from the plugin that it still runs, and a write or an edit beside it would not wait for it" };
       if (call.decision.effect === "allow") {
