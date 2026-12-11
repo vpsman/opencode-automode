@@ -54,7 +54,7 @@ import {
   GO_PLAIN_FLAG,
 } from "./rules.ts";
 import { scoreCommand, type ClassifierConfig } from "./kev.ts";
-import { TEMP_CODE_CACHES, dotGitTaken, findGitEntries, namesLost, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
+import { TEMP_CODE_CACHES, dotGitTaken, findGitEntries, gitPath, namesLost, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
 import { canonical, type Printed } from "./canon.ts";
 import { PathWalkError, PWD_LEAD, fetchDestination, functionNames, pathFinds, pathHas, procRelative, runsItsWords, tempDirs, unseenWriter } from "./guard.ts";
 import { bentEnv, bentPath, gitOnlyReads, runsAnyProgram, runsProjectCode } from "./guard.ts";
@@ -1642,12 +1642,12 @@ export function expectedRepos(command: string, cwd: string): string[] | undefine
     for (const base of bases) {
       // The repository's own git directory gets `worktrees/<name>` and `modules/<name>`.
       const common = () => {
-        const out = safeGit(["-C", base, "rev-parse", "--git-common-dir"])?.trim();
+        const out = safeGit(["-C", base, "rev-parse", "--git-common-dir"])?.replace(/\n$/, "");
         return out ? [realish(path.resolve(base, out))] : [];
       };
       const named = (p: string) => realish(path.resolve(base, tilde(p)));
       if (call.sub === "sparse-checkout" || (call.sub === "config" && call.rest.includes("--worktree"))) {
-        const gd = safeGit(["-C", base, "rev-parse", "--absolute-git-dir"])?.trim();
+        const gd = safeGit(["-C", base, "rev-parse", "--absolute-git-dir"])?.replace(/\n$/, "");
         // By its real path, as the checks that look for the file name it.
         if (gd) dirs.push(path.join(realish(gd), "config.worktree"));
         continue;
@@ -1683,7 +1683,7 @@ export function expectedRepos(command: string, cwd: string): string[] | undefine
         // The places are the ones .gitmodules declares, and that file belongs to the repository the
         // command names: only places inside its top level count. A top level that is not the named
         // directory or above it was set elsewhere (core.worktree): nothing counts.
-        const shown = safeGit(["-C", base, "rev-parse", "--show-toplevel"])?.trim();
+        const shown = safeGit(["-C", base, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "");
         const top = shown ? realpath(shown) : undefined;
         if (!top || !within(realish(base), top)) continue;
         const listed = safeGit(["config", "--file", path.join(top, ".gitmodules"), "--get-regexp", "^submodule\\..*\\.path$"]);
@@ -2099,7 +2099,7 @@ const repoConfigOk = (config: [string, string, string][]) => config.every(([scop
 function ownRepository(dir: string, session: SessionState): [string, string, string][] | undefined {
   const snap = session.snapshot;
   const common = gitRun(["-C", dir, "rev-parse", "--git-common-dir"]);
-  if (!snap?.commonDir || common.status !== 0 || realpath(path.resolve(dir, common.out.trim())) !== snap.commonDir) return undefined;
+  if (!snap?.commonDir || common.status !== 0 || realpath(path.resolve(dir, gitPath(common.out))) !== snap.commonDir) return undefined;
   const config = readConfig(dir);
   return config && repoConfigOk(config) ? config : undefined;
 }
@@ -2174,7 +2174,7 @@ function hookWouldRun(dir: string, sub: string, config: [string, string, string]
   const configured = config.filter(([scope, key]) => scope !== "command" && key === "core.hookspath").at(-1)?.[2];
   // git expands `~user/` with that user's home and `%(prefix)/` with its own: not placed here.
   if (configured && ((configured.startsWith("~") && configured !== "~" && !configured.startsWith("~/")) || configured.startsWith("%("))) return true;
-  const base = configured ? safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.trim() : safeGit(["-C", dir, "rev-parse", "--git-common-dir"])?.trim();
+  const base = configured ? safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "") : safeGit(["-C", dir, "rev-parse", "--git-common-dir"])?.replace(/\n$/, "");
   if (!base) return true; // cannot tell
   // Joined as git joins it and followed as the kernel follows it (eleventh pass: `path.resolve`
   // took `<outside>/lnk/../h` for `<outside>/h`, where git runs the hooks of the directory beside
@@ -2561,7 +2561,7 @@ function gitPlace(places: Places, dirs: string[]): string {
   // "": in no repository. Undefined: git could not say.
   const repository = (dir: string) => {
     const r = gitRun(["-C", dir, "rev-parse", "--absolute-git-dir"]);
-    return r.status === 0 ? r.out.trim() : r.status === 128 ? "" : undefined;
+    return r.status === 0 ? gitPath(r.out) : r.status === 128 ? "" : undefined;
   };
   const own = repository(first);
   if (own === undefined || others.some((dir) => repository(dir) !== own)) throw new Error(`cannot tell which repository git would work in: it may run in ${first} or in ${others.join(" or in ")}`);
@@ -2785,7 +2785,7 @@ export function pushDestinations(command: string, cwd: string): string[] {
     if (gitRun(["-C", dir, "rev-parse", "--git-dir"]).status === 128) continue;
     const urls = remoteUrls(dir, "push", rest);
     const top = gitRun(["-C", dir, "rev-parse", "--show-toplevel"]);
-    const base = top.status === 0 ? top.out.trim() : dir;
+    const base = top.status === 0 ? gitPath(top.out) : dir;
     for (const url of urls) {
       const local = localUrl(url);
       if (local === undefined) continue;
@@ -2887,7 +2887,7 @@ function submoduleDirs(dir: string, session: SessionState): { inModules: string[
       else if (e.isDirectory()) walk(path.join(at, e.name));
     }
   };
-  for (const base of new Set([common.out.trim(), gitDir.out.trim()])) walk(path.join(base, "modules"));
+  for (const base of new Set([gitPath(common.out), gitPath(gitDir.out)])) walk(path.join(base, "modules"));
   if (unsure) return undefined;
   // The work trees whose index names submodules: this repository's, and those of the submodules
   // found so far (a bare repository has none). A submodule kept outside `modules/` (in its own
@@ -2899,7 +2899,7 @@ function submoduleDirs(dir: string, session: SessionState): { inModules: string[
   const walked = new Set<string>();
   let settled = false;
   for (let round = 0; round < submoduleRounds.max && !settled; round++) {
-    const tops = top.status === 0 ? [realpath(top.out.trim())] : [];
+    const tops = top.status === 0 ? [realpath(gitPath(top.out))] : [];
     for (const module of found) {
       const worktree = gitRun([...inGitDir(module), "config", "--get", "core.worktree"]);
       // As git takes it: joined, then followed as the kernel follows it (eleventh pass).
@@ -3732,9 +3732,9 @@ export function sandboxBreaks(command: string, cwd: string, session: SessionStat
   for (const c of calls) {
     if (!writesGit(c.sub, c.rest)) continue;
     const common = gitRun(["-C", c.dir, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
-    if (common.status !== 0 || !inRoots(realpath(common.out.trim()))) continue;
+    if (common.status !== 0 || !inRoots(realpath(gitPath(common.out)))) continue;
     for (const name of storesWritten(c.sub, c.rest)) {
-      const at = path.join(realpath(common.out.trim()), name);
+      const at = path.join(realpath(gitPath(common.out)), name);
       if (!inRoots(realpath(at))) return `git ${c.sub} writes its git directory, and ${at} leads to ${realpath(at)}: that store lies outside what the sandbox lets the call write (the project, the allowed paths and the temp directories), so the command would fail there with "Read-only file system"; an approved run happens outside the sandbox`;
     }
   }
@@ -4742,7 +4742,7 @@ function gitProgramsOutside(dir: string, diff: boolean, inside: (p: string) => b
   const r = gitRun(["-C", dir, "config", "--show-scope", "--null", "--get-regexp", keys]);
   if (r.status === 1) return true;
   if (r.status !== 0) return false;
-  const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.trim() || dir;
+  const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "") || dir;
   const fields = r.out.split("\0");
   if (fields.at(-1) === "") fields.pop();
   if (fields.length % 2) return false;
@@ -4910,7 +4910,7 @@ function plantedGitDirectory(dir: string, written: Set<string>, marks: string[],
   }
 }
 function repoConfigProblem(dir: string, diff: boolean, inside: (p: string) => boolean, wrote: (dir: string, file: string) => boolean, session: SessionState): string | undefined {
-  const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.trim() || dir;
+  const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "") || dir;
   const finds = (program: string) => pathFinds(program, [top], inside, wrote) === undefined;
   // B9-4: the keys of every file an include of the repository's own names, whatever its condition
   // (`git config --list --includes` lists an `includeIf` file only while its condition holds when
@@ -5128,14 +5128,14 @@ function hooksDirectory(dir: string): string | undefined {
   }
   if (configured !== undefined) {
     if (configured === "" || (configured.startsWith("~") && configured !== "~" && !configured.startsWith("~/")) || configured.startsWith("%(")) return undefined;
-    const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.trim();
+    const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "");
     // Joined as git joins it and followed as the kernel follows it, as hookWouldRun does
     // (council project review 10, Sol: `path.resolve` took `<outside>/lnk/../h` for
     // `<outside>/h`, where git runs the hooks of the directory beside the one `lnk` leads to).
     const value = tilde(configured);
     return top ? followed(value.startsWith("/") ? value : `${top}/${value}`) : undefined;
   }
-  const common = safeGit(["-C", dir, "rev-parse", "--git-common-dir"])?.trim();
+  const common = safeGit(["-C", dir, "rev-parse", "--git-common-dir"])?.replace(/\n$/, "");
   return common ? followed(`${common.startsWith("/") ? common : `${dir}/${common}`}/hooks`) : undefined;
 }
 // The first hook of `names` that is in the hooks directory and that git would run (a file it
@@ -5332,7 +5332,7 @@ function worktreeStatus(top: string): Map<string, string> | undefined {
 // (`outside`) and not read.
 function worktreeBefore(dir: string | undefined, roots: string[]): WorkTreeChange | { outside: string } | undefined {
   if (dir === undefined) return undefined;
-  const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.trim();
+  const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "");
   if (!top) return undefined;
   if (!roots.some((r) => within(realish(top), r))) return { outside: realish(top) };
   const head = safeGit(["-C", top, "rev-parse", "--verify", "-q", "HEAD"])?.trim();

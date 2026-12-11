@@ -289,6 +289,10 @@ export const gitEnv = (): NodeJS.ProcessEnv => {
   return env;
 };
 export const gitArgs = (args: string[]) => [...GIT_SAFE, ...args];
+// A path git prints on a line of its own (`rev-parse --show-toplevel`, `--git-dir`): the line end
+// taken off and nothing else, since a space at either end is part of the path (council project
+// review 10, round 15, Sol: trimmed, `/tmp/w ` was looked for as `/tmp/w`).
+export const gitPath = (out: string) => out.replace(/\n$/, "");
 // git's leading words for a lookup in a git directory the walk found (its config, its remotes).
 // `--git-dir` alone makes git change into the directory `core.worktree` names, and a module
 // whose submodule was removed (`git rm lib` keeps `.git/modules/lib`) names one that is gone:
@@ -1986,8 +1990,8 @@ export function plan(o: PlanOptions, scan?: Scan): Plan {
     const common = gitRun(["-C", at, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
     if (gitDir.status === 128 && common.status === 128) return "missing";
     if (gitDir.status !== 0 || common.status !== 0) return "unknown";
-    const dir = realpath(gitDir.out.trim());
-    const base = realpath(common.out.trim());
+    const dir = realpath(gitPath(gitDir.out));
+    const base = realpath(gitPath(common.out));
     if (!inRw(dir) && !inRw(base)) return "outside";
     if (!found.gitDirs.has(dir) || !found.gitDirs.has(base)) return "unknown";
     return { dir, base, dirs: [...found.gitDirs].filter((candidate) => candidate === dir || candidate === base || within(candidate, dir)) };
