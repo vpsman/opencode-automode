@@ -47,6 +47,8 @@ interface Host {
   stop(): Promise<void>;
 }
 const hosts: Host[] = [];
+// opencode's sessions and the one each was started from (a subagent's).
+const sessionParents = new Map<string, string>();
 
 async function start(config?: unknown, options?: unknown, raw?: string): Promise<Host> {
   fs.mkdirSync(path.dirname(configFile), { recursive: true });
@@ -60,6 +62,7 @@ async function start(config?: unknown, options?: unknown, raw?: string): Promise
   const ctx = {
     options,
     location: { directory: project },
+    session: { get: async ({ sessionID }: { sessionID: string }) => ({ id: sessionID, parentID: sessionParents.get(sessionID) }) },
     tool: hook("tool"),
     shell: hook("shell"),
     permission: hook("permission"),
@@ -2765,5 +2768,26 @@ test("review 10: a writable directory configured through a link is left out of t
     }
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("review 10: after a restart, a subagent's session counts as its resumed parent does, whichever speaks first", async () => {
+  fs.writeFileSync(path.join(project, "Makefile"), "all:\n\t@true\n");
+  try {
+    // The first process sees session p.
+    const first = await start({ useClassifier: false });
+    await call(first, "ls", { sessionID: "r24-p" });
+    await first.stop();
+    hosts.splice(hosts.indexOf(first), 1);
+    // After the restart, p starts a subagent, whose first call comes before any of p's.
+    sessionParents.set("r24-c", "r24-p");
+    sessionParents.set("r24-gc", "r24-c");
+    const second = await start({ useClassifier: false });
+    assert.equal((await call(second, "make", { sessionID: "r24-new" })).permission.effect, "allow", "the fixture: a build in a new session that wrote nothing");
+    const child = await call(second, "make", { sessionID: "r24-gc" });
+    assert.notEqual(child.permission.effect, "allow", child.permission.message);
+  } finally {
+    sessionParents.clear();
+    fs.rmSync(path.join(project, "Makefile"), { force: true });
   }
 });

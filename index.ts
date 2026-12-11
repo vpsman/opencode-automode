@@ -41,7 +41,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { compileRules, compilePattern, within } from "./rules.ts";
-import { closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere } from "./decide.ts";
+import { closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
 import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, plan, realpath, Scan, setPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath } from "./guard.ts";
@@ -357,6 +357,39 @@ export default Plugin.define({
       }
       return s;
     };
+    // (Council project review 10, round 24, Opus: a subagent's session is new to this process
+    // even when the session that started it was seen by an earlier one; and its first call may
+    // come before any of that session's. A session counts as resumed when one it descends from
+    // was seen by an earlier process, as that one counts itself. A lookup that fails counts the
+    // same way.)
+    const lineage = new Map<string, Promise<void>>();
+    const inherit = (id: string): Promise<void> => {
+      let known = lineage.get(id);
+      if (!known) {
+        known = (async () => {
+          const get = (ctx as { session?: { get?: (input: { sessionID: string }) => Promise<{ parentID?: string } | undefined> } }).session?.get;
+          if (typeof get !== "function") return;
+          const s = session(id);
+          if (s.resumed) return;
+          const mark = () => markEverywhere(s, [...config.allowedPaths, ...config.sandboxWritable]);
+          let at = id;
+          for (let hop = 0; hop < 64; hop++) {
+            let parent: string | undefined;
+            try {
+              parent = (await get.call((ctx as { session?: unknown }).session, { sessionID: at }))?.parentID;
+            } catch {
+              return mark();
+            }
+            if (!parent) return;
+            if (sessions.get(parent)?.resumed ?? fs.existsSync(momentFile(parent))) return mark();
+            at = parent;
+          }
+          mark();
+        })();
+        lineage.set(id, known);
+      }
+      return known;
+    };
 
     // Decisions by tool call, and allowed calls waiting for their shell to be created.
     const calls = new Map<string, Call>();
@@ -489,6 +522,7 @@ export default Plugin.define({
       // opencode resolves workdir against the session directory without following symlinks.
       const cwd = typeof input.workdir === "string" && input.workdir ? resolveWorkdir(project, input.workdir) : project;
       const started = Date.now();
+      await inherit(event.sessionID);
       const s = session(event.sessionID);
       const call: Call = { command, cwd, sessionID: event.sessionID, decision: { effect: "ask", by: "rules", rule: "ask", reason: "deciding" }, at: started, tokens: [] };
       sweep();
@@ -816,6 +850,7 @@ export default Plugin.define({
       if (!config.enabled) return;
       const base = { sessionID: event.sessionID, action: event.action, before: event.effect };
       try {
+        await inherit(event.sessionID);
         if (event.action === "shell") {
           const call = event.source ? calls.get(callKey(event.source.messageID, event.source.id)) : undefined;
           if (!call) {
