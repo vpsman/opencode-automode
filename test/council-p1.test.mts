@@ -371,6 +371,11 @@ test("the loader's variables turn the safe list off where they name a place the 
     assert.notEqual(await after(vars, "ls"), "allow", JSON.stringify(vars));
   }
   assert.equal(await after({ LD_LIBRARY_PATH: "/usr/local/cuda/lib64" }, "ls"), "allow");
+  // Council project review 10, round 20 (Sol; glibc 2.41 searched both): the loader splits
+  // LD_LIBRARY_PATH at `;` too, and reads `~` as a directory name.
+  for (const vars of [{ LD_LIBRARY_PATH: `/nonexistent;${repo}/lib` }, { LD_LIBRARY_PATH: "/usr/local/cuda/lib64;" }, { LD_LIBRARY_PATH: "~/lib" }]) {
+    assert.notEqual(await after(vars, "ls"), "allow", JSON.stringify(vars));
+  }
 });
 
 test("the plugin's own git keeps only the loader entries a call cannot write", () => {
@@ -382,6 +387,8 @@ test("the plugin's own git keeps only the loader entries a call cannot write", (
     const env = gitEnv();
     assert.equal(env.LD_LIBRARY_PATH, "/usr/local/cuda/lib64");
     assert.equal(env.LD_PRELOAD, undefined);
+    process.env.LD_LIBRARY_PATH = `/usr/local/cuda/lib64;${repo}/lib`;
+    assert.equal(gitEnv().LD_LIBRARY_PATH, "/usr/local/cuda/lib64", "split at ; as the loader splits it");
   } finally {
     setPluginWritable(() => false);
     before.l === undefined ? delete process.env.LD_LIBRARY_PATH : (process.env.LD_LIBRARY_PATH = before.l);

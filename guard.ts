@@ -9054,12 +9054,11 @@ export function bentEnv(inProject: (p: string) => boolean, env: Record<string, s
     if ((name === "LESS" && /(^|\s)(-[a-zA-Z]*k|--l)/.test(value)) || (/^LESSKEY_CONTENT/.test(name) && /LESS(OPEN|CLOSE)/.test(value))) return `${name}=${value}`;
     if (name === "LESS" || /^LESSKEY_CONTENT/.test(name)) continue;
     // (Round 7: the loader's lists, which every program reads: an empty or a relative entry is
-    // the working directory, as a PATH entry is.)
+    // the working directory, as a PATH entry is. Council project review 10, round 20, Sol: the
+    // loader splits LD_LIBRARY_PATH at `;` as well as `:` (glibc dl-load.c, _dl_init_paths), and
+    // takes no `~` for the home directory: `~/lib` is a directory under the working one.)
     if (/^LD_/.test(name)) {
-      if (value.split(name === "LD_LIBRARY_PATH" ? ":" : /[:\s]/).some((e) => {
-        const t = e === "~" ? home : e.startsWith("~/") ? path.join(home, e.slice(2)) : e;
-        return !path.isAbsolute(t) || [t, walked(t) ?? t].some((p) => inProject(p) || temp.some((d) => within(p, d)));
-      })) return `${name}=${value}`;
+      if (value.split(name === "LD_LIBRARY_PATH" ? /[:;]/ : /[:\s]/).some((e) => !path.isAbsolute(e) || [e, walked(e) ?? e].some((p) => inProject(p) || temp.some((d) => within(p, d))))) return `${name}=${value}`;
       continue;
     }
     const file = FILE_ENV.has(name);

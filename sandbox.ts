@@ -259,7 +259,9 @@ function pluginLoader(env: NodeJS.ProcessEnv): void {
   for (const name of ["LD_LIBRARY_PATH", "LD_PRELOAD", "LD_AUDIT", "GIT_EXEC_PATH"]) {
     const value = env[name];
     if (value === undefined) continue;
-    const kept = cleanList(name === "GIT_EXEC_PATH" ? [value] : value.split(name === "LD_LIBRARY_PATH" ? ":" : /[:\s]/));
+    // (LD_LIBRARY_PATH: split at `;` too, as the loader splits it; council project review 10,
+    // round 20, Sol.)
+    const kept = cleanList(name === "GIT_EXEC_PATH" ? [value] : value.split(name === "LD_LIBRARY_PATH" ? /[:;]/ : /[:\s]/));
     if (kept.length) env[name] = kept.join(":");
     else delete env[name];
   }
