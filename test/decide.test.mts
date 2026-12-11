@@ -9625,3 +9625,31 @@ test("review 10: creating a virtual environment counts for the commands after it
     assert.notEqual(r.kind, "allow", r.reason);
   }
 });
+
+test("review 10: a write whose content, place or version the words choose counts for the commands after it", async () => {
+  const f = b8Fixture("r24-chosen-");
+  fs.writeFileSync(path.join(f.dir, "Makefile"), "all:\n\t@true\n");
+  assert.equal((await b7Kind(f.dir, "make")).kind, "allow", "the fixture: a build in a session that wrote nothing");
+  // Alone, each stays as it was.
+  for (const command of ["go mod init review", "uv pip compile r.in -o r.txt", "cargo update --precise 1.0.0 -p x"]) {
+    const v = await b7Kind(f.dir, command);
+    assert.equal(v.kind, "allow", `${command}: ${v.reason}`);
+  }
+  for (const command of [
+    "go mod init review && make", "go -C . mod init review && make", "go mod init -modfile=alt.mod review && make", "go mod vendor -o v && make",
+    "isort -a 'import os' a.py && make", "isort --add-import 'import os' a.py && make", "isort --add-imp 'import os' a.py && make", "isort --add_import='import os' a.py && make", "isort -qa 'import os' . && make", "isort -aimport_os a.py && make", "python3 -m isort -a 'import os' a.py && make",
+    "ruff check --fix --config 'lint.isort.required-imports=[\"import os\"]' . && make", "ruff check -o report.txt . && make", "eslint -o report.txt . && make",
+    "cargo update -p x --precise 1.0.0 && make", "cargo update --precise=1.0.0 -p x && make", "cargo remove x && make", "cargo rm x && make",
+    "uv lock -P 'x==1.0' && make", "uv lock --upgrade-package=x==1.0 && make", "uv export -o r.txt && make", "uv export --output-file=r.txt && make", "uv pip compile r.in -o r.txt && make", "uv pip compile r.in -or.txt && make",
+    "npm pack --pack-destination out && make",
+  ]) {
+    const r = await b7Kind(f.dir, command);
+    assert.notEqual(r.kind, "allow", `${command}: ${r.reason}`);
+  }
+  // What is derived from the files the record judges, under names the tool derives, is not counted
+  // (README): a formatter's rewrite, a tidy, a plain update or lock.
+  for (const command of ["go mod tidy && make", "go fmt ./... && make", "cargo update && make", "cargo fmt && make", "uv lock && make", "isort . && make", "ruff format && make", "black . && make", "npm pack && make", "cargo remove --dry-run x && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.equal(r.kind, "allow", `${command}: ${r.reason}`);
+  }
+});

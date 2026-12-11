@@ -6042,6 +6042,8 @@ function rustcQuery(args: string[]): boolean {
 function unnamedWrite(name: string, args: string[], filesOnly?: (sources: string[]) => boolean): string | undefined {
   // (Round 45, Sol: `cp --version f dst/` copies nothing.)
   if (copiesNothing(name, args)) return undefined;
+  const chosen = chosenWrite(name, args);
+  if (chosen) return chosen;
   // A name the URL or the server chooses (round 4, finding 17, second pass).
   if (name === "curl" || name === "wget") return fetcherWrites(name, args).chosen[0]?.why;
   if (name === "tar" || name === "gtar" || name === "bsdtar") {
@@ -6175,6 +6177,8 @@ function unnamedWrite(name: string, args: string[], filesOnly?: (sources: string
 const plainWord = (w: string) => !/[$`*?[\]{}]/.test(w) && !/^~[^/]/.test(w);
 function unnamedWriteDirs(name: string, args: string[]): (string | undefined)[] {
   const place = (dirs: string[]) => (dirs.every(plainWord) ? dirs : [undefined]);
+  // (Round 24: such a write lands where the tool finds its project, upward, or where it names.)
+  if (chosenWrite(name, args)) return [undefined];
   if (name === "tar" || name === "gtar" || name === "bsdtar") {
     // Read as tar reads its words (round 4, finding 4, second pass): members named before a `-C`
     // go to the directory the `-C` leaves; several `-C` lead one from the other.
@@ -6414,6 +6418,96 @@ function venvDirs(name: string, args: string[]): string[] | undefined {
   return undefined;
 }
 
+// Council project review 10, round 24 (Sol, Opus; the line from Mythos): a write the record
+// counts is one whose content, name or place the command's words choose, or that chooses which
+// third-party code a later build runs (README: what is empty, or derived from files the record
+// already judges under a name the tool derives, is not counted; a formatter's rewrite of the files
+// it is given, `go mod tidy`, a plain `cargo update` or `uv lock` stay that way). The value of an
+// option given as `--name=value`, `--name value` or, for a short one, attached.
+function optionValues(args: string[], short: string | undefined, long: string[]): string[] {
+  const out: string[] = [];
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (a === "--") break;
+    const eq = a.indexOf("=");
+    const head = eq > 0 ? a.slice(0, eq) : a;
+    if (head.startsWith("--") && long.includes(head.slice(2))) out.push(eq > 0 ? a.slice(eq + 1) : (args[++k] ?? ""));
+    else if (short !== undefined && a === `-${short}`) out.push(args[++k] ?? "");
+    else if (short !== undefined && a.startsWith(`-${short}`) && !a.startsWith("--")) out.push(a.slice(2).replace(/^=/, ""));
+  }
+  return out;
+}
+// The tool a `python -m <module>` runs, as the tool of that name.
+function asModule(name: string, args: string[]): [string, string[]] {
+  if (/^python3?(\.\d+)?$/.test(name)) {
+    if (args[0] === "-m" && args[1] !== undefined) return [args[1], args.slice(2)];
+    if (/^-m\w/.test(args[0] ?? "")) return [args[0].slice(2), args.slice(1)];
+  }
+  return [name, args];
+}
+// The first word that is not an option, past the values of the options listed.
+function firstWord(args: string[], valued: RegExp): number {
+  let k = 0;
+  while (k < args.length && (args[k].startsWith("-") || args[k].startsWith("+"))) k += valued.test(args[k]) ? 2 : 1;
+  return k;
+}
+// Files a command writes whose names its words choose, beyond what the rules list: go.mod for
+// `go mod init` (and its `-modfile`), the output of `uv export` and `uv pip compile`, the report
+// `ruff` and `eslint` write with `-o`.
+function chosenFiles(name: string, args: string[]): string[] | undefined {
+  if (name === "go") {
+    const k = firstWord(args, /^--?C$/);
+    if (args[k] === "mod" && args[k + 1] === "init") {
+      const c = args.slice(0, k).findIndex((a) => /^--?C$/.test(a));
+      const dir = c >= 0 ? args[c + 1] : undefined;
+      const rest = args.slice(k + 2);
+      return [dir === undefined ? "go.mod" : `${dir.replace(/\/+$/, "")}/go.mod`, ...optionValues(rest.map((a) => a.replace(/^-modfile/, "--modfile")), undefined, ["modfile"])];
+    }
+  }
+  if (name === "uv") {
+    const k = firstWord(args, /^--(color|cache-dir|config-file|project|directory|python)$/);
+    const sub = args[k] === "pip" ? args[k + 1 + firstWord(args.slice(k + 1), /^--(color|cache-dir|config-file|python)$/)] : args[k];
+    if (args[k] === "export" || (args[k] === "pip" && sub === "compile")) {
+      const files = optionValues(args.slice(k + 1), "o", ["output-file"]);
+      if (files.length) return files;
+    }
+  }
+  const [tool, rest] = asModule(name, args);
+  if (tool === "ruff" || tool === "eslint") {
+    const files = optionValues(rest, "o", ["output-file"]);
+    if (files.length) return files;
+  }
+  return undefined;
+}
+// Writes whose content or place the words choose where the check cannot list the files, or that
+// choose which third-party code a later build runs: they mark the project.
+function chosenWrite(name: string, args: string[]): string | undefined {
+  const [tool, rest] = asModule(name, args);
+  if (tool === "isort") {
+    // (Opus: `isort -a 'import os;os.system(...)' .` writes the text it is given into every file it
+    // sorts. argparse takes a long option by any unique prefix, and `-a` in a cluster.)
+    const own = rest.indexOf("--") < 0 ? rest : rest.slice(0, rest.indexOf("--"));
+    if (own.some((a) => { const head = a.split("=")[0]; return (head.length >= 4 && ("--add-import".startsWith(head) || "--add_import".startsWith(head))) || /^-[^-]*a/.test(a); })) return "isort --add-import writes the text it is given into the files it sorts";
+  }
+  // (ruff's `--config` with a setting in it, `lint.isort.required-imports=[...]`, puts that text in
+  // the files it fixes.)
+  if (tool === "ruff" && optionValues(rest, undefined, ["config"]).some((v) => v.includes("="))) return "ruff --config with a setting given inline may write text it names into the files it fixes";
+  if (name === "go") {
+    const k = firstWord(args, /^--?C$/);
+    if (args[k] === "mod" && args[k + 1] === "vendor" && optionValues(args.slice(k + 2).map((a) => a.replace(/^-o(?=$|=)/, "--o")), undefined, ["o"]).length) return "go mod vendor -o writes the vendored modules where it names";
+  }
+  if (name === "cargo") {
+    const k = firstWord(args, /^(-C|--config|-Z|--color|--manifest-path|--lockfile-path)$/);
+    const sub = args[k];
+    const own = args.slice(k + 1);
+    if (sub === "update" && own.some((a) => /^--precise(=|$)/.test(a))) return "cargo update --precise picks the version of a package a later build runs";
+    if ((sub === "remove" || sub === "rm") && !own.some((a) => /^(--dry-run|-n)$/.test(a))) return `cargo ${sub} rewrites Cargo.toml`;
+  }
+  if (name === "uv" && optionValues(args, "P", ["upgrade-package"]).some((v) => /[=<>!~@]/.test(v))) return "uv --upgrade-package with a version picks the version of a package a later build runs";
+  if (["npm", "pnpm", "yarn"].includes(name) && args.includes("pack") && optionValues(args, undefined, ["pack-destination"]).length) return `${name} pack --pack-destination writes its tarball where it names`;
+  return undefined;
+}
+
 export function writesOf(
   cmds: Simple[],
   filesOnly?: (sources: string[], cmd: Simple) => boolean,
@@ -6446,6 +6540,7 @@ export function writesOf(
       // its activation scripts, not only a directory, so a build after one in the same call runs
       // after a write. Its pyvenv.cfg stands for them.)
       else if (venvDirs(name, args)) venvDirs(name, args)!.forEach((d) => add(`${d.replace(/\/+$/, "")}/pyvenv.cfg`, true));
+      else if (chosenFiles(name, args)) chosenFiles(name, args)!.forEach((f) => add(f, true));
       // (Council project review 10, round 22, Sol: what an option names for its output, as the
       // rules read it: `journalctl --cursor-file=x`, `zip --out x`, `docker --iidfile x`.)
       else if (optionWrittenFiles(name, args)?.length) optionWrittenFiles(name, args)!.forEach((f) => add(f, true));
