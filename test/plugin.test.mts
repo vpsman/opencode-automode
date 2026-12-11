@@ -2845,3 +2845,25 @@ test("review 10: a second instance in the process leaves the first one's writabl
     for (const d of [a, b]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+describe("council project review 10, round 26: an edit waits for no call that may still write on its path", () => {
+  test("an edit asks while an allowed call that writes in the project may still be running", async () => {
+    const host = await start({ useClassifier: false });
+    const linker = decidedCall(host, "sleep 1; ln -s ../r26-elsewhere r26-d", "cp10r26");
+    await linker.decision;
+    for (const resource of [path.join(project, "r26-d"), "r26-d", path.join(project, "r26-d", "pre-commit")]) {
+      const permission: any = { sessionID: "cp10r26", action: "edit", resources: [resource], effect: "allow" };
+      await host.permission(permission);
+      assert.equal(permission.effect, "ask", resource);
+      assert.match(permission.message, /may still be running/);
+    }
+  });
+  test("a call that only reads holds no edit back", async () => {
+    const host = await start({ useClassifier: false });
+    const reader = decidedCall(host, "sleep 1; ls", "cp10r26-ls");
+    await reader.decision;
+    const permission: any = { sessionID: "cp10r26-ls", action: "edit", resources: [path.join(project, "r26-e.txt")], effect: "allow" };
+    await host.permission(permission);
+    assert.equal(permission.effect, "allow", permission.message);
+  });
+});
