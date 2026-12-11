@@ -16,7 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { npmrcKeys, PROJECT_TOOLS, walkCrossesLink, compilerWordUnread, rustcWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
+import { npmrcKeys, optionWrittenFiles, PROJECT_TOOLS, walkCrossesLink, compilerWordUnread, rustcWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
 import { gitArgs, gitEnv } from "./sandbox.ts";
 
 const HOME = os.homedir();
@@ -6067,7 +6067,9 @@ function unnamedWrite(name: string, args: string[], filesOnly?: (sources: string
     // (Round 31: past `-C <dir>`, as the subcommand is read elsewhere.)
     let k = 0;
     while (k < args.length && args[k].startsWith("-")) k += /^--?C$/.test(args[k]) ? 2 : 1;
-    if (args[k] === "mod" && args[k + 1] === "edit" && !args.slice(k + 2).every((a) => /^--?(json|print|fmt)$/.test(a) || !a.startsWith("-"))) return "go mod edit writes go.mod";
+    // (Council project review 10, round 22, Sol: `-fmt` writes go.mod back; only -print and -json
+    // keep it as it is.)
+    if (args[k] === "mod" && args[k + 1] === "edit" && !args.slice(k + 2).every((a) => /^--?(json|print)$/.test(a) || !a.startsWith("-"))) return "go mod edit writes go.mod";
   }
   // (Council project review 2, round 31, Sol: `npm version <v>` and `npm pkg set|delete|fix`
   // rewrite package.json where they run.)
@@ -6423,6 +6425,9 @@ export function writesOf(
       // (Council project review 10, round 21, Sol: shred overwrites its files, as tee and truncate
       // write theirs; the value of -n, -s, --iterations, --size and --random-source is no file.)
       else if (name === "shred") shredFiles(args).forEach((f) => add(f, true));
+      // (Council project review 10, round 22, Sol: what an option names for its output, as the
+      // rules read it: `journalctl --cursor-file=x`, `zip --out x`, `docker --iidfile x`.)
+      else if (optionWrittenFiles(name, args)?.length) optionWrittenFiles(name, args)!.forEach((f) => add(f, true));
       else if (name === "sed") {
         const r = sedReading(args);
         if (r.inPlace) r.files.forEach((f) => add(f, true));

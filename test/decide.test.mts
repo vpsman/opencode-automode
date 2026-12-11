@@ -9598,3 +9598,17 @@ test("review 10: deciding a searcher starts no git from a PATH entry a call can 
     sandbox.setPluginWritable(undefined);
   }
 });
+
+// Council project review 10, round 22 (Sol): the file an option names for its output
+// (`journalctl --cursor-file`), and go.mod as `go mod edit -fmt` writes it back, count for the
+// commands after them in the call.
+test("review 10: an option's output file and go mod edit -fmt count for the commands after them", async () => {
+  const f = b8Fixture("r22-writes-");
+  fs.writeFileSync(path.join(f.dir, "Makefile"), "all:\n\t@true\n");
+  fs.writeFileSync(path.join(f.dir, "go.mod"), "module example.com/x\n\ngo 1.22\n");
+  assert.equal((await b7Kind(f.dir, "make")).kind, "allow", "the fixture: a build in a session that wrote nothing");
+  for (const command of ["journalctl --no-pager -n 1 --cursor-file=cursor.txt && make", "journalctl --no-pager --cursor-fil cursor.txt; make", "go mod edit -fmt && make", "go mod edit -fmt -print go.mod && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.notEqual(r.kind, "allow", r.reason);
+  }
+});

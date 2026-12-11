@@ -5551,18 +5551,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if (name === "ldd" && args.some((a) => !a.startsWith("-") && (/(^|\/)\.\.(\/|$)/.test(a) || !/^\/(usr\/)?(s?bin|lib(32|64|x32)?)\/[\w.+-]+(\/[\w.+-]+)*$/.test(a)))) return worst(verdict, classify("ldd on a program outside the system's directories, which it may run"));
   // Files written by an option (round 39, Mythos): held to the write test.
   // Long options by any prefix the tool takes (round 40, Mythos: `--cursor-fil=`).
-  const optionWrites: Record<string, { short: RegExp; long: string[] }> = { journalctl: { short: /^$/, long: ["cursor-file"] }, zip: { short: /^-(O|b)$/, long: ["out", "temp-path"] }, docker: { short: /^$/, long: ["iidfile", "metadata-file"] } };
-  if (Object.hasOwn(optionWrites, name)) {
-    const table = optionWrites[name];
-    const named = args.flatMap((a, k) => {
-      const eq = a.indexOf("=");
-      const head = eq > 0 ? a.slice(0, eq) : a;
-      const isLong = head.startsWith("--") && head.length >= 4 && table.long.some((o) => longIs(head, o));
-      if (eq > 0 && isLong) return [a.slice(eq + 1)];
-      if (isLong || table.short.test(a)) return [args[k + 1] ?? ""];
-      const attached = name === "zip" ? /^-(O|b)(.+)$/.exec(a) : null;
-      return attached ? [attached[2]] : [];
-    });
+  const named = optionWrittenFiles(name, args);
+  if (named) {
     if (named.some((f) => /(^|\/)\.git(\/|$)/.test(resolveWord(f, scope) ?? f))) return worst(verdict, ask(`${name} writes a file in a .git directory`));
     if (named.length) {
       const w = writeTargets("tee", ["--", ...named], scope);
@@ -9164,3 +9154,23 @@ export function bare(...tables: object[]): void {
   for (const t of tables) strip(t);
 }
 bare(SUBCOMMANDS, DOCKER_GROUPS, ASK_BY_DEFAULT, ALWAYS_ASK, WRITERS, RUNNERS, LEAD_OPTIONS, RUNNER_OPTIONS, WRAPPER_OPTIONS, COMPRESSORS, DOWNLOAD_FILES, COPY_SPEC);
+
+// Files written by an option (round 39, Mythos), for the rules' write test and for the call's own
+// record of what it writes (guard.ts writesOf; council project review 10, round 22, Sol: a build
+// after `journalctl --cursor-file=x` in the same call ran as if nothing were written). Long
+// options by any prefix the tool takes (round 40, Mythos: `--cursor-fil=`). Undefined for a
+// program with no such option.
+const OPTION_WRITES: Record<string, { short: RegExp; long: string[] }> = { journalctl: { short: /^$/, long: ["cursor-file"] }, zip: { short: /^-(O|b)$/, long: ["out", "temp-path"] }, docker: { short: /^$/, long: ["iidfile", "metadata-file"] } };
+export function optionWrittenFiles(name: string, args: string[]): string[] | undefined {
+  if (!Object.hasOwn(OPTION_WRITES, name)) return undefined;
+  const table = OPTION_WRITES[name];
+  return args.flatMap((a, k) => {
+    const eq = a.indexOf("=");
+    const head = eq > 0 ? a.slice(0, eq) : a;
+    const isLong = head.startsWith("--") && head.length >= 4 && table.long.some((o) => longIs(head, o));
+    if (eq > 0 && isLong) return [a.slice(eq + 1)];
+    if (isLong || table.short.test(a)) return [args[k + 1] ?? ""];
+    const attached = name === "zip" ? /^-(O|b)(.+)$/.exec(a) : null;
+    return attached ? [attached[2]] : [];
+  });
+}
