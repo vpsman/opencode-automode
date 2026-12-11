@@ -54,7 +54,7 @@ import {
   GO_PLAIN_FLAG,
 } from "./rules.ts";
 import { scoreCommand, type ClassifierConfig } from "./kev.ts";
-import { TEMP_CODE_CACHES, dotGitTaken, findGitEntries, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
+import { TEMP_CODE_CACHES, dotGitTaken, findGitEntries, namesLost, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
 import { canonical, type Printed } from "./canon.ts";
 import { PathWalkError, PWD_LEAD, fetchDestination, functionNames, pathFinds, pathHas, procRelative, runsItsWords, tempDirs, unseenWriter } from "./guard.ts";
 import { bentEnv, bentPath, gitOnlyReads, runsAnyProgram, runsProjectCode } from "./guard.ts";
@@ -2875,6 +2875,7 @@ function submoduleDirs(dir: string, session: SessionState): { inModules: string[
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") unsure = true;
       return;
     }
+    if (namesLost(at, list.map((e) => e.name))) unsure = true;
     // A leftover directory without a `HEAD` is no repository; one with it may hold submodules
     // of its own.
     if (list.some((e) => e.name === "HEAD")) {

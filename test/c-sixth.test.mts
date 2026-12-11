@@ -951,6 +951,29 @@ test("review 10: dotGitTaken agrees with git on each .git", () =>
     }
   }));
 
+// Council project review 10, round 13 (Opus): a name that is not UTF-8 (`s\xff`) came back from
+// readdir as `s�`, a path that does not exist, and the walk passed over what was in it: a
+// repository there (a submodule's git directory, extracted by an allowed `tar -x`) was neither
+// held nor read, and an allowed `git status` ran its fsmonitor. Such a name is a problem now.
+test("review 10: a name that is not UTF-8 makes the plan refuse and git ask", () =>
+  fixture(async (r) => {
+    const odd = Buffer.concat([Buffer.from(`${r}/s`), Buffer.from([0xff])]);
+    fs.mkdirSync(odd);
+    const inner = (name: string) => Buffer.concat([odd, Buffer.from(`/${name}`)]);
+    for (const n of ["objects", "refs", "hooks"]) fs.mkdirSync(inner(n));
+    fs.writeFileSync(inner("HEAD"), "ref: refs/heads/main\n");
+    fs.writeFileSync(inner("config"), "[core]\n\tbare = true\n\tfsmonitor = ./x.sh\n");
+    const p = plan({ ...opts(r), gitWritable: false });
+    assert.match(p.problem ?? "", /not UTF-8/, "the plan refuses");
+    const decision = await d.decideShell(guard(), new d.SessionState(r), r, "git status");
+    assert.notEqual(decision.effect, "allow", decision.reason);
+    assert.match(decision.reason ?? "", /not UTF-8/);
+    // A name that is UTF-8, U+FFFD itself included, is read as it is.
+    fs.rmSync(odd, { recursive: true });
+    fs.mkdirSync(path.join(r, "s�"));
+    assert.equal(plan({ ...opts(r), gitWritable: false }).problem, undefined);
+  }));
+
 // ---- 10. layouts ----
 
 test("r4 21: a git directory kept apart from its work tree is no top of its own; a bare repository is", () =>

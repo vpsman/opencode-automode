@@ -89,6 +89,20 @@ function isGitDirectory(dir: string): boolean {
   };
   return enters("objects") && enters("refs");
 }
+// Whether a name in `dir` is not UTF-8: node hands it back with U+FFFD in its place, a path that
+// does not exist, so a walk by that name passes over what is in it (council project review 10,
+// round 13, Opus). Listed again as bytes only when a name holds U+FFFD.
+export function namesLost(dir: string, names: Iterable<string>): boolean {
+  for (const name of names) {
+    if (!name.includes("\uFFFD")) continue;
+    try {
+      return fs.readdirSync(dir, { encoding: "buffer" }).some((b) => !Buffer.from(b.toString("utf8")).equals(b));
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
 // validate_headref: a link into refs/, `ref:` and git's spaces before `refs/`, or an object
 // name's hex digits first.
 function headAccepted(head: string): boolean {
@@ -413,6 +427,7 @@ function scanRoot(root: string, skip: Set<string>, secrets: boolean): Found {
       return;
     }
     entries += list.length;
+    if (namesLost(dir, list.map((e) => e.name))) found.problems.push(`${dir} holds a name that is not UTF-8, which the scan cannot follow, so what is in it cannot be protected`);
     if (entries > limits.entries || Date.now() - started > limits.ms) {
       stopped = true;
       found.problems.push(`the scan of ${root} stopped after ${entries} entries (limit ${limits.entries} entries, ${limits.ms} ms); what lies beyond is not protected`);
