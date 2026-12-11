@@ -322,9 +322,11 @@ export default Plugin.define({
     let guard = makeGuard();
     // Council project review 1, round 4: the places a call can write, which the plugin's own git
     // leaves out of its PATH (sandbox.ts, pluginPath).
+    // (Council project review 10, round 23, Opus: each directory as configured and where it leads,
+    // as for the project. The plan makes where it leads writable, and PATH may name that.)
     setPluginWritable((p) => {
       const top = realpath(project);
-      return within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d));
+      return within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d) || within(p, realpath(d)));
     });
 
     const sessions = new Map<string, SessionState>();

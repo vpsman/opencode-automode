@@ -12,7 +12,7 @@ import { SessionState, takeMoment } from "../decide.ts";
 // The session's moment is one per process, taken when decide.ts is loaded (round 4, B7-1). These
 // tests make their files after that, so each SessionState here takes a moment of its own.
 SessionState.moment = takeMoment;
-import { limits as scanLimits, walkCount } from "../sandbox.ts";
+import { limits as scanLimits, pluginPath, walkCount } from "../sandbox.ts";
 import { loadConfig } from "../config.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -2746,4 +2746,24 @@ describe("council project review 1, round 10: the shell's locale", () => {
     assert.match(odd.permission.message, /LC_ALL/);
     assert.equal((await call(host, "ls", { sessionID: "cp1r10", env: { LC_ALL: "C.UTF-8" } })).permission.effect, "allow");
   });
+});
+
+// Council project review 10, round 23 (Opus, by probe: a `git` copied through the link ran in the
+// plugin's process): an allowedPaths or sandboxWritable directory configured through a link is a
+// place a call can write where it leads too, so the plugin's own PATH leaves that out.
+test("review 10: a writable directory configured through a link is left out of the plugin's PATH where it leads", async () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "r23-link-")));
+  try {
+    for (const key of ["allowedPaths", "sandboxWritable"]) {
+      const real = path.join(home, `${key}-real`);
+      const link = path.join(home, `${key}-link`);
+      fs.mkdirSync(path.join(real, "bin"), { recursive: true });
+      fs.symlinkSync(real, link);
+      await start({ [key]: [link] });
+      assert.equal(pluginPath(`${real}/bin:/usr/bin`), "/usr/bin", key);
+      assert.equal(pluginPath(`${link}/bin:/usr/bin`), "/usr/bin", key);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
