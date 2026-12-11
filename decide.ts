@@ -701,7 +701,7 @@ function takeSnapshot(roots: string[], project: string, scan?: Scan, accepted: (
   try {
     const entries = roots.map((r) => gitEntry(r, held));
     const mainGitDirs = entries.filter((e) => e.kind === "dir").map((e) => realpath(path.join(e.root, ".git")));
-    const common = git(project, "rev-parse", "--git-common-dir")?.trim();
+    const common = git(project, "rev-parse", "--git-common-dir")?.replace(/\n$/, "");
     const found = findGitEntries(roots, scan);
     const atRoot = (p: string) => roots.some((r) => p === path.join(r, ".git"));
     // The main checkouts' own, whether or not the walk got to them.
@@ -1712,7 +1712,7 @@ export function checkouts(cwd: string): string[] {
 
 export function inCheckout(file: string, roots: string[]): boolean {
   const dir = path.dirname(file);
-  const top = git(dir, "rev-parse", "--show-toplevel")?.trim();
+  const top = git(dir, "rev-parse", "--show-toplevel")?.replace(/\n$/, "");
   if (!top || !roots.includes(realpath(top))) return false;
   return git(dir, "ls-files", "--error-unmatch", "--", file) !== undefined || git(dir, "check-ignore", "-q", "--", file) !== undefined;
 }
