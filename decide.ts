@@ -5077,10 +5077,14 @@ function hooksDirectory(dir: string): string | undefined {
   if (configured !== undefined) {
     if (configured === "" || (configured.startsWith("~") && configured !== "~" && !configured.startsWith("~/")) || configured.startsWith("%(")) return undefined;
     const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.trim();
-    return top ? path.resolve(top, tilde(configured)) : undefined;
+    // Joined as git joins it and followed as the kernel follows it, as hookWouldRun does
+    // (council project review 10, Sol: `path.resolve` took `<outside>/lnk/../h` for
+    // `<outside>/h`, where git runs the hooks of the directory beside the one `lnk` leads to).
+    const value = tilde(configured);
+    return top ? followed(value.startsWith("/") ? value : `${top}/${value}`) : undefined;
   }
   const common = safeGit(["-C", dir, "rev-parse", "--git-common-dir"])?.trim();
-  return common ? path.resolve(dir, common, "hooks") : undefined;
+  return common ? followed(`${common.startsWith("/") ? common : `${dir}/${common}`}/hooks`) : undefined;
 }
 // The first hook of `names` that is in the hooks directory and that git would run (a file it
 // may execute; a `.sample` is never one of the names), or why that cannot be told.

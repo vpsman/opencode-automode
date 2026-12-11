@@ -8414,6 +8414,28 @@ describe("r4 B9", () => {
       hook(f, "post-checkout");
       await b8After(f, B9_EDIT, ["git checkout plain"], "classify", /post-checkout/);
     });
+    // Council project review 10 (Sol): a core.hooksPath of `<d>/lnk/../h` is the `h` beside the
+    // directory `lnk` leads to, where git looks; `path.resolve` made it `<d>/h`, which held nothing.
+    test("review 10: a core.hooksPath through a link and `..` is followed as git follows it", async () => {
+      const f = b9Fixture();
+      const d = fs.mkdtempSync(path.join(tmp, "r10-hooks-"));
+      fs.mkdirSync(path.join(d, "real", "sub"), { recursive: true });
+      fs.mkdirSync(path.join(d, "links"));
+      fs.symlinkSync("../real/sub", path.join(d, "links", "lnk"));
+      hook(f, "post-index-change", 0o755, path.join(d, "real", "h"));
+      assert.equal(fs.existsSync(path.join(d, "links", "h")), false);
+      const global = path.join(os.homedir(), `r10-gitconfig-${path.basename(d)}`);
+      fs.writeFileSync(global, `${fs.readFileSync(process.env.GIT_CONFIG_GLOBAL!, "utf8")}\n[core]\n\thooksPath = ${path.join(d, "links")}/lnk/../h\n`);
+      const was = process.env.GIT_CONFIG_GLOBAL;
+      try {
+        process.env.GIT_CONFIG_GLOBAL = global;
+        await b8After(f, B9_EDIT, ["git add f", "git status"], "classify", /post-index-change/);
+        await b8After(f, B9_EDIT, ["git log -1"], "allow");
+      } finally {
+        process.env.GIT_CONFIG_GLOBAL = was;
+        fs.rmSync(global, { force: true });
+      }
+    });
   });
 
   describe("B9-10: the minor points", () => {
