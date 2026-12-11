@@ -315,7 +315,8 @@ For each shell tool call:
      `mkdir` and a compressor's copy of a file already in the project (`gzip -k f`) are not
      counted, since what they make is empty or comes from a file the record already judges.
      A session an earlier opencode process
-     saw, or a call the model allowed, counts as having written anywhere in the project. A call
+     saw, a call the model allowed, or an approved call that asked because the plugin failed
+     deciding it, counts as having written anywhere in the project. A call
      that writes, or an edit, asks while another allowed call that runs programs of the project
      (anything off the safe list below, a git command that runs hooks, a `sed`, `awk` or `jq`
      given a program file) may still be running, in the same message, in the background or in

@@ -617,7 +617,19 @@ export default Plugin.define({
       try {
         decision = await decide(s, cwd, command, scan);
       } catch (e) {
-        decision = { effect: "ask", by: "rules", rule: "ask", reason: `automode failed, asking instead: ${(e as Error).message}` };
+        // (Council project review 10, round 35, Sol: an ask the decision threw on is one whose
+        // writes nothing read: once approved, the project and every place a call can write are
+        // marked whole, as decide.ts withApproval marks such an ask. Where the marking throws
+        // too, the root is marked, so that every program after it goes to the model.)
+        const approve = () => {
+          try {
+            markEverywhere(s, [...config.allowedPaths, ...config.sandboxWritable]);
+          } catch {
+            if (!s.unlisted.includes("/")) s.unlisted.push("/");
+          }
+          s.record.writes++;
+        };
+        decision = { effect: "ask", by: "rules", rule: "ask", reason: `automode failed, asking instead: ${(e as Error).message}`, approve };
       }
       // Council project review 1, round 9: an edit or a write recorded between the decision and
       // now (the call is not yet marked decided, so the hold-back does not see it).

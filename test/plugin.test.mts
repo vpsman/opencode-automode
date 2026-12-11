@@ -2656,6 +2656,37 @@ describe("r4 B10 (hooks)", () => {
     // Council project review 1: another session of the project (a subagent's) shares the record.
     assert.equal((await call(host, "./b10-run.sh", { sessionID: `${sessionID}-other` })).permission.effect, "ask");
   });
+  for (const via of ["reply", "completed", "completed while it fails"] as const) test(`review 10: an ask the decision threw on, once approved (${via}), is a session write`, async () => {
+    // (Round 35, Sol: the decision fails (here: the git directory's identity cannot be held), the
+    // call asks, and the approved command may write anywhere: a script after it goes to the model.)
+    b10Script();
+    const host = await start({ useClassifier: false });
+    const sessionID = `r35-${via}-${++ids}`;
+    const original = fs.openSync;
+    fs.openSync = ((p: any, flags: any, ...rest: any[]) => {
+      if (typeof flags === "number" && flags & 0x200000) throw Object.assign(new Error("EMFILE: too many open files"), { code: "EMFILE" });
+      return (original as any)(p, flags, ...rest);
+    }) as any;
+    let failed;
+    try {
+      failed = await call(host, "printf x > r35.txt", { sessionID });
+      // (The marking itself may fail as the decision did: the root is marked instead.)
+      if (via === "completed while it fails") await host.after({ tool: "shell", sessionID, messageID: "m1", id: failed.id, status: "completed" });
+    } finally {
+      fs.openSync = original;
+    }
+    assert.equal(failed.permission.effect, "ask");
+    assert.match(failed.permission.message ?? "", /automode failed/);
+    const source = { type: "tool", messageID: "m1", id: failed.id };
+    if (via === "reply") {
+      await host.emit({ type: "permission.asked", data: { id: `per_${failed.id}`, sessionID, action: "shell", resources: [failed.permission.resources[0]], source } });
+      await host.emit({ type: "permission.replied", data: { sessionID, requestID: `per_${failed.id}`, reply: "once" } });
+    } else if (via === "completed") {
+      await host.after({ tool: "shell", sessionID, messageID: "m1", id: failed.id, status: "completed" });
+    }
+    const { permission } = await call(host, "./b10-run.sh", { sessionID });
+    assert.equal(permission.effect, "ask", permission.message);
+  });
   test("r4 B10-9: an edit the user rejects is no session write", async () => {
     const target = b10Script();
     const host = await start({ useClassifier: false });
