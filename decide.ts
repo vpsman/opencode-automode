@@ -4888,7 +4888,9 @@ function repoConfigProblem(dir: string, diff: boolean, inside: (p: string) => bo
     if (/^(include\.path|includeif\..+\.path)$/.test(key)) {
       if (!origin.startsWith("file:") || value === "" || (value.startsWith("~") && !value.startsWith("~/"))) return `${key}, which names a file the check cannot place`;
       const from = path.resolve(base, origin.slice("file:".length));
-      const named = value.startsWith("~/") ? path.join(os.homedir(), value.slice(2)) : path.resolve(path.dirname(from), value);
+      // Joined as git joins it and followed as the kernel follows it, as sandbox.ts includedFiles
+      // does (council project review 10, Opus: `path.resolve` took `lnk/..` away by its text).
+      const named = followed(value.startsWith("~/") ? `${os.homedir()}/${value.slice(2)}` : value.startsWith("/") ? value : `${path.dirname(from)}/${value}`);
       let file: string;
       try {
         file = realish(named);

@@ -8436,6 +8436,23 @@ describe("r4 B9", () => {
         fs.rmSync(global, { force: true });
       }
     });
+    // Council project review 10 (Opus): an include path is joined and followed the same way. Here
+    // `<links>/lnk/../inc` is the project's `inc` (lnk leads to the project's `sub`); read by its
+    // text it was `<links>/inc`, absent, and an include whose condition does not hold now was passed.
+    test("review 10: an include path through a link and `..` is followed as git follows it", async () => {
+      const f = b9Fixture();
+      fs.mkdirSync(path.join(f.dir, "sub"), { recursive: true });
+      fs.writeFileSync(path.join(f.dir, "inc"), "[core]\n\tfsmonitor = ./helper.sh\n");
+      const links = fs.mkdtempSync(path.join(os.homedir(), "r10-links-"));
+      try {
+        fs.symlinkSync(path.join(f.dir, "sub"), path.join(links, "lnk"));
+        assert.equal(fs.existsSync(path.join(links, "inc")), false);
+        fs.appendFileSync(path.join(f.dir, ".git", "config"), `[includeIf "onbranch:not-yet"]\n\tpath = ${links}/lnk/../inc\n`);
+        await b8After(f, B9_EDIT, ["git status"], "classify", /session can write/);
+      } finally {
+        fs.rmSync(links, { recursive: true, force: true });
+      }
+    });
   });
 
   describe("B9-10: the minor points", () => {
