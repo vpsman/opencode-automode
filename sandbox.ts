@@ -103,6 +103,22 @@ export function namesLost(dir: string, names: Iterable<string>): boolean {
   }
   return false;
 }
+// What a `.git` file names, read as read_gitfile_gently reads it: `gitdir: ` at the first byte,
+// the rest of the file with only its line ends taken off (a space at the end is part of the path),
+// as bytes. Undefined where git refuses the file, or where the path is not UTF-8 (council project
+// review 10, round 14, Sol: a `^gitdir:\s*` match anywhere, trimmed, named another directory).
+export function gitfileTarget(bytes: Buffer): string | undefined {
+  if (!bytes.subarray(0, 8).equals(Buffer.from("gitdir: "))) return undefined;
+  const rest = lineEndsOff(bytes.subarray(8));
+  const text = rest.toString("utf8");
+  return rest.length && Buffer.from(text).equals(rest) ? text : undefined;
+}
+// A `commondir` file's text as get_common_dir_noenv takes it: line ends off the end, nothing else.
+export function lineEndsOff(bytes: Buffer): Buffer {
+  let end = bytes.length;
+  while (end && (bytes[end - 1] === 0x0a || bytes[end - 1] === 0x0d)) end--;
+  return bytes.subarray(0, end);
+}
 // validate_headref: a link into refs/, `ref:` and git's spaces before `refs/`, or an object
 // name's hex digits first.
 function headAccepted(head: string): boolean {
@@ -483,21 +499,25 @@ function scanRoot(root: string, skip: Set<string>, secrets: boolean): Found {
           if (!skip.has(p)) visit(p, veiled, false, true);
         } else if (e.isFile()) {
           found.pointers.add(p);
-          let text = "";
+          let bytes = Buffer.alloc(0);
           try {
-            text = fs.readFileSync(p, "utf8");
+            bytes = fs.readFileSync(p);
           } catch {
             found.problems.push(`${p} cannot be read`);
           }
-          const m = /^gitdir:\s*(.+)$/m.exec(text);
-          if (m) {
+          const target = gitfileTarget(bytes);
+          // Git refuses a pointer that does not start with `gitdir: `; one whose path is not UTF-8
+          // cannot be followed here.
+          if (target === undefined && bytes.subarray(0, 8).equals(Buffer.from("gitdir: "))) found.problems.push(`${p} names a path that is not UTF-8, which the scan cannot follow`);
+          if (target !== undefined) {
             // Followed as git follows it, link by link (tenth pass: by path.resolve,
             // `<outside>/lnk/../admin` was taken for `<outside>/admin` before `lnk` was followed).
             const named = (text: string, base: string) => located(text.startsWith("/") ? text : `${base}/${text}`);
-            const gitdir = named(m[1].trim(), dir);
+            const gitdir = named(target, dir);
             addGitDir(gitdir, here);
             try {
-              found.gitDirs.add(named(fs.readFileSync(path.join(gitdir, "commondir"), "utf8").trim(), gitdir));
+              const common = fs.readFileSync(path.join(gitdir, "commondir"));
+              if (common.length) found.gitDirs.add(named(lineEndsOff(common).toString("utf8"), gitdir));
             } catch {
               // not a linked worktree
             }
@@ -760,7 +780,7 @@ function configFilesOf(gitDir: string): string[] | undefined {
   const files = [...(systemGitConfig() === undefined ? [] : [systemGitConfig()!]), ...globalGitConfigs(), path.join(gitDir, "config"), path.join(gitDir, "config.worktree")];
   let common: string;
   try {
-    common = fs.readFileSync(path.join(gitDir, "commondir"), "utf8").trim();
+    common = lineEndsOff(fs.readFileSync(path.join(gitDir, "commondir"))).toString("utf8");
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     return code === "ENOENT" || code === "ENOTDIR" ? files : undefined;
