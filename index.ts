@@ -519,7 +519,8 @@ export default Plugin.define({
       // not only an approved one that expected a repository. What a call planted pauses every
       // session now, and not at its own session's next decision: a subagent's session may make
       // none, and a session that starts later would take the tree as it then is for its baseline.
-      // (An ask whose approval is not yet known is checked when it is, or at its next decision.)
+      // (An ask is checked here once it is approved and expected a repository, and otherwise at
+      // its session's next decision.)
       if (!c.expecting && c.decision.effect !== "allow") return;
       try {
         const s = session(c.sessionID);
@@ -734,6 +735,10 @@ export default Plugin.define({
     const approved = (call: Call | undefined) => {
       if (!call) return;
       call.started ??= Date.now();
+      // (Council project review 10, round 37, Opus: a prompt left unanswered past
+      // NEVER_STARTED_MS was retired by the sweep; approved, it runs now, and a push or an edit
+      // beside it must see it again: from now it counts as started, kept while it runs.)
+      if (call.ended === undefined && !call.rejected) live.add(call);
       // What the approved command writes is the session's writing, as an allowed command's is
       // (round 4, finding 4): the decision recorded it for this moment. It runs once.
       call.decision.approve?.();

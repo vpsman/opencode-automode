@@ -1136,6 +1136,21 @@ describe("r3 18/36: calls that run at the same time", () => {
     assert.match(a.permission.message, /push .*still running/);
     await p.over();
   });
+  test("review 10: a prompt approved after it waited past the hour holds a push back while it runs", async () => {
+    // (Round 37, Opus: the sweep retired the unanswered ask after NEVER_STARTED_MS; approved
+    // later, it ran unseen, and a push in another session was allowed beside it.)
+    mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const host = await push();
+    const a = await whole(host, "git checkout main && npm test");
+    assert.equal(a.permission.effect, "ask");
+    mock.timers.tick(61 * 60_000);
+    assert.equal((await whole(host, "ls", { sessionID: "r37-other" })).permission.effect, "allow");
+    await host.emit({ type: "permission.asked", data: { id: `per_${a.id}`, sessionID: "r3", action: "shell", resources: ["git checkout main && npm test"], source: { type: "tool", messageID: "m3", id: a.id } } });
+    await host.emit({ type: "permission.replied", data: { sessionID: "r3", requestID: `per_${a.id}`, reply: "once" } });
+    const p = await whole(host, PUSH, { sessionID: "r37-subagent" });
+    assert.equal(p.permission.effect, "ask", p.permission.message);
+    assert.match(p.permission.message ?? "", /you were asked about/);
+  });
   test("r3 18: a push run in the background asks", async () => {
     const host = await push();
     const p = await whole(host, PUSH, { background: true });
