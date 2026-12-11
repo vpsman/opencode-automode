@@ -764,7 +764,8 @@ defaults would silently drop `enabled: false` and your own ask and deny rules.
 | `sandboxKeepEnv` | none | Environment variables to pass through even though their name or value looks like a credential, and bash's own variables (`BASH_ENV`, `CDPATH`, `IFS`, ...) that are otherwise taken out of every shell. Naming `CDPATH` here makes the checks stop following a relative `cd`, and a call with a `cd` asks where a session's shell has another `CDPATH` than opencode's own. |
 | `log` | `true` | Log every decision, with the command (the first 4,000 characters, then its length), to `~/.local/state/opencode-automode/decisions.jsonl` (mode 0600 in a 0700 directory, hidden from sandboxed commands). |
 
-"Always allow" in an opencode prompt is mirrored per project into
+"Always allow" in an opencode prompt is mirrored per project (only a reply given in that
+project; opencode shows a plugin every project's prompts) into
 `~/.local/state/opencode-automode/always.json`, only for plain word patterns on a short allowlist
 of common build, test and read commands (`git status/commit/...` but not `git push`, `git config`,
 `git rebase`, `git stash`, `git restore` or `git rm`, `cargo build/test`, `npm run`, `pytest`, `ls`, `cat`, `grep`, project scripts

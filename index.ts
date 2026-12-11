@@ -1063,7 +1063,13 @@ export default Plugin.define({
     void (async () => {
       try {
         for await (const raw of ctx.event.subscribe({ types: ["permission.asked", "permission.replied"], signal: stop.signal })) {
-          const event = raw as { type: string; data?: Record<string, unknown> };
+          const event = raw as { type: string; location?: { directory?: unknown }; data?: Record<string, unknown> };
+          // (Council project review 10, round 28, Sol: opencode (2.5.1) hands a plugin's
+          // subscription every location's events, so an instance saw another project's prompts
+          // and replies, and saved that project's "Always allow" here. Only this project's count;
+          // one that names no location is no prompt of a session here.)
+          const at = event.location?.directory;
+          if (typeof at !== "string" || (at !== project && realish(at) !== projectKey)) continue;
           const data = event.data ?? {};
           if (event.type === "permission.asked" && data.action === "shell" && typeof data.id === "string") {
             const save = Array.isArray(data.save) ? (data.save as unknown[]).filter((x): x is string => typeof x === "string") : [];

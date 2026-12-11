@@ -84,8 +84,10 @@ async function start(config?: unknown, options?: unknown, raw?: string): Promise
     after: hooks["tool.execute.after"],
     shell: hooks["shell.create.before"],
     permission: hooks["permission.evaluate"],
+    // (opencode puts the location an event happened in on it; an event given without one here
+    // is this project's, and one given `location: undefined` names none.)
     async emit(event) {
-      queue.push(event);
+      queue.push(event && typeof event === "object" && !("location" in event) ? { location: { directory: project }, ...event } : event);
       wake?.();
       await new Promise((r) => setTimeout(r, 20));
     },
@@ -391,6 +393,22 @@ describe("K1: the Always-allow mirror", () => {
     const saved = JSON.parse(fs.readFileSync(alwaysFile, "utf8"));
     assert.deepEqual(saved[project], ["tsc *"]);
     assert.equal(fs.statSync(alwaysFile).mode & 0o777, 0o600);
+  });
+  test("review 10: a reply given in another project, or in none, is not saved for this one", async () => {
+    // (Round 28, Sol: opencode 2.5.1 hands a plugin's event subscription every location's
+    // events, so an instance for one project saw another's "Always allow".)
+    const host = await start();
+    const alwaysFile = path.join(stateDir, "always.json");
+    const savedHere = () => (fs.existsSync(alwaysFile) ? (JSON.parse(fs.readFileSync(alwaysFile, "utf8"))[project] ?? []) : []);
+    const elsewhere = path.join(tmp, "r28-other-project");
+    for (const [n, location] of [["a", { directory: elsewhere }], ["b", undefined]] as const) {
+      await host.emit({ type: "permission.asked", location, data: { id: `per_r28${n}`, sessionID: "r28", action: "shell", save: ["jq *"] } });
+      await host.emit({ type: "permission.replied", location, data: { sessionID: "r28", requestID: `per_r28${n}`, reply: "always" } });
+      assert.ok(!savedHere().includes("jq *"), String(location?.directory));
+    }
+    await host.emit({ type: "permission.asked", data: { id: "per_r28c", sessionID: "r28", action: "shell", save: ["jq *"] } });
+    await host.emit({ type: "permission.replied", data: { sessionID: "r28", requestID: "per_r28c", reply: "always" } });
+    assert.ok(savedHere().includes("jq *"), "the fixture: a reply in this project is saved");
   });
   test("a reply of once saves nothing", async () => {
     const host = await start();
