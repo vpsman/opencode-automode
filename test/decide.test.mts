@@ -9460,3 +9460,26 @@ test("review 10: PATH through a link before .. finds the program bash runs", () 
     fs.rmSync(h, { recursive: true, force: true });
   }
 });
+
+// Council project review 10, round 19 (Sol): bash takes a leading `~/` of a PATH entry for the home
+// directory, as bentPath does; the lookup took it for a directory under the one the command runs in.
+test("review 10: PATH through ~/ finds the program bash runs", () => {
+  const f = b8Fixture("r19-path-");
+  const bin = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "r19-bin-")));
+  try {
+    const tool = path.join(f.dir, "tool.sh");
+    fs.writeFileSync(tool, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    fs.symlinkSync(tool, path.join(bin, "ls"));
+    const inProject = (p: string) => p === f.dir || p.startsWith(`${f.dir}/`);
+    const entry = `~/${path.basename(bin)}`;
+    for (const list of [`${entry}:/usr/bin:/bin`, `~/${path.basename(bin)}/../${path.basename(bin)}:/usr/bin:/bin`]) {
+      const found = (guardModule as any).pathFinds("ls", [f.dir], inProject, () => false, list);
+      assert.match(found?.why ?? "", /a file the session can write/, list);
+    }
+    assert.equal((guardModule as any).pathHas("ls", entry), true);
+    const other = (guardModule as any).pathFinds("ls", [f.dir], inProject, () => false, "~nobody/bin:/usr/bin:/bin");
+    assert.match(other?.why ?? "", /cannot place/);
+  } finally {
+    fs.rmSync(bin, { recursive: true, force: true });
+  }
+});

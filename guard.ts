@@ -9022,12 +9022,15 @@ const walked = (p: string): string | undefined => {
 // B10-1, the maintainer's decision ("anywhere in PATH"): wherever the entry stands. One after the
 // system's directories is where PATH finds a name the machine lacks (patch runs `ed`, tar `lzip`,
 // git `git-remote-<scheme>`), and some names no machine has.
+// An entry of PATH as bash reads it (find_in_path_element, outside POSIX mode): a leading `~` or
+// `~/` is the home directory, put together as text, `..` left to the kernel (council project
+// review 10, round 19, Sol). `~user` stays as it is: relative, so not placed.
+const pathEntry = (e: string) => (e === "~" ? os.homedir() : e.startsWith("~/") ? `${os.homedir()}/${e.slice(2)}` : e);
 export function bentPath(inProject: (p: string) => boolean, list = process.env.PATH): string | undefined {
   if (list === undefined) return undefined;
   const temp = tempDirs();
-  const home = os.homedir();
   for (const e of list.split(":")) {
-    const t = e === "~" ? home : e.startsWith("~/") ? path.join(home, e.slice(2)) : e;
+    const t = pathEntry(e);
     if (!path.isAbsolute(t)) return e === "" ? "an empty entry" : e;
     if ([t, walked(t) ?? t].some((p) => inProject(p) || temp.some((d) => within(p, d)))) return e;
   }
@@ -9092,8 +9095,11 @@ export function pathFinds(name: string, dirs: string[] | undefined, inProject: (
   const temp = tempDirs();
   const writable = (p: string) => inProject(p) || temp.some((t) => within(p, t));
   if (list === undefined) return { why: "found by a PATH the environment does not set", place: undefined };
-  for (const entry of list.split(":")) {
+  for (const spelled of list.split(":")) {
+    const entry = pathEntry(spelled);
     const fixed = path.isAbsolute(entry);
+    // (`~user`: bash takes it for that user's home directory, which the check does not place.)
+    if (entry.startsWith("~")) return { why: `found through ${entry} in PATH, a directory the check cannot place`, place: undefined };
     if (!fixed && dirs === undefined) return { why: `found through ${entry === "" ? "an empty entry" : entry} in PATH, in a directory the check cannot tell`, place: undefined };
     let found = 0;
     // Put together as bash puts them together (sh_makepath) and followed as the kernel follows them,
@@ -9133,8 +9139,9 @@ const lexists = (p: string) => {
 // its answer for a name PATH does not find; council project review 1).
 export function pathHas(name: string, list = process.env.PATH): boolean {
   return (list ?? "").split(":").some((entry) => {
-    if (!path.isAbsolute(entry)) return false;
-    const file = `${entry.replace(/\/+$/, "")}/${name}`;
+    const dir = pathEntry(entry);
+    if (!path.isAbsolute(dir)) return false;
+    const file = `${dir.replace(/\/+$/, "")}/${name}`;
     try {
       fs.accessSync(file, fs.constants.X_OK);
       return fs.statSync(file).isFile();
