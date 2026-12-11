@@ -1876,17 +1876,45 @@ export function opencodePathDirs(rwDirs: string[], list = process.env.PATH): Pro
   const problems: string[] = [];
   const writable = (p: string) => rwDirs.some((d) => within(p, d));
   const runs = "opencode runs git (its snapshots) and rg (its grep and glob tools) from there, outside the sandbox";
-  // A link on the way that lies where a call may write: it could be pointed elsewhere.
-  const linkedVia = (p: string) => {
+  // (Round 45, Sol and Opus: where the entry leads, followed as the kernel follows it, one name at
+  // a time, links before `..`, each link's target walked in turn: realpath leapt over a link's
+  // whole chain, so a link a call could change inside an outside link's target went unseen, and
+  // gave a missing entry's text back as it was, `..` and links and all.) `via`: a link on the way
+  // that lies where a call may write, which it could point elsewhere; `made`: a missing directory
+  // on the way a call could make, with a `..` after it; `real`: where the entry leads, or will
+  // once what is missing of it is made (undefined: where no call could make it).
+  const walk = (p: string): { via?: string; made?: string; real?: string } => {
     let cur = "/";
-    for (const part of p.split("/").filter(Boolean)) {
+    const rest = p.split("/").filter(Boolean);
+    let hops = 0;
+    while (rest.length) {
+      const part = rest.shift()!;
+      if (part === ".") continue;
+      if (part === "..") {
+        cur = path.dirname(cur);
+        continue;
+      }
       const next = path.join(cur, part);
       if (isSymlink(next)) {
-        if (writable(realpath(path.dirname(next)))) return next;
-        cur = realpath(next);
-      } else cur = next;
+        if (writable(cur) || ++hops > 40) return { via: next };
+        let target: string;
+        try {
+          target = fs.readlinkSync(next);
+        } catch {
+          return { via: next };
+        }
+        rest.unshift(...target.split("/").filter(Boolean));
+        if (path.isAbsolute(target)) cur = "/";
+        continue;
+      }
+      if (!lexists(next)) {
+        if (!writable(cur)) return {};
+        if (rest.includes("..")) return { made: next };
+        return { real: path.join(next, ...rest.filter((r) => r !== ".")) };
+      }
+      cur = next;
     }
-    return undefined;
+    return { real: cur };
   };
   for (const entry of new Set((list ?? "").split(":"))) {
     const named = entry === "" ? "an empty entry" : entry;
@@ -1894,13 +1922,16 @@ export function opencodePathDirs(rwDirs: string[], list = process.env.PATH): Pro
       problems.push(`opencode's own PATH holds ${named}, which is found from the directory a program runs in, where a call may put one: ${runs}`);
       continue;
     }
-    const via = linkedVia(entry);
+    const { via, made, real } = walk(entry);
     if (via) {
       problems.push(`opencode's own PATH holds ${entry}, reached through ${via}, a link a call could change: ${runs}`);
       continue;
     }
-    const real = realpath(entry);
-    if (!writable(real)) continue;
+    if (made) {
+      problems.push(`opencode's own PATH holds ${entry}, which leads through ${made}, not there yet, that a call could make: ${runs}`);
+      continue;
+    }
+    if (real === undefined || !writable(real)) continue;
     if (rwDirs.includes(real)) {
       problems.push(`opencode's own PATH holds ${entry}, a directory every call may write: ${runs}`);
       continue;

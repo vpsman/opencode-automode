@@ -365,7 +365,12 @@ For each shell tool call:
      sandboxed `npm install` cannot write `node_modules/.bin` then. One that cannot be held so
      (an empty or relative entry, the project or a temp directory itself, one reached through a
      link a call could change, one that already holds `git` or `rg`) makes every call and edit
-     ask, and with the sandbox off any such entry makes every call ask.
+     ask, and with the sandbox off any such entry makes every call ask. An entry is placed where
+     it leads once a call makes what is missing of it. They run with opencode's own environment
+     too: where a variable of it names a place a call can write (`LD_PRELOAD`,
+     `GIT_CONFIG_GLOBAL`, `OPENCODE_RIPGREP_PATH`, the others the checks read), every call and
+     edit asks. An entry reached through a link a call could change, anywhere along the links it
+     leads through, cannot be held.
      A write outside the project (to `/tmp`, or a directory `allowedPaths` names) counts for
      the project's own runners too: links in the project or above it (`scripts -> /tmp/x`,
      `../.cargo/config.toml -> ../dots/x`), and the configs runners read upward, let it reach

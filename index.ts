@@ -618,6 +618,13 @@ export default Plugin.define({
       if (s) s.record.writes++;
     };
 
+    // (Round 45, Sol) A variable of opencode's own environment that names a place a call can write
+    // (guard.ts bentEnv): opencode's own git and rg read it.
+    const opencodeEnvBent = () => {
+      const top = realpath(project);
+      return bentEnv((p) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d)));
+    };
+
     const toolHook = await ctx.tool.hook("execute.before", async (event) => {
       if (!config.enabled) return;
       if (event.tool !== "shell" && event.tool !== "bash") {
@@ -717,9 +724,19 @@ export default Plugin.define({
       // its own PATH outside any sandbox; with the sandbox off nothing holds a directory of that
       // PATH a call could write, so where there is one no call is allowed. sandbox.ts,
       // opencodePathDirs, holds them for sandboxed calls.)
+      // (Round 45, Sol: and git and rg read opencode's own environment, where a variable may name a
+      // place a call can write, a library the loader loads (LD_PRELOAD), git's programs or config,
+      // rg's config: nothing holds that, sandbox or not, so no call is allowed.)
+      if (call.decision.effect === "allow") {
+        const named = opencodeEnvBent();
+        if (named !== undefined) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but opencode's own environment has ${clip(named, 200)}, which names a place a call can write, and opencode runs git (for its snapshots) and rg with it, outside any sandbox. Start opencode without it to have calls allowed` };
+      }
       if (call.decision.effect === "allow" && !config.sandbox) {
         const top = realpath(project);
-        const bent = bentPath((p) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d)));
+        // (Round 45, Opus: opencode's spawns take its PATH as it is: `~/bin` is a directory under
+        // the one git runs in, not the home directory, as bash would read it.)
+        const relative = (process.env.PATH ?? "").split(":").find((e) => !path.isAbsolute(e));
+        const bent = relative !== undefined ? relative || "an empty entry" : bentPath((p) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d)));
         if (bent !== undefined) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but opencode's own PATH holds ${bent}, a directory a call can write, and with the sandbox off nothing keeps a call from putting a program there that opencode runs itself (git, for its snapshots, and rg), outside any sandbox. Start opencode without it to have calls allowed` };
       }
       if (call.decision.effect === "allow" && !config.sandbox && DROPS_TOKEN.test(run)) call.decision = { ...call.decision, effect: "ask", reason: "would be allowed, but with the sandbox off it may empty its environment or hand its work to another process tree, which would hide from the plugin that it still runs, and a write or an edit beside it would not wait for it" };
@@ -1162,6 +1179,19 @@ export default Plugin.define({
           const writer = [...live].find((c) => c.decided && c.decision.effect === "allow" && !c.downgraded && c.decision.writes && reaches(c, dirs));
           if (writer) {
             const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: `another allowed call that writes may still be running (${clip(writer.command, 80)}), and a link it makes on this edit's path would send the edit somewhere no check looked at` };
+            apply(event, decision);
+            log(config, { ...base, ...decision });
+            editAsked(0);
+            return;
+          }
+          // (Council project review 10, round 45, Sol: opencode runs git, for its snapshots, and rg
+          // with its own environment, outside any sandbox. Where a variable of it names a place a
+          // call can write (LD_PRELOAD, GIT_CONFIG_GLOBAL, RIPGREP_CONFIG_PATH...), an edit there
+          // changes what they load: every edit asks, as every call does. Before the file verdicts,
+          // which record an allowed edit's write as made.)
+          const named = opencodeEnvBent();
+          if (named !== undefined) {
+            const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: `opencode's own environment has ${clip(named, 200)}, which names a place a call can write, and opencode runs git and rg with it outside any sandbox: an edit could change what they load. Start opencode without it to have edits allowed` };
             apply(event, decision);
             log(config, { ...base, ...decision });
             editAsked(0);

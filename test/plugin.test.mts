@@ -2941,9 +2941,54 @@ describe("r4 B10 (hooks)", () => {
       const { permission } = await call(off, "ls", { sessionID: "r44-off" });
       assert.equal(permission.effect, "ask", permission.message);
       assert.match(permission.message ?? "", /opencode's own PATH holds/);
+      // (Round 45, Opus: a literal `~/bin` is under the directory opencode's git runs in.)
+      process.env.PATH = `~/r45-bin:${before}`;
+      const tilde = (await call(off, "ls", { sessionID: "r45-tilde" })).permission;
+      assert.equal(tilde.effect, "ask", tilde.message);
+      assert.match(tilde.message ?? "", /opencode's own PATH holds ~\/r45-bin/);
     } finally {
       process.env.PATH = before;
       fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+  test("review 10: with opencode's own environment naming a place a call can write, every call and edit asks", async () => {
+    // (Round 45, Sol: opencode runs git, for its snapshots, and rg with its own environment,
+    // outside any sandbox: a config, a loader library or a program it names there is the call's.)
+    for (const [name, value] of [["GIT_CONFIG_GLOBAL", path.join(project, "r45.gitconfig")], ["LD_PRELOAD", path.join(project, "r45.so")], ["RIPGREP_CONFIG_PATH", path.join(os.tmpdir(), "r45.rgrc")], ["OPENCODE_RIPGREP_PATH", path.join(project, "tools", "rg")]]) {
+      const before = process.env[name];
+      process.env[name] = value;
+      try {
+        const host = await start({ useClassifier: false });
+        const sandboxed = (await call(host, "ls", { sessionID: `r45-${name}` })).permission;
+        assert.equal(sandboxed.effect, "ask", `${name}: ${sandboxed.message}`);
+        const id = `r45-edit-${name}`;
+        await host.tool({ tool: "write", sessionID: id, messageID: "m45", id, input: { path: "r45.txt", content: "x\n" } });
+        const edit: any = { sessionID: id, action: "edit", resources: ["r45.txt"], source: { type: "tool", messageID: "m45", id }, effect: "allow" };
+        await host.permission(edit);
+        assert.equal(edit.effect, "ask", `${name}: ${edit.message}`);
+        assert.match(edit.message ?? "", /opencode's own environment/);
+        // Rejected, so that it counts as no write.
+        await host.emit({ type: "permission.asked", data: { id: `per_${id}`, sessionID: id, action: "edit", resources: ["r45.txt"], source: edit.source } });
+        await host.emit({ type: "permission.replied", data: { sessionID: id, requestID: `per_${id}`, reply: "reject" } });
+        await host.after({ tool: "write", sessionID: id, messageID: "m45", id, status: "error" });
+        const off = await start({ useClassifier: false, sandbox: false });
+        const unsandboxed = (await call(off, "ls", { sessionID: `r45-off-${name}` })).permission;
+        assert.equal(unsandboxed.effect, "ask", name);
+        assert.match(unsandboxed.message ?? "", new RegExp(`opencode.s (own )?environment has ${name}=`));
+      } finally {
+        if (before === undefined) delete process.env[name];
+        else process.env[name] = before;
+      }
+    }
+    // Naming a place no call can write: allowed.
+    const global = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = "/etc/r45-none";
+    try {
+      const host = await start({ useClassifier: false });
+      assert.equal((await call(host, "ls", { sessionID: "r45-outside" })).permission.effect, "allow");
+    } finally {
+      if (global === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = global;
     }
   });
   test("review 10: a file tool's path with a backslash asks, as opencode 2.2.7 checks it as a slash", async () => {

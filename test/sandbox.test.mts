@@ -1137,9 +1137,37 @@ describe("review 10, round 44: the directories of opencode's own PATH", () => {
       }
       // Outside every directory a call may write: nothing to hold.
       assert.equal(withPath(["/usr/local/bin"], () => planFor("ls").problem), undefined);
+      // (Round 45, Sol: an entry not there yet is placed by the part that is, `..` and all.)
+      assert.match(withPath([`${repo}/r45-nope/../r45-bin`], () => planFor("ls").problem) ?? "", /opencode's own PATH holds .*r45-nope/);
+      const through = `/usr/..${repo}/r45-bin`;
+      const plan = withPath([through], () => planFor("ls"));
+      assert.equal(plan.problem, undefined);
+      assert.ok(plan.ro.includes(path.join(fs.realpathSync(repo), "r45-bin")), "held where it leads");
+      // (Round 45, Opus: spelled through a link outside every writable place, made and held; through
+      // one to a place not there yet, not placed.)
+      const outside = fs.mkdtempSync(path.join(os.homedir(), "r45-"));
+      try {
+        fs.symlinkSync(repo, path.join(outside, "proj"));
+        const linked = withPath([path.join(outside, "proj", "r45-via", ".bin")], () => planFor("ls"));
+        assert.equal(linked.problem, undefined);
+        assert.ok(linked.ro.includes(path.join(fs.realpathSync(repo), "r45-via", ".bin")), "held where the link leads");
+        fs.symlinkSync(path.join(repo, "r45-later"), path.join(outside, "later"));
+        const later = withPath([path.join(outside, "later", "bin")], () => planFor("ls"));
+        assert.equal(later.problem, undefined);
+        assert.ok(later.ro.includes(path.join(fs.realpathSync(repo), "r45-later", "bin")), "held where the link will lead");
+        // (Sol: a link a call could change, inside an outside link's target.)
+        fs.mkdirSync(path.join(repo, "r45-real"));
+        fs.symlinkSync("r45-real", path.join(repo, "r45-inner"));
+        fs.symlinkSync(path.join(repo, "r45-inner"), path.join(outside, "inner"));
+        assert.match(withPath([path.join(outside, "inner")], () => planFor("ls").problem) ?? "", /reached through .*r45-inner, a link a call could change/);
+      } finally {
+        fs.rmSync(outside, { recursive: true, force: true });
+        for (const name of ["r45-via", "r45-later", "r45-real", "r45-inner"]) fs.rmSync(path.join(repo, name), { recursive: true, force: true });
+      }
     } finally {
       fs.rmSync(link, { force: true });
       fs.rmSync(holds, { recursive: true, force: true });
+      fs.rmSync(path.join(repo, "r45-bin"), { recursive: true, force: true });
     }
   });
 });
