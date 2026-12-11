@@ -432,7 +432,7 @@ const SECRET_PLACES = [
   /\/\.local\/share\/keyrings(\/|$)/,
   /\/Library\/Keychains(\/|$)/,
   /^\/etc\/(g?shadow-?|ssl\/private(\/.*)?|ssh\/ssh_host_\w+_key)$/,
-  /^\/proc\/[^/]+\/environ$/,
+  /^\/proc\/[^/]+\/(?:task\/[^/]+\/)?environ$/,
 ];
 const SECRET_NAMES =
   /^(id_(rsa|dsa|ecdsa|ed25519)(_[\w.-]+)?|.+\.(pem|key|p12|pfx|jks|keystore|kdbx)|\.env(\.[\w.-]+)?|credentials\.(json|ya?ml|toml|ini|csv|xml)|secrets?\.(json|ya?ml|toml|ini|env|txt)|.*service[-_]?(account|principal).*\.json|\.(netrc|npmrc|pypirc|git-credentials|vault-token|pgpass|htpasswd)|\.(bash|zsh)_history|.*\.keychain(-db)?)$/i;
@@ -714,6 +714,7 @@ const NAMES_ONLY = new Set(
 );
 // The first operand of these is a pattern, filter or script, not a file.
 const PATTERN_FIRST = new Set(["grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "jq", "yq"]);
+const JQ_BOUND_FILE = /^(--rawfile|--slurpfile|--argfile)$/;
 
 // Whether an option word before `--` can supply the pattern or program (project review 3, round 14,
 // Neon): when it can, the first operand is a file rather than the pattern.
@@ -732,7 +733,7 @@ function patternFromOption(name: string, args: string[]): boolean {
     return head.some((a) => /^-[^-]*[efE]/.test(a) || longOpt(a, "--source", 4) || longOpt(a, "--file", 5) || longOpt(a, "--exec", 4));
   }
   if (name === "jq") {
-    return head.some((a) => /^-[^-]*f/.test(a) || longOpt(a, "--from-file", 4) || a === "--args" || a === "--jsonargs");
+    return head.some((a) => /^-[^-]*f/.test(a) || longOpt(a, "--from-file", 4) || JQ_BOUND_FILE.test(a) || a === "--args" || a === "--jsonargs");
   }
   return false;
 }
@@ -936,6 +937,16 @@ function credentialReadOf(name: string, args: string[], cmd: Simple, scope: Scop
     return undefined;
   }
   if (printsOnly(name, args)) return undefined;
+  // jq's file-binding options consume both a variable name and a filename. Either may begin
+  // with `-`, so the generic operand list cannot identify these reads by position.
+  if (name === "jq") {
+    for (let k = 0; k < args.length && args[k] !== "--"; k++) {
+      if (!JQ_BOUND_FILE.test(args[k]) || args[k + 2] === undefined) continue;
+      const file = args[k + 2];
+      const secret = secretIn(file, scope, false, true) ?? globSecret(file, scope);
+      if (secret) return secret;
+    }
+  }
   // (Round 51, Sol: sort's files are its operands and its option values, read by position.)
   if (name === "sort") {
     // (Round 57, Sol: the assignments before the program, or behind `env`, the last one winning;
@@ -5081,6 +5092,23 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   const offset = cmd.argv.length - argv.length;
   const dyn = (k: number) => cmd.dyn?.[offset + 1 + k] ?? /[$`]/.test(args[k] ?? "");
   const globAt = (k: number) => !!cmd.glob?.[offset + 1 + k];
+  // A file filter can import more jq modules. Their contents and search paths are not read by
+  // this check, so they go to the decider. Keep the project credential scan for known links too.
+  const jqLoads = name === "jq" && args.some((a) => /^-[^-]*[fL]|^--(from-file|library-path)(=|$)/.test(a) || JQ_BOUND_FILE.test(a) || /\b(import|include)\b/.test(a));
+  if (jqLoads) verdict = worst(verdict, classify("jq reads filters, modules or bound files whose file resolution the check does not fully model"));
+  if (name === "jq" && !(args.length === 1 && /^(--version|--help|-V|-h)$/.test(args[0]))) {
+    const startup = path.join(HOME, ".jq");
+    const secret = secretIn(startup, scope, true, true);
+    if (secret) verdict = worst(verdict, criticalAsk(`jq reads a credential through its startup file: ${secret}`));
+    else {
+      try {
+        fs.lstatSync(startup);
+        verdict = worst(verdict, classify("jq reads a startup file whose imports the check does not follow"));
+      } catch (e) {
+        if (!/^(ENOENT|ENOTDIR)$/.test((e as NodeJS.ErrnoException).code ?? "")) verdict = worst(verdict, classify("jq's startup file cannot be checked"));
+      }
+    }
+  }
   // (Review 8, round 60, Opus: the project walk, once, before every return below, a runner's option the rules do not
   // model, `uv run --refresh pytest`, a pnpm selector, `bundle exec --keep-file-descriptors`, meson's own commands, with
   // a linked `pyproject.toml`, `Gemfile` or `meson.build`, made the firm ask a model's call; a tool run as a module,
@@ -5110,14 +5138,14 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
     // (Round 75, Opus: a searcher's own redirect into a file is opened before it runs, `rg -n TODO > .gitignore`: a tree
     // change for it, alone in its call too.)
     const ownOut = searcher && cmd.out.some((t) => !/^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/.test(t));
-    const walk = PROJECT_TOOLS.has(name) || searcher ? projectToolWalk(name, args, ownOut ? { ...scope, treeChanged: true } : scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${moduleName}`, args.slice(moduleRest), scope, (k) => dyn(k + moduleRest), (k) => globAt(k + moduleRest)) : nodeTest ? projectToolWalk("node --test", args.slice(t + 1), scope, (k) => dyn(k + t + 1), (k) => globAt(k + t + 1)) : undefined;
+    const walk = PROJECT_TOOLS.has(name) || searcher || jqLoads ? projectToolWalk(name, args, ownOut ? { ...scope, treeChanged: true } : scope, dyn, globAt) : asModule ? projectToolWalk(`${name} -m ${moduleName}`, args.slice(moduleRest), scope, (k) => dyn(k + moduleRest), (k) => globAt(k + moduleRest)) : nodeTest ? projectToolWalk("node --test", args.slice(t + 1), scope, (k) => dyn(k + t + 1), (k) => globAt(k + t + 1)) : undefined;
     if (walk) verdict = worst(verdict, walk);
     // (Review 8, round 92, Opus: and above the project too, where cargo looks for a workspace root, rustup for
     // `rust-toolchain`, go for `go.work`, up to `/`: `../Cargo.toml -> ../certs/.env` had `cargo build` quote it, and
     // `../rust-toolchain` had `rustc --version` (reproduced with cargo and rustup).)
     const rustup = /^(rustc|rustdoc|rustfmt|cargo(-[a-z]+)?|clippy-driver|rust-gdb|rust-gdbgui|rust-lldb|rust-analyzer|rls)$/.test(name);
     if (PROJECT_TOOLS.has(name) || asModule || nodeTest || rustup) {
-      const above = defaultFileAbove(scope);
+      const above = defaultFileAbove(scope, /^(npm|npx|pnpm|pnpx|yarn|bun|bunx|deno)$/.test(name));
       if (above) verdict = worst(verdict, above);
     }
   }
@@ -7275,7 +7303,7 @@ const DEFAULT_FILES_ABOVE = /^(Cargo\.toml|rust-toolchain(\.toml)?|\.?rustfmt\.t
 // directory above where it runs, up to `/`: each such directory, above the root (or from where the call runs, outside
 // it), is read for those names, and `.cargo` and `.bundle` for their config; one that is a link to a credential is an
 // ask, one through `/proc` or that does not resolve the decider's.)
-function defaultFileAbove(scope: Scope): Verdict | undefined {
+function defaultFileAbove(scope: Scope, npmConfigReader: boolean): Verdict | undefined {
   const dirs = new Set<string>();
   // (Round 93, Opus: and above each `allowedPaths` directory, where cargo looks up from a `--manifest-path` there for a
   // workspace root, `../outer/O/crate/Cargo.toml` with `outer/Cargo.toml` a link to a credential (reproduced with cargo).)
@@ -7315,7 +7343,10 @@ function defaultFileAbove(scope: Scope): Verdict | undefined {
       if (named) unread ??= `${p}, a link that does not resolve`;
       return undefined;
     }
-    return isSecretPath(real) && (named || !isSecretPath(p)) ? p : undefined;
+    // A dotfile manager's .npmrc -> dotfiles/.npmrc keeps its credential name. Only npm config
+    // readers open it implicitly; a disguised target or a credential directory still asks.
+    const npmrcOnly = !npmConfigReader && path.basename(p) === ".npmrc" && path.basename(real) === ".npmrc" && !isSecretPath(path.dirname(real));
+    return !npmrcOnly && isSecretPath(real) && (named || !isSecretPath(p)) ? p : undefined;
   };
   for (const d of dirs) {
     // (Round 94: the system's own directories, above an `allowedPaths` `/dev/shm`, hold no tool's file, and `/dev`'s
@@ -7972,18 +8003,17 @@ function projectToolWalk(name: string, args: string[], scope: Scope, dyn: (k: nu
           // rustfmt): the decider's.)
           {
             const parts = at.split("/");
-            for (let i = 1; i < parts.length; i++) {
-              if (parts[i] !== "..") continue;
-              const before = parts.slice(0, i).join("/") || "/";
-              let linked = false;
-              try {
-                linked = parts.slice(0, i).some((_, j) => j > 0 && fs.lstatSync(parts.slice(0, j + 1).join("/") || "/").isSymbolicLink());
-              } catch {}
-              if (linked) {
-                unplaced ??= `${name} is given ${a}, which goes through a link and then .., ${before}/..`;
+            // Every prefix before the last `..` precedes some parent step. Inspect it once,
+            // instead of inspecting all earlier prefixes again at each `..`.
+            const lastUp = parts.lastIndexOf("..");
+            try {
+              for (let j = 1; j < lastUp; j++) {
+                const prefix = parts.slice(0, j + 1).join("/") || "/";
+                if (!fs.lstatSync(prefix).isSymbolicLink()) continue;
+                unplaced ??= `${name} is given ${a}, which goes through a link and then .., ${prefix}`;
                 break;
               }
-            }
+            } catch {}
           }
           // (Round 64, Opus: a word that names nothing on disk but whose directory is there, a pytest node id,
           // `pytest build/tests/test_x.py::test_a`, which loads `build/tests/conftest.py`, or go's `./build/...`: that

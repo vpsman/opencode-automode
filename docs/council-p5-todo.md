@@ -5,6 +5,62 @@ precisely, non-blocking by CONTRIBUTING.md "Reviewing the rules", or over-asks w
 was probed on main 927aa35 unless marked. Fix by asking on what the check cannot read; do not read
 one more spelling.
 
+## Review 9 (from main 22b721f)
+
+Pre-council handoff checks:
+
+- Task environment paths under `/proc` use the same credential rule as process environment paths.
+- jq's file filters and module lookups go to the decider, since the check does not follow their imports.
+  The project walk also holds a known module link to a credential to a firm ask. Ordinary inline filters stay allowed.
+- A `.npmrc` above the project that links to another plain `.npmrc` is no implicit read for an unrelated tool.
+  npm config readers still ask, as does a link with a disguised credential target or a target in a credential directory.
+- ShellCheck 0.11.0, using synthetic `.shellcheckrc` fixtures: unknown `key=value` directives were ignored;
+  malformed directives gave SC1134 with the path and line number, without the fixture's value. The suggested
+  SC1107 disclosure was not reproduced, so no change was made for it.
+- The link-before-parent check visits each prefix before the last parent component once. A 300-parent-component
+  fixture kept its allow verdict and took about 41 ms instead of 2,955 ms in an isolated rules-only run.
+  A regression test caps filesystem lookups, avoiding a machine-dependent timing threshold.
+- The existing failed-git-lookup test now sets `core.hooksPath` before injecting its lookup failure. Without that
+  key the current reader correctly skips the git lookup, so the old fixture no longer tested the failure path.
+
+Round 1: Opus 9, GPT-6.2 Sol 8, Gemini 4 Neon 7. Opus found no blocker. Sol identified jq's implicit
+`$HOME/.jq` startup file; a known credential target now stays a firm ask, while a present or unresolved
+startup goes to the decider. Neon identified jq file-binding options whose two values cannot be read from
+the generic operand list; their file value is checked explicitly for credentials, and these options go
+to the decider. The added regressions only judge commands against synthetic fixtures; they do not execute jq.
+Small notes addressed: deno remains an npm config reader, the lookup counter must observe calls, and the
+README describes the jq checks and npmrc exemption.
+
+Full-suite housekeeping: the runner also clears npm's inherited prefix so `npm test` uses the isolated
+test configuration. Older plugin expectations now match review 7's policy that every patch form goes to
+the decider and that a recorded session write may hold a runner before the pending-write check does.
+The shared-temp pointer test still requires the project's hooks to be protected, and now also requires
+the current plan's refusal when the alternate hooks directory is missing in shared writable space.
+
+Round 2: Opus 9, GPT-6.2 Sol 9, Gemini 4 Neon 9. All three reported no blocking findings and approved
+closing this scoped review once validation finishes. Neon was requested as `gemini-4-neon` at high thought
+level; its provider reported `gemini-4-neon-high`.
+
+Nonblocking notes left for a separate change: the npmrc parent-directory check inherits the file reader's
+public-name exemptions, so a directory-specific location check would state that boundary more precisely;
+the pending-write test's session-write fallback does not isolate the concurrency check; jq field names
+containing `import` or `include` can over-ask; jq's `modulemeta` could be included in the conservative
+loader match. Dynamic jq filters still rely on the guard after the rules layer, as before. No delegate
+found an end-to-end auto-allow from these notes within this review's scope.
+
+Benchmark validation: 1,917 labelled cases before and after, from pi-automode-classifier
+`31e3a21c00ddb1bad033165f1a8444dedb569dbb`; every rule verdict was unchanged. Existing risky-labelled
+rule allows stayed at 19/831, and total risky-labelled allows at the default 0.2 threshold stayed at
+21/831. Safe-labelled asks changed from 653/1,086 to 654/1,086, with classifier errors changing from
+two to three. Commands were classified, not executed. This corpus does not replace the synthetic
+regressions for the new checks.
+
+Validation complete: typechecking and the Rust release build/Landlock self-test passed. The full suite
+ran 10,060 tests: 10,058 passed and two failed while the local classifier benchmark was active. One
+exceeded a timing bound; the other received an earlier protective git ask instead of the expected
+reason. Both affected files then passed in full when run sequentially with the classifier idle:
+426/426 tests, with no further code or test changes. The scoped review closes after two council rounds.
+
 ## Review 8 (from main 3255fc8)
 
 - Before round 1, from a late Neon gate of review 7 (its round 246, resumed on the merged review): a build tool's
