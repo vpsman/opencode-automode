@@ -320,10 +320,15 @@ export default Plugin.define({
     // checked where it led when the settings were read; one that does not exist yet, under /tmp,
     // may become a link to the home directory, which the rules and the plan would then take as
     // writable. Where each leads is checked again at every decision.)
+    // (Round 27, Opus: and one that becomes a link to any other place, such as ~/.config, made
+    // that place writable. Where each entry leads when the settings are read is kept, and every
+    // allow waits while one leads anywhere else.)
+    const ledTo = new Map([...config.allowedPaths, ...config.sandboxWritable].map((p) => [p, realish(p)]));
     const wideNow = (): string | undefined => {
-      for (const p of [...config.allowedPaths, ...config.sandboxWritable]) {
+      for (const [p, was] of ledTo) {
         const real = realish(p);
         if (isRootLike(real)) return `automode settings are invalid, so nothing is auto-allowed: ${p} leads to ${real}, which is /, a top-level directory, or your home or above`;
+        if (real !== was) return `automode settings are invalid, so nothing is auto-allowed: ${p} now leads to ${real}, not to ${was} as when the settings were read`;
       }
       return undefined;
     };

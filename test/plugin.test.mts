@@ -773,6 +773,37 @@ describe("r2 20/28: settings", () => {
       fs.rmSync(later, { force: true });
     }
   });
+  test("review 10: a writable entry that leads anywhere but where it led when read holds every allow", async () => {
+    // (Round 27, Opus: one that becomes a link to a directory below the home directory, such
+    // as ~/.config, made that directory writable.)
+    const below = path.join(home, ".config", "r27-below");
+    fs.mkdirSync(below, { recursive: true });
+    for (const key of ["allowedPaths", "sandboxWritable"]) {
+      const later = path.join(tmp, `r27-later-${key}`);
+      try {
+        const host = await start({ useClassifier: false, [key]: [later] });
+        assert.equal((await call(host, "ls")).permission.effect, "allow", "the fixture: the entry is fine as it is read");
+        fs.symlinkSync(below, later);
+        // (With sandboxWritable the rules ask a direct write there anyway.)
+        for (const command of key === "allowedPaths" ? ["ls", `printf x > ${below}/x`] : ["ls"]) {
+          const now = (await call(host, command)).permission;
+          assert.equal(now.effect, "ask", `${key}: ${command}`);
+          assert.match(now.message ?? "", /leads to/, `${key}: ${command}`);
+        }
+      } finally {
+        fs.rmSync(later, { force: true });
+      }
+    }
+    // One made later as a directory of its own leads where it did.
+    const made = path.join(tmp, "r27-made");
+    try {
+      const host = await start({ useClassifier: false, allowedPaths: [made] });
+      fs.mkdirSync(made);
+      assert.equal((await call(host, "ls")).permission.effect, "allow");
+    } finally {
+      fs.rmSync(made, { recursive: true, force: true });
+    }
+  });
   test("28: paths below the home directory are fine", async () => {
     assert.equal((await settingsAsk({ allowedPaths: ["~/scratch"], sandboxWritable: ["~/.cargo/registry"], sandboxHidePaths: ["~/private"] })).effect, "allow");
   });
