@@ -398,6 +398,13 @@ describe("Always-allow patterns", () => {
     assert.equal((await decideShell(picked, new SessionState(repo), repo, "cat ~/.ssh/id_ed25519")).effect, "ask");
     assert.equal((await decideShell(picked, new SessionState(repo), repo, "cat README")).effect, "allow");
   });
+  test("a saved ps pattern never lets ps print other processes' environments (review 10, round 41)", async () => {
+    const { compilePattern } = await import("../rules.ts");
+    const picked: Guard = { ...guard, picked: [compilePattern("ps *")] };
+    for (const c of ["ps eww", "ps auxe", "ps -eo pid,environ", "ps -o pid,args e -p 1"])
+      assert.equal((await decideShell(picked, new SessionState(repo), repo, c)).effect, "ask", c);
+    for (const c of ["ps aux", "ps --ppid 1"]) assert.equal((await decideShell(picked, new SessionState(repo), repo, c)).effect, "allow", c);
+  });
   test("a pattern holds its words apart: a word with a space in it is not two (review 10, round 41)", async () => {
     const { compilePattern, compileRules } = await import("../rules.ts");
     const picked: Guard = { ...guard, picked: [compilePattern("cat *"), compilePattern("git status *")] };

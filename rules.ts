@@ -5591,7 +5591,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   }
   // (Round 40, Mythos: ps prints other processes' environments with BSD `e` or `environ`.)
   // (Round 42, all four: read by position, psEnvironments.)
-  if (name === "ps" && psEnvironments(args)) return worst(verdict, ask("ps that prints other processes' environments"));
+  // (Council project review 10, round 41, Opus: firm, as `/proc/<pid>/environ` is: a saved
+  // `ps *` stood over a plain ask, and other processes' environments hold their keys.)
+  if (name === "ps" && psEnvironments(args)) return worst(verdict, criticalAsk("ps that prints other processes' environments"));
   // (setfacl --restore takes its paths from a file.)
   if (name === "setfacl" && args.some((a) => longIs(a, "restore") && a.split("=")[0].length >= 4)) return worst(verdict, classify("setfacl --restore changes the files a list names"));
   if (name === "nm" && args.some((a) => longIs(a, "plugin") && a.split("=")[0].length >= 4)) return worst(verdict, classify("nm --plugin loads a shared object"));

@@ -778,7 +778,7 @@ project; opencode shows a plugin every project's prompts) into
 `~/.local/state/opencode-automode/always.json`, only for plain word patterns on a short allowlist
 of common build, test and read commands (`git status/commit/...` but not `git push`, `git config`,
 `git rebase`, `git stash`, `git restore` or `git rm`, `cargo build/test`, `npm run`, `pytest`, `ls`, `cat`, `grep`, project scripts
-`./x`, ...). Whatever they run still runs sandboxed. Like a prompt's session choice, it never overrides a firm ask (root, credential
+`./x`, ...). With the sandbox on, whatever they run still runs sandboxed. Like a prompt's session choice, it never overrides a firm ask (root, credential
 reads, downloaded code, your own ask rules). For `edit` and `read` the plugin only tightens.
 opencode `deny` rules never reach it, so they always win.
 
