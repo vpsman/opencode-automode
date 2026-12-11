@@ -8628,14 +8628,14 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         for (const dir of (process.env.PATH ?? "").split(":")) {
           if (!dir.startsWith("/")) continue;
           try {
-            const node = fs.realpathSync(path.join(dir, "node"));
+            const node = fs.realpathSync.native(`${dir.replace(/\/+$/, "")}/node`);
             files.add(path.resolve(path.dirname(node), "..", "etc", "npmrc"));
           } catch {
             // No node there.
           }
           // (Round 155, Opus: and npm's builtin config, `npmrc` in its own package directory.)
           try {
-            const npm = fs.realpathSync(path.join(dir, "npm"));
+            const npm = fs.realpathSync.native(`${dir.replace(/\/+$/, "")}/npm`);
             files.add(path.resolve(path.dirname(npm), "..", "npmrc"));
           } catch {
             // No npm there.
@@ -8691,7 +8691,7 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
           // budget, each such directory once.)
           for (const e of entries) if (e.isSymbolicLink() && e.name !== "node_modules" && e.name !== ".git") {
             try {
-              const real = fs.realpathSync(path.join(d, e.name));
+              const real = fs.realpathSync.native(path.join(d, e.name));
               if (!fs.statSync(real).isDirectory() || linked.has(real)) continue;
               // (Round 145, Opus: one in the project starts the walk too, `packages/a ->
               // ../node_modules/foo`; under a node_modules or .git, which the walk does not enter, it
@@ -8818,7 +8818,7 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
           if (!inProject(dir) && fs.existsSync(bin)) shadow = bin;
           else for (const b of ["sh", "node"]) {
             try {
-              fs.accessSync(fs.realpathSync(path.join(bin, b)), fs.constants.X_OK);
+              fs.accessSync(fs.realpathSync.native(path.join(bin, b)), fs.constants.X_OK);
               shadow = path.join(bin, b);
             } catch {
               // Not there, or not a program the PATH search would run.
@@ -9735,7 +9735,7 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
         const f = path.join(d, e.name);
         if (e.isSymbolicLink()) {
           try {
-            const real = fs.realpathSync(f);
+            const real = fs.realpathSync.native(f);
             if (!within(real, physical(root))) outLinks!.push(real);
           } catch {
             // A link that leads nowhere.
@@ -9770,7 +9770,7 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
         for (const e of entries) {
           try {
             if (!fs.lstatSync(path.join(h, e)).isSymbolicLink()) continue;
-            const real = fs.realpathSync(path.join(h, e));
+            const real = fs.realpathSync.native(path.join(h, e));
             if (within(w, real) && !within(p, real)) return true;
           } catch {
             // A link that leads nowhere.

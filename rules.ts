@@ -867,7 +867,7 @@ function movedDirs(name: string, args: string[], scope: Scope): { dirs: string[]
   if (!args.some((a) => /^(-C|--directory)/.test(a) || (name === "tar" && /^-[A-Za-z]*C[A-Za-z]*$/.test(a)))) return out;
   let at: string;
   try {
-    at = fs.realpathSync(scope.cwd);
+    at = fs.realpathSync.native(scope.cwd);
   } catch {
     out.unplaced = true;
     return out;
@@ -890,7 +890,7 @@ function movedDirs(name: string, args: string[], scope: Scope): { dirs: string[]
       at = path.join(at, part);
       if (isSymlinkAt(at)) {
         try {
-          at = fs.realpathSync(at);
+          at = fs.realpathSync.native(at);
         } catch {
           out.unplaced = true;
           return;
@@ -6352,7 +6352,7 @@ function walked(raw: string, scope: Scope): string | undefined {
     }
     at = path.join(at, c);
     try {
-      at = fs.realpathSync(at);
+      at = fs.realpathSync.native(at);
     } catch {
       // Not there (yet): the rest is joined as written.
     }
@@ -6430,7 +6430,7 @@ const isSymlinkAt = (p: string) => {
 export function walkCrossesLink(from: string, value: string): boolean | undefined {
   let walkAt: string;
   try {
-    walkAt = value.startsWith("/") ? "/" : fs.realpathSync(from);
+    walkAt = value.startsWith("/") ? "/" : fs.realpathSync.native(from);
   } catch {
     return undefined;
   }
@@ -7299,7 +7299,7 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
         } catch {}
         let real: string | undefined;
         try {
-          real = fs.realpathSync(p);
+          real = fs.realpathSync.native(p);
         } catch {}
         // (Round 277, Opus: any link out counts, whatever it holds: pytest runs `test*.txt` doctests and reads its
         // config through links too.)
@@ -7361,7 +7361,7 @@ function defaultFileAbove(scope: Scope, npmConfigReader: boolean): Verdict | und
     }
     let real: string;
     try {
-      real = fs.realpathSync(p);
+      real = fs.realpathSync.native(p);
     } catch {
       if (named) unread ??= `${p}, a link that does not resolve`;
       return undefined;
@@ -7525,7 +7525,7 @@ function gitIgnoreVerdict(p: string, memo: Map<string, RepoFacts> = new Map()): 
   // through a link into another repository borrows nothing.)
   let key: string | undefined;
   try {
-    for (let d = fs.realpathSync(dir); ; d = path.dirname(d)) {
+    for (let d = fs.realpathSync.native(dir); ; d = path.dirname(d)) {
       try {
         fs.lstatSync(path.join(d, ".git"));
         key = d;
@@ -7545,7 +7545,7 @@ function gitIgnoreVerdict(p: string, memo: Map<string, RepoFacts> = new Map()): 
   if (!top) return undefined;
   let same = false;
   try {
-    same = nearest !== undefined && fs.realpathSync(nearest) === fs.realpathSync(top);
+    same = nearest !== undefined && fs.realpathSync.native(nearest) === fs.realpathSync.native(top);
   } catch {}
   if (!same) return undefined;
   if (source === ".git/info/exclude" && !isDirAt(path.join(top, ".git"))) return undefined;
@@ -7556,7 +7556,7 @@ function gitIgnoreVerdict(p: string, memo: Map<string, RepoFacts> = new Map()): 
   if (source !== ".git/info/exclude") {
     let inside = false;
     try {
-      inside = within(fs.realpathSync(dir), path.join(fs.realpathSync(top), path.dirname(source)));
+      inside = within(fs.realpathSync.native(dir), path.join(fs.realpathSync.native(top), path.dirname(source)));
     } catch {}
     if (!inside) return undefined;
   }
@@ -7652,7 +7652,7 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: fa
           }
           let real: string | undefined;
           try {
-            real = fs.realpathSync(p);
+            real = fs.realpathSync.native(p);
           } catch {
             above ??= `${p}, a link that does not resolve`;
             continue;
@@ -7678,7 +7678,7 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: fa
   for (const d of stack) {
     let real = d;
     try {
-      real = fs.realpathSync(d);
+      real = fs.realpathSync.native(d);
     } catch {}
     if (seen.has(real)) continue;
     seen.add(real);
@@ -7714,7 +7714,7 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: fa
         if (walk === "proc") return { unread: `${path.relative(top, p) || e.name}, a link through another process's place in /proc` };
         let real: string | undefined;
         try {
-          real = fs.realpathSync(p);
+          real = fs.realpathSync.native(p);
         } catch {
           // (Round 52, Opus: as review 7's round 279 for the runners, a link that does not resolve here may for the tool,
           // or once the call has run; but Emacs's lock link, `.#name`, which it keeps beside every file it edits.)
@@ -7783,7 +7783,7 @@ function passedOverUnder(dir: string): string | undefined {
     const d = stack.pop()!;
     let real: string;
     try {
-      real = fs.realpathSync(d);
+      real = fs.realpathSync.native(d);
     } catch {
       continue;
     }
@@ -7837,7 +7837,7 @@ function passedOverDirsUnder(dir: string, goSkips = true): string[] | undefined 
     const d = stack.pop()!;
     let real: string;
     try {
-      real = fs.realpathSync(d);
+      real = fs.realpathSync.native(d);
     } catch {
       continue;
     }
@@ -8132,17 +8132,17 @@ function npmConfigRisk(cwd: string | undefined, keyRe: RegExp, envRe: RegExp): {
   for (const dir of (process.env.PATH ?? "").split(":")) {
     if (!dir.startsWith("/")) continue;
     try {
-      files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "node"))), "..", "etc", "npmrc"));
+      files.push(path.resolve(path.dirname(fs.realpathSync.native(`${dir.replace(/\/+$/, "")}/node`)), "..", "etc", "npmrc"));
     } catch {}
     try {
-      files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "npm"))), "..", "npmrc"));
+      files.push(path.resolve(path.dirname(fs.realpathSync.native(`${dir.replace(/\/+$/, "")}/npm`)), "..", "npmrc"));
     } catch {}
   }
   const readOne = (f: string): boolean => {
     // (Review 8, round 91, Sol: a config file that is a link to a credential, `$PREFIX/etc/npmrc -> server.key`, is
     // printed in npm's unknown-config warnings: an ask.)
     try {
-      if (secret === undefined && fs.lstatSync(f).isSymbolicLink() && isSecretPath(fs.realpathSync(f))) secret = `${f}, a link to a credential`;
+      if (secret === undefined && fs.lstatSync(f).isSymbolicLink() && isSecretPath(fs.realpathSync.native(f))) secret = `${f}, a link to a credential`;
     } catch {}
     const keys = npmrcKeys(f);
     // (Review 8, round 91, Opus: and one naming another config that is a credential, `userconfig=certs/server.key`,
@@ -8155,7 +8155,7 @@ function npmConfigRisk(cwd: string | undefined, keyRe: RegExp, envRe: RegExp): {
           for (const at of [path.resolve(path.dirname(f), v), path.resolve(cwd ?? path.dirname(f), v)]) {
             let real = at;
             try {
-              real = fs.realpathSync(at);
+              real = fs.realpathSync.native(at);
             } catch {}
             if (secret === undefined && (isSecretPath(at) || isSecretPath(real))) secret = `${f}, which names ${v}, a credential`;
           }
@@ -8241,7 +8241,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
         if (linked) {
           let real: string | undefined;
           try {
-            real = fs.realpathSync(file);
+            real = fs.realpathSync.native(file);
           } catch {}
           if (real !== undefined && isSecretPath(real)) return criticalAsk(`npm reads ${file}, a link to a credential`);
           return classify(`npm reads ${file}, a link`);
@@ -8315,7 +8315,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
             for (const c of [dir, ...inits]) {
               let out = false;
               try {
-                out = fs.lstatSync(path.resolve(scope.cwd, c)).isSymbolicLink() || !isLocal(fs.realpathSync(path.resolve(scope.cwd, c)), scope);
+                out = fs.lstatSync(path.resolve(scope.cwd, c)).isSymbolicLink() || !isLocal(fs.realpathSync.native(path.resolve(scope.cwd, c)), scope);
               } catch {}
               if (out) return classify(`${name} imports the package ${dir} for ${a}, through ${c}, a link or a place outside the project`);
             }
@@ -8358,7 +8358,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       try {
         // (Round 279, Opus: the link test first, so a dangling named link counts too.)
         out = fs.lstatSync(p.replace(/\/+$/, "")).isSymbolicLink();
-        const real = fs.realpathSync(p);
+        const real = fs.realpathSync.native(p);
         out ||= !isLocal(real, scope) && real !== "/dev/null" && !systemPlace(real);
       } catch {}
       if (out) return classify(`${name} collects from ${d}, a link or a place outside the project`);
@@ -8394,7 +8394,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
           const p = path.resolve(scope.cwd, rel);
           let link = false;
           try {
-            link = fs.lstatSync(p).isSymbolicLink() || !isLocal(fs.realpathSync(p), scope);
+            link = fs.lstatSync(p).isSymbolicLink() || !isLocal(fs.realpathSync.native(p), scope);
           } catch {}
           if (link) return classify(`${name} imports ${mod}, through ${rel}, a link or a place outside the project`);
         }
@@ -9024,7 +9024,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
               if (e.isSymbolicLink()) {
                 let real: string | undefined;
                 try {
-                  real = fs.realpathSync(p);
+                  real = fs.realpathSync.native(p);
                 } catch {}
                 if (real === undefined) return classify(`${name} loads ${what}, which holds ${p}, a link that does not resolve`);
                 if (isSecretPath(real) || isGuarded(real, scope)) return criticalAsk(`${name} reads a credential file: ${p}`);
@@ -9060,7 +9060,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
             if (!exists(pkg)) continue;
             let real: string | undefined;
             try {
-              real = fs.realpathSync(pkg);
+              real = fs.realpathSync.native(pkg);
             } catch {}
             if (real === undefined || !isLocal(real, scope) || (inTmp(real) && !(scope.root && within(real, scope.root)) && originOf(real, scope) === undefined)) {
               verdict ??= classify(`${name} loads ${bare} from ${pkg}, outside the project or a link that does not resolve`);

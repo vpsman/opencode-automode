@@ -9530,3 +9530,34 @@ test("review 10: a filter program in an allowedPaths directory is not taken for 
     fs.rmSync(allowed, { recursive: true, force: true });
   }
 });
+
+// Council project review 10, round 20 (Sol): a program your own git configuration names is looked
+// for as git looks for it (locate_in_PATH: entry and name joined as text) and followed as the
+// kernel follows it (realpath(3), not Node's, which takes `..` away by the text first).
+test("review 10: outsideProgram follows a link before .. where git and the kernel do", async () => {
+  const d = await import("../decide.ts");
+  const f = b8Fixture("r20-prog-");
+  const h = fs.realpathSync.native(fs.mkdtempSync(path.join(os.homedir(), "r20-opt-")));
+  const was = process.env.PATH;
+  try {
+    const tool = path.join(f.dir, "tool.sh");
+    fs.writeFileSync(tool, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    fs.mkdirSync(path.join(h, "review", "bin"), { recursive: true });
+    fs.mkdirSync(path.join(h, "toolchain", "deep"), { recursive: true });
+    fs.mkdirSync(path.join(h, "toolchain", "bin"));
+    fs.symlinkSync(path.join(h, "toolchain", "deep"), path.join(h, "review", "pivot"));
+    // What the text reads: a program of the user's own. What the kernel reads: the project's.
+    fs.copyFileSync("/bin/true", path.join(h, "review", "bin", "review-clean"));
+    fs.chmodSync(path.join(h, "review", "bin", "review-clean"), 0o755);
+    fs.symlinkSync(tool, path.join(h, "toolchain", "bin", "review-clean"));
+    const entry = `${h}/review/pivot/../bin`;
+    assert.equal(fs.realpathSync.native(`${entry}/review-clean`), tool, "the fixture: the kernel's reading");
+    const inside = (p: string) => p === f.dir || p.startsWith(`${f.dir}/`);
+    process.env.PATH = `${entry}:/usr/bin:/bin`;
+    assert.equal(d.outsideProgram("review-clean", f.dir, inside), false, "found by PATH");
+    assert.equal(d.outsideProgram(`${entry}/review-clean`, f.dir, inside), false, "named by its path");
+  } finally {
+    process.env.PATH = was;
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});

@@ -980,7 +980,7 @@ function ensureDir(target: string, roots: string[]): boolean {
   }
   let cur: string;
   try {
-    cur = fs.realpathSync(existing);
+    cur = fs.realpathSync.native(existing);
     if (!fs.statSync(cur).isDirectory() || !roots.some((r) => within(cur, r))) return false;
     for (const name of missing) {
       cur = path.join(cur, name);
@@ -989,7 +989,7 @@ function ensureDir(target: string, roots: string[]): boolean {
       if (st.isSymbolicLink()) return false;
       made.set(cur, `${st.dev}:${st.ino}:${st.birthtimeNs}`);
     }
-    return fs.realpathSync(cur) === cur;
+    return fs.realpathSync.native(cur) === cur;
   } catch {
     return false;
   }

@@ -4488,7 +4488,7 @@ function packageBinProblem(dir: string, name: string): string | undefined {
 function npmShadow(dir: string, file: string): boolean {
   let real: string;
   try {
-    real = fs.realpathSync(file);
+    real = fs.realpathSync.native(file);
     if (!fs.statSync(real).isFile()) return false;
     fs.accessSync(real, fs.constants.X_OK);
   } catch {
@@ -4545,7 +4545,7 @@ function npxReading(dir: string, name: string, noInstall: boolean, roots: string
     if (!lexists(file)) continue;
     let ok = false;
     try {
-      const real = fs.realpathSync(file);
+      const real = fs.realpathSync.native(file);
       ok = fs.statSync(real).isFile() && inside(real);
       fs.accessSync(real, fs.constants.X_OK);
     } catch {
@@ -4724,7 +4724,9 @@ export function outsideProgram(value: string, top: string, inside: (p: string) =
   else
     for (const dir of (process.env.PATH ?? "").split(":")) {
       if (!path.isAbsolute(dir)) return false;
-      const candidate = path.join(dir, program);
+      // Put together as git's locate_in_PATH does, `..` left to the kernel (council project review
+      // 10, round 20, Sol).
+      const candidate = `${dir.replace(/\/+$/, "")}/${program}`;
       try {
         fs.accessSync(candidate, fs.constants.X_OK);
         if (!fs.statSync(candidate).isFile()) continue;
@@ -4737,7 +4739,7 @@ export function outsideProgram(value: string, top: string, inside: (p: string) =
   if (!file) return false;
   let real: string;
   try {
-    real = fs.realpathSync(file);
+    real = fs.realpathSync.native(file);
     if (!fs.statSync(real).isFile()) return false;
   } catch {
     return false;
@@ -6654,7 +6656,7 @@ function beneath(top: string, rel: string): string | undefined {
     if (missing) cur = next;
     else {
       try {
-        cur = fs.realpathSync(next);
+        cur = fs.realpathSync.native(next);
       } catch {
         if (lexists(next)) return undefined;
         cur = next;
