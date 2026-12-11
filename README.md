@@ -1062,7 +1062,11 @@ message), which is why pushes and ssh use deterministic rules instead.
   they go to the model, which sees the command and the start of a named file, not everything
   a build runs. Change times are read only for those files: a `package.json` or `build.rs`
   changed by something else after the session began leaves `npm test` and `cargo build`
-  allowed.
+  allowed. What such a build writes is the repository's to say too: with the sandbox off, an
+  output it names for itself (`cc x.c` making `a.out` or `x.o`, `tsc x.ts` making `x.js`) is
+  not checked for a link the project already holds there, which may lead into `.git` or onto
+  `AGENTS.md`, as a makefile's own recipe is not. A link the session makes there sends the
+  build to the model, as any write does; with the sandbox on, `.git` stays read-only.
 - **Shells.** The checks model bash 5.2, and only bash, or an `sh` that is bash, is wrapped.
   Under dash, zsh, fish or any other shell every command that would be allowed asks; set
   opencode's shell to bash to use auto mode. A bash older than 5.2 is not told apart, and it
