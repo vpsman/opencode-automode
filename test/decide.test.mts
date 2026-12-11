@@ -9367,3 +9367,41 @@ for (const kept of ["modules", "work tree"]) test(`review 10: a submodule's hook
     fs.rmSync(t, { recursive: true, force: true });
   }
 });
+
+// Council project review 10, round 17 (Sol): a module's core.worktree that goes through a link and
+// then `..` is followed as the kernel follows it (git chdirs there), not taken apart as text: the
+// populated submodule it names is live, and its hooks are held.
+test("review 10: a submodule whose core.worktree goes through a link before .. is not taken for gone", async () => {
+  const f = b8Fixture("r17-hooks-");
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), "r17-"));
+  try {
+    const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const up = path.join(t, "up");
+    execFileSync("git", ["init", "-q", "-b", "main", up]);
+    fs.writeFileSync(path.join(up, "f"), "x\n");
+    git(up, "add", "f");
+    git(up, "commit", "-qm", "one");
+    git(f.dir, "submodule", "add", "-q", up, "sm");
+    git(f.dir, "commit", "-qm", "a submodule");
+    const gitDir = path.join(f.dir, ".git", "modules", "sm");
+    // `a/lnk` leads to `src`, so `a/lnk/../sm` is `sm` for the kernel and `a/sm` (not there) as text.
+    fs.mkdirSync(path.join(f.dir, "src"), { recursive: true });
+    fs.mkdirSync(path.join(f.dir, "a"));
+    fs.symlinkSync("../src", path.join(f.dir, "a", "lnk"));
+    git(gitDir, "config", "core.worktree", path.join(f.dir, "a") + "/lnk/../sm");
+    assert.equal(fs.realpathSync(git(path.join(f.dir, "sm"), "rev-parse", "--show-toplevel").replace(/\n$/, "")), fs.realpathSync(path.join(f.dir, "sm")), "the fixture: git works in the submodule");
+    const marker = path.join(t, "ran");
+    fs.writeFileSync(path.join(gitDir, "hooks", "post-index-change"), `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+    const s = new SessionState(f.dir);
+    assert.equal((await b7Kind(f.dir, "echo x > note.txt", s)).kind, "allow");
+    fs.writeFileSync(path.join(f.dir, "sm", "f"), "changed\n");
+    const r = await b7Kind(f.dir, "git status", s);
+    assert.notEqual(r.kind, "allow", r.reason);
+    assert.match(r.reason, /post-index-change/);
+    // What the check holds: git runs the hook there.
+    git(f.dir, "status");
+    assert.ok(fs.existsSync(marker), "the fixture: the submodule's hook runs");
+  } finally {
+    fs.rmSync(t, { recursive: true, force: true });
+  }
+});

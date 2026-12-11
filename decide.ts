@@ -5156,8 +5156,12 @@ function hooksDirectory(dir: string): string | undefined {
 function workTreeGone(module: string): boolean {
   const r = gitRun(["config", "--file", path.join(module, "config"), "--includes", "--get", "core.worktree"]);
   if (r.status !== 0) return false;
+  // Followed as the kernel follows it, links before `..`, as git's chdir does (council project
+  // review 10, round 17, Sol: `path.resolve` took `<d>/lnk/../sm` for `<d>/sm`, not there, where
+  // git works in the submodule beside the directory `lnk` leads to).
+  const value = gitPath(r.out);
   try {
-    fs.lstatSync(path.resolve(module, gitPath(r.out)));
+    fs.lstatSync(value.startsWith("/") ? value : `${module}/${value}`);
     return false;
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === "ENOENT";
