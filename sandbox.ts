@@ -1218,11 +1218,11 @@ function linksBelow(dir: string, hardLinks: boolean, limit = 100_000): { links: 
 // Every call asks while one of these stands, naming it. More asks in setups that link shared
 // folders with links of their own, for a rule small enough to check by reading it.
 const LINKED_DIRS = 64;
-function linkedInto(tops: string[], rwDirs: string[]): { ro: string[]; problems: string[] } {
+function linkedInto(tops: string[], rwDirs: string[], temps = ["/tmp", "/var/tmp", os.tmpdir()].map(realpath)): { ro: string[]; problems: string[] } {
   const ro: string[] = [];
   const problems: string[] = [];
   if (!tops.length) return { ro, problems };
-  const writable = [...rwDirs, ...["/tmp", "/var/tmp", os.tmpdir()].map(realpath)];
+  const writable = [...rwDirs, ...temps];
   const insideRw = (p: string) => writable.some((d) => within(p, d));
   const held = tops.map(realpath);
   const isHeld = (p: string) => held.some((h) => within(p, h));
@@ -1954,7 +1954,9 @@ function sockets(keep: Set<string>, found: Found, problems: string[], scan?: Sca
 export function protectedPaths(o: Pick<PlanOptions, "projectRoots" | "allowedPaths" | "project">, scan?: Scan): { paths: string[]; problems: string[] } {
   const searchDirs = [...new Set([...o.projectRoots, ...o.allowedPaths].map(realpath))];
   const found = discover(searchDirs, { scan });
-  const temps = ["/tmp", "/var/tmp", os.tmpdir()].map(realpath);
+  // (Council project review 10, round 21, Opus: /dev/shm too. A call gets a private one, so the
+  // plan leaves it out, but the edit tool writes the shared one, where your own git reads it.)
+  const temps = [...new Set(["/tmp", "/var/tmp", "/dev/shm", os.tmpdir()].map(realpath))];
   // (Council project review 10, Opus: a hooks directory or an included config file in a temp
   // directory is held for an edit as the plan holds it for a call: temp directories are writable.)
   const git = gitPaths(found, searchDirs, [...new Set([...searchDirs, ...temps])], false, searchDirs);
@@ -1962,8 +1964,8 @@ export function protectedPaths(o: Pick<PlanOptions, "projectRoots" | "allowedPat
   // the plan has them.)
   const opencode = opencodePaths(o.project, [...new Set([...searchDirs, ...temps])]);
   // An edit asks where a call would (ninth pass).
-  const links = linksOut((git.whole ?? []).map((dir) => ({ dir })), found.gitDirs, searchDirs, ["/tmp", "/var/tmp", os.tmpdir()].map(realpath), new Set(git.judged));
-  const linked = linkedInto([...(git.linkTops ?? []), ...(opencode.linkTops ?? [])], searchDirs);
+  const links = linksOut((git.whole ?? []).map((dir) => ({ dir })), found.gitDirs, searchDirs, temps, new Set(git.judged));
+  const linked = linkedInto([...(git.linkTops ?? []), ...(opencode.linkTops ?? [])], searchDirs, temps);
   return { paths: [...git.ro, ...opencode.ro, ...linked.ro], problems: [...found.problems, ...git.problems, ...links, ...opencode.problems, ...linked.problems] };
 }
 

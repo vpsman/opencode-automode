@@ -91,3 +91,28 @@ test("review 10: a core.hooksPath and an include in a temp directory are held fo
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+// Council project review 10, round 21 (Opus): the edit tool writes the shared /dev/shm (a call gets
+// a private one), so a hooks directory or an include there, made or not, is held for an edit.
+test("review 10: a core.hooksPath and an include in /dev/shm are held for edits", () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "c-closing-r21-")));
+  const shm = fs.mkdtempSync("/dev/shm/automode-r21-");
+  try {
+    for (const made of [true, false]) {
+      const r = repo(home);
+      const hooks = path.join(shm, `hooks-${made}`);
+      const inc = path.join(shm, `x-${made}.inc`);
+      if (made) {
+        fs.mkdirSync(hooks);
+        fs.writeFileSync(inc, "[user]\n\tname = t\n");
+      }
+      fs.appendFileSync(path.join(r, ".git", "config"), `[core]\n\thooksPath = ${hooks}\n[include]\n\tpath = ${inc}\n`);
+      const edit = protectedPaths({ projectRoots: [r], allowedPaths: [], project: r });
+      for (const held of [hooks, inc]) assert.ok(edit.paths.includes(held) || edit.problems.length > 0, `an edit of ${held} asks (made: ${made})`);
+      fs.rmSync(r, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(shm, { recursive: true, force: true });
+  }
+});
