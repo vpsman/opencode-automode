@@ -9561,3 +9561,16 @@ test("review 10: outsideProgram follows a link before .. where git and the kerne
     fs.rmSync(h, { recursive: true, force: true });
   }
 });
+
+// Council project review 10, round 21 (Sol): shred writes its files as tee and truncate do, so a
+// build after it in the same call runs after a session write in the project.
+test("review 10: a write by shred counts for the commands after it in the call", async () => {
+  const f = b8Fixture("r21-shred-");
+  fs.writeFileSync(path.join(f.dir, "Makefile"), "all:\n\t@true\n");
+  fs.writeFileSync(path.join(f.dir, "notes.txt"), "notes\n");
+  assert.equal((await b7Kind(f.dir, "make")).kind, "allow", "the fixture: a build in a session that wrote nothing");
+  for (const command of ["shred notes.txt && make", "shred -n 1 -z notes.txt && make", "shred -- notes.txt; make", "shred --iterations=1 notes.txt && make", "shred --it 1 notes.txt && make", "shred --remove=unlink -fn3 notes.txt && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.notEqual(r.kind, "allow", r.reason);
+  }
+});

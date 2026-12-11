@@ -6366,6 +6366,35 @@ export function secondNames(cmd: Simple, writes: Write[], expand: (word: string)
   return { names: out, ...(unknown ? { unknown } : {}) };
 }
 
+// The files shred overwrites (coreutils shred: `-n N`, `-s N` and the long options
+// --iterations, --size and --random-source take a value, in the next word unless joined; every
+// word after `--` is a file).
+function shredFiles(args: string[]): string[] {
+  const files: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") {
+      files.push(...args.slice(i + 1));
+      break;
+    }
+    // (A long option by any prefix getopt takes: `--it 3`.)
+    if (/^--(it|si|ra)[a-z-]*$/.test(a)) {
+      i++;
+      continue;
+    }
+    if (a.startsWith("--")) continue;
+    // (`-` alone is standard output.)
+    if (a.startsWith("-")) {
+      // A cluster: `-fn3` holds its value; `-fn` takes the next word.
+      const at = a.slice(1).search(/[ns]/);
+      if (at >= 0 && at === a.length - 2) i++;
+      continue;
+    }
+    files.push(a);
+  }
+  return files;
+}
+
 export function writesOf(
   cmds: Simple[],
   filesOnly?: (sources: string[], cmd: Simple) => boolean,
@@ -6391,6 +6420,9 @@ export function writesOf(
       if (blind) unlisted.push({ cmd, reason: blind, dirs: unnamedWriteDirs(name, args), ...(call && typeof call !== "string" && WORKTREE_GIT.has(call.sub ?? "") ? { git: call.dirs } : {}) });
       unknown ??= blind;
       if (name === "tee" || name === "truncate") files.forEach((f) => add(f, true));
+      // (Council project review 10, round 21, Sol: shred overwrites its files, as tee and truncate
+      // write theirs; the value of -n, -s, --iterations, --size and --random-source is no file.)
+      else if (name === "shred") shredFiles(args).forEach((f) => add(f, true));
       else if (name === "sed") {
         const r = sedReading(args);
         if (r.inPlace) r.files.forEach((f) => add(f, true));
