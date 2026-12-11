@@ -6472,6 +6472,12 @@ function chosenFiles(name: string, args: string[]): string[] | undefined {
       if (files.length) return files;
     }
   }
+  // (Council project review 10, round 25, Sol: `tsc --init` writes tsconfig.json where it runs,
+  // with what its other options say, `--target es2020`; tsc takes a long option after one `-` and
+  // in any case. What a build, test or lint tool writes as its own output, wherever an option puts
+  // it, `tsc --outFile`, `go build -o`, `pytest --junitxml`, is the doing of the project's code, as
+  // the build is: the known gap.)
+  if (name === "tsc" && args.some((a) => /^--?init$/i.test(a))) return ["tsconfig.json"];
   const [tool, rest] = asModule(name, args);
   if (tool === "ruff" || tool === "eslint") {
     const files = optionValues(rest, "o", ["output-file"]);

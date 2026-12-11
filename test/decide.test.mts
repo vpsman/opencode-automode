@@ -9653,3 +9653,23 @@ test("review 10: a write whose content, place or version the words choose counts
     assert.equal(r.kind, "allow", `${command}: ${r.reason}`);
   }
 });
+
+test("review 10: tsc --init's tsconfig.json counts for the commands after it, a build's own output does not", async () => {
+  const f = b8Fixture("r25-tscinit-");
+  fs.writeFileSync(path.join(f.dir, "Makefile"), "all:\n\t@true\n");
+  assert.equal((await b7Kind(f.dir, "make")).kind, "allow", "the fixture: a build in a session that wrote nothing");
+  for (const command of ["tsc --init", "tsc --init --target es2020"]) {
+    const v = await b7Kind(f.dir, command);
+    assert.equal(v.kind, "allow", `${command}: ${v.reason}`);
+  }
+  for (const command of ["tsc --init --target es2020 && make", "tsc -init && make", "tsc --INIT --strict && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.notEqual(r.kind, "allow", `${command}: ${r.reason}`);
+  }
+  // A build, test or lint tool's own output, wherever its options put it: the known gap (README,
+  // "Builds and tests run the project's code").
+  for (const command of ["go build -o out .", "tsc a.ts --outFile out.js && make", "mypy --junit-xml report.xml a.py && make", "go test -coverprofile=c.out ./... && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.equal(r.kind, "allow", `${command}: ${r.reason}`);
+  }
+});
