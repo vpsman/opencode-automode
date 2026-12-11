@@ -3964,6 +3964,10 @@ export interface CopyReading {
   // review 10, Sol, round 9).
   parents: boolean;
   dereferences: boolean;
+  // A backup of what a destination held (`-b`, `--backup[=CONTROL]`, `-S`/`--suffix`, which
+  // coreutils also takes as asking for backups): it is renamed first, a link among it as a link
+  // (council project review 10, round 29, Opus).
+  backups: boolean;
   unknown?: string;
 }
 export function copyReading(cmd: string, args: string[]): CopyReading {
@@ -3979,6 +3983,7 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
   let installDir = false;
   let exchange = false;
   let parents = false;
+  let backups = false;
   let unknown: string | undefined;
   let ended = false;
   const names = Object.keys(spec.long);
@@ -4007,6 +4012,7 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
       if (kind === "value") {
         const val = attached ?? args[++i] ?? "";
         if (full === "target-directory") targets.push(val);
+        else if (full === "suffix") backups = true;
       } else if (kind === "flag") {
         if (attached !== undefined) unknown ??= w;
         if (full === "recursive") recursive = true;
@@ -4026,6 +4032,7 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
         else if (full === "exchange") exchange = true;
         else if (full === "parents") parents = true;
       } else if (kind === "optional") {
+        if (full === "backup") backups = true;
         if (full === "preserve" && attached !== undefined && attached.split(",").some((v) => v === "links" || v === "all")) preserveLinks = true;
       }
       continue;
@@ -4036,6 +4043,7 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
       if (spec.values.includes(c)) {
         const val = rest || (args[++i] ?? "");
         if (c === "t") targets.push(val);
+        else if (c === "S") backups = true;
         break;
       }
       if (spec.flags.includes(c)) {
@@ -4053,6 +4061,7 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
           noDeref = false;
         } else if (c === "l") link = true;
         else if (c === "s") symbolic = true;
+        else if (c === "b") backups = true;
       } else {
         unknown ??= `-${c}`;
         break;
@@ -4071,6 +4080,7 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
     exchange: cmd === "mv" && exchange,
     parents: cmd === "cp" && parents,
     dereferences: deref,
+    backups,
     ...(unknown ? { unknown } : {}),
   };
 }

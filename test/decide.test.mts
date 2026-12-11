@@ -8090,6 +8090,13 @@ describe("r4 B8", () => {
     ]) test(`review 10: keeps links: ${JSON.stringify(c)}`, () => {
       assert.match(unseen(c) ?? "", /links as they are/, c);
     });
+    // (Round 29, Opus: `ln -sfnb a.txt d` first renames `d`, a link the call made, to `d~`.)
+    for (const c of ["ln -sfnb a.txt d", "ln -b a d", "ln -fnb a d", "ln --backup a d", "ln --backup=numbered -s a d", "ln --back=t a d", "ln -S .k -s a d", "ln --suffix=.k a d", "ln -sfnbv a d", "ln -sfn -b -- a.txt d", "command ln -sfnb a d"]) test(`review 10: renames what it replaces: ${JSON.stringify(c)}`, () => {
+      assert.match(unseen(c) ?? "", /backup/, c);
+    });
+    for (const c of ["ln -s a d", "ln -sfn a d", "ln a d", "ln -sf -- a d", "ln --help"]) test(`review 10: renames nothing: ${JSON.stringify(c)}`, () => {
+      assert.equal(unseen(c), undefined, c);
+    });
     for (const c of ["cp a b", "cp -f a b", "cp -rL h k", "cp -r --dereference h k", "cp -aL h k", "cp --help", "mv --help", "mv --version", "echo mv a b", "ls"]) test(`review 10: keeps no links: ${JSON.stringify(c)}`, () => {
       assert.equal(unseen(c), undefined, c);
     });

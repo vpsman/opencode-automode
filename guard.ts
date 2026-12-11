@@ -10020,6 +10020,10 @@ export function unseenWriter(cmds: Simple[]): string | undefined {
       // through it in the same call (`cp -r h k && printf x > k/x/pre-commit`, `h/x ->
       // ../.git/hooks`) lands where it leads: the words show the new name, not where it leads.)
       return `${name} brings links as they are to new names, and a write through one goes where it leads, which cannot be seen without the sandbox`;
+    } else if (name === "ln" && copyReading("ln", args).backups) {
+      // (Round 29, Opus: ln's backup first renames what is at the destination, a link the call
+      // made among it (`ln -s .git/hooks d && ln -sfnb a.txt d` leaves `d~ -> .git/hooks`).)
+      return "ln makes a backup: it renames what it replaces, a link as a link, to a name the words do not show, and a write through it goes where it leads, which cannot be seen without the sandbox";
     } else if (name === "git") {
       const call = gitCall(args);
       if (typeof call === "string") continue;

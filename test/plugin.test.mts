@@ -2446,11 +2446,14 @@ describe("r4 B8 (hooks)", () => {
       "mkdir -p h && ln -s ../.git/hooks h/x && cp -r h k && printf '#!/bin/sh\\nid\\n' > k/x/pre-commit && chmod +x k/x/pre-commit",
       "cp -a t u && printf x >> u/up/.bashrc",
       "mv t u2 && printf x > u2/x/post-checkout",
+      // (Round 29, Opus: ln's backup renames the link the call made.)
+      "ln -s .git/hooks d && ln -sfnb a.txt d && printf '#!/bin/sh\\nid\\n' > d~/pre-commit && chmod +x d~/pre-commit",
+      "ln -s .git/config c && ln -sfb a.txt c && printf x >> c~",
     ]) {
       const host = await start({ sandbox: false, useClassifier: false });
       const { permission } = await call(host, c, { sessionID: `r28-${ids}` });
       assert.equal(permission.effect, "ask", c);
-      assert.match(permission.message ?? "", /links as they are/, c);
+      assert.match(permission.message ?? "", /links as they are|backup/, c);
     }
   });
   test("r4 B8-9: with the sandbox on archive calls run there and diff application stays with the decider", async () => {
