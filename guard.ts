@@ -1544,7 +1544,10 @@ export function strategyUnknown(sub: string, rest: string[], skip: Set<number> =
   for (let k = 0; k < rest.length; k++) {
     const w = rest[k];
     if (skip.has(k)) continue;
-    if (w === "--") break;
+    // (Round 8, Opus: every word, past a `--` too: one may be an option's value, `pull -o --`
+    // hands it to fetch and reads the `-s` after it. A real one is followed by revisions or
+    // paths only, where a word like these just asks.)
+    if (w === "--") continue;
     if (w.startsWith("--")) {
       const name = w.split("=")[0];
       const value = w.includes("=") ? w.slice(w.indexOf("=") + 1) : rest[k + 1];

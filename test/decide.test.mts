@@ -6787,6 +6787,9 @@ describe("r4 B7", () => {
       "git rebase -s resolve -X index-output=x main", "git rebase -s resolve --strategy-option=index-output=x main", "git cherry-pick --strategy=resolve -X index-output=x HEAD~1",
       "git pull --rebase -s resolve -X index-output=x", "git merge -s resolve -Xindex-output=x side", "git merge -X index-output=x side", "git rebase --strategy-o=empty main",
       "git merge -qXours side", "git rebase -s resolve -X ours main", "git revert -X reset HEAD",
+      // Round 8 (Opus): a `--` that is an option's value ends nothing.
+      "git pull --rebase -o -- -s resolve -X index-output=a.txt . side", "git pull --rebase -o -- -s evil . side", "git pull -r --server-option -- -s evil . side",
+      "git pull --rebase -o -- --strategy=evil . side", "git merge --into-name -- -X index-output=a.txt -s resolve side", "git merge -F -- -s evil side", "git rebase --onto -- -s evil main",
     );
     b7Each("review 10", "ask", strategies, one, (reason) => assert.match(reason, /merge strategy git does not build in/));
     for (const c of strategies) test(`review 10: not git-only: ${c}`, () => assert.ok(!gitOnly(c)));
