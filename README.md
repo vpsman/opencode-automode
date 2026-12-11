@@ -448,7 +448,8 @@ For each shell tool call:
      bun link `node_modules` files from their stores) is the same file under both names, and a
      write through the project's name reaches it (see Known gaps).
    - **Git directories** found under the project, `allowedPaths` and temp dirs (main, linked
-     worktrees, submodules, bare repos; at any depth, `node_modules` included) are read-only
+     worktrees, submodules, bare repos, one beside a `.git` git passes over; at any depth,
+     `node_modules` included) are read-only
      all the way down, mounts beneath them included, as are `.git` pointer files, every
      repository's `core.hooksPath` (a relative one, global or not, in every worktree that
      leads to the repository, and under the git directory itself, where a push into the

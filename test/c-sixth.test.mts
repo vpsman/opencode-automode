@@ -820,6 +820,57 @@ test("review 10: opencode's files and a hook manager's file with another name as
     assert.equal(plan({ ...opts(r), gitWritable: false }).problem, undefined, "the fixture: put back");
   }));
 
+// Council project review 10 (Sol, round 11): git passes over a `.git` it does not take, an empty
+// directory, and takes the directory that holds it as a bare repository (git 2.47, tried:
+// `git -C src rev-parse --absolute-git-dir` names src). Its config and hooks are held as any
+// other repository's, and a call that plants one beside such a `.git` asks.
+test("review 10: a bare repository beside an empty .git is a repository", () =>
+  fixture(async (r) => {
+    const src = path.join(r, "src");
+    for (const d of [".git", "objects", "refs", "hooks"]) fs.mkdirSync(path.join(src, d), { recursive: true });
+    write(path.join(src, "HEAD"), "ref: refs/heads/main\n");
+    write(path.join(src, "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = true\n");
+    assert.equal(gitIn(src, "rev-parse", "--absolute-git-dir").trim(), src, "the fixture: git takes src");
+    const p = plan({ ...opts(r), gitWritable: false });
+    assert.equal(p.problem, undefined, p.problem);
+    const covers = (list: string[], held: string) => list.some((x) => held === x || held.startsWith(`${x}/`));
+    for (const held of [path.join(src, "config"), path.join(src, "hooks", "pre-commit")]) {
+      assert.ok(covers(p.ro, held), `${held} is read-only for a call`);
+      assert.ok(covers(sandbox.protectedPaths({ projectRoots: [r], allowedPaths: [], project: r }).paths, held), `${held} is held for an edit`);
+    }
+    // A `.git/` whose HEAD git does not accept hides it no more than an empty one (git 2.47 takes
+    // the outer directory); a `.git` link to an empty directory, which git passes over too, makes
+    // the plan refuse.
+    const bare = (name: string) => {
+      const outer = path.join(r, name);
+      for (const d of ["objects", "refs", "hooks"]) fs.mkdirSync(path.join(outer, d), { recursive: true });
+      write(path.join(outer, "HEAD"), "ref: refs/heads/main\n");
+      write(path.join(outer, "config"), "[core]\n\tbare = true\n");
+      return outer;
+    };
+    const junk = bare("junk");
+    for (const d of ["objects", "refs"]) fs.mkdirSync(path.join(junk, ".git", d), { recursive: true });
+    write(path.join(junk, ".git", "HEAD"), "junk\n");
+    assert.equal(gitIn(junk, "rev-parse", "--absolute-git-dir").trim(), junk, "the fixture: git takes junk");
+    const q = plan({ ...opts(r), gitWritable: false });
+    assert.equal(q.problem, undefined, q.problem);
+    assert.ok(covers(q.ro, path.join(junk, "config")), "junk/config is read-only for a call");
+    const linked = bare("linked");
+    fs.mkdirSync(path.join(r, "empty-target"));
+    fs.symlinkSync(path.join(r, "empty-target"), path.join(linked, ".git"));
+    assert.equal(gitIn(linked, "rev-parse", "--absolute-git-dir").trim(), linked, "the fixture: git takes linked");
+    assert.match(plan({ ...opts(r), gitWritable: false }).problem ?? "", /is a symbolic link/);
+    // (A shell write to it is left to the sandbox, as for any bare repository's files.)
+    const g = guard();
+    // Planted beside an empty `.git/` in the same call.
+    const t = path.join(r, "t");
+    fs.mkdirSync(path.join(t, ".git"), { recursive: true });
+    const planted = "mkdir -p t/objects t/refs && printf 'ref: refs/heads/main\\n' > t/HEAD && printf '[core]\\n\\tfsmonitor = ./x.sh\\n' > t/config && git -C t status";
+    const decision = await d.decideShell(g, new d.SessionState(r), r, planted);
+    assert.notEqual(decision.effect, "allow", decision.reason);
+    assert.match(decision.reason ?? "", /a git directory that git finds/);
+  }));
+
 // ---- 10. layouts ----
 
 test("r4 21: a git directory kept apart from its work tree is no top of its own; a bare repository is", () =>

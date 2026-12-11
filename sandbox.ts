@@ -42,6 +42,31 @@ const SSH_VISIBLE = /^(known_hosts(\.old)?|config|authorized_keys|.*\.pub)$/;
 // ioctl inside the sandbox. /dev/shm gets a private tmpfs instead of the shared one.
 const DEV_WRITABLE = ["/dev/null", "/dev/zero", "/dev/full"];
 
+// Whether git takes the `.git` at `p` as the repository and looks no further (setup.c,
+// setup_git_directory_gently), read through a link as git reads it: a file (a pointer, which git
+// follows or dies on), or a directory that is a git directory itself (a HEAD git accepts, and
+// objects/ and refs/ or commondir). Any other `.git`, an empty directory or a link to nothing,
+// and git tries the directory that holds it as a bare repository.
+export function dotGitTaken(p: string): boolean {
+  try {
+    if (!fs.statSync(p).isDirectory()) return true;
+    const has = (name: string) => fs.existsSync(path.join(p, name));
+    return headAccepted(path.join(p, "HEAD")) && ((has("objects") && has("refs")) || has("commondir"));
+  } catch {
+    return false;
+  }
+}
+// validate_headref: a link into refs/, `ref: refs/...`, or an object name.
+function headAccepted(head: string): boolean {
+  try {
+    if (fs.lstatSync(head).isSymbolicLink()) return fs.readlinkSync(head).startsWith("refs/");
+    const text = fs.readFileSync(head, "latin1").slice(0, 256);
+    return /^ref:\s*refs\//.test(text) || /^[0-9a-f]{40}(?:[0-9a-f]{24})?(?:\s|$)/.test(text);
+  } catch {
+    return false;
+  }
+}
+
 // Files of hook managers: git hooks hand control to them, so a command that could edit them
 // could plant a hook. Only these known names; see "Known gaps" in the README.
 export const HOOK_MANAGER_FILES = [
@@ -364,7 +389,9 @@ function scanRoot(root: string, skip: Set<string>, secrets: boolean): Found {
     // directory and its pointer file the walk reaches first.
     // (Council project review 1: `HEAD` and `commondir` are a git directory too, its objects and
     // refs in the directory `commondir` names, as git reads it.)
-    const gitDirHere = names.has("HEAD") && ((names.has("objects") && names.has("refs")) || names.has("commondir")) && !names.has(".git");
+    // (Council project review 10, round 11, Sol: a `.git` that git does not take, an empty
+    // directory, makes git try the directory itself (setup.c): only one it takes hides it.)
+    const gitDirHere = names.has("HEAD") && ((names.has("objects") && names.has("refs")) || names.has("commondir")) && !(names.has(".git") && dotGitTaken(path.join(dir, ".git")));
     if (gitDirHere) {
       addGitDir(here);
       if (!inGit) standalone.add(here);

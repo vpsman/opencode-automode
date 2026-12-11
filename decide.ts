@@ -54,7 +54,7 @@ import {
   GO_PLAIN_FLAG,
 } from "./rules.ts";
 import { scoreCommand, type ClassifierConfig } from "./kev.ts";
-import { TEMP_CODE_CACHES, findGitEntries, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
+import { TEMP_CODE_CACHES, dotGitTaken, findGitEntries, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
 import { canonical, type Printed } from "./canon.ts";
 import { PathWalkError, PWD_LEAD, fetchDestination, functionNames, pathFinds, pathHas, procRelative, runsItsWords, tempDirs, unseenWriter } from "./guard.ts";
 import { bentEnv, bentPath, gitOnlyReads, runsAnyProgram, runsProjectCode } from "./guard.ts";
@@ -4874,11 +4874,12 @@ const CHECK_OWN_CONFIG = new Set(["core.fsmonitor=false", "core.hookspath=/dev/n
 // src status` runs that fsmonitor (git 2.47: a directory with HEAD, objects/ and refs/ is a bare
 // repository, and `core.worktree` gives it the project as its work tree). Walked as git walks
 // (setup.c): at each directory its `.git` first, then the directory itself, up to the first
-// `.git` that is there. `written`: what the call's other commands write; `marks`: where they
-// write what the check cannot list (`gitMarks`: those of git commands that write the work tree,
-// which may check out a tracked `src/HEAD` or `src/config` but never a `.git`); `earlier`: the files the session wrote before, so that a
-// call that only adds the last directory (`mkdir src/refs`, no write the check lists) to a
-// HEAD and a config written before is held too.
+// `.git` git takes (Sol, round 11: an empty `.git/` it passes over, dotGitTaken). `written`:
+// what the call's other commands write; `marks`: where they write what the check cannot list;
+// `gitMarks`: those of git commands that write the work tree, which may check out a tracked
+// `src/HEAD` or `src/config` but never a `.git`; `earlier`: the files the session wrote before,
+// so that a call that only adds the last directory (`mkdir src/refs`, no write the check lists)
+// to a HEAD and a config written before is held too.
 const GIT_DIRECTORY_PARTS = ["HEAD", "config", "commondir", "gitdir", "objects", "refs"];
 const GIT_DIRECTORY_FILES = new Set(["HEAD", "config", "commondir", "gitdir"]);
 function plantedGitDirectory(dir: string, written: Set<string>, marks: string[], earlier: Set<string>, gitMarks: string[]): string | undefined {
@@ -4887,7 +4888,7 @@ function plantedGitDirectory(dir: string, written: Set<string>, marks: string[],
   for (let d = path.resolve(dir); ; d = path.dirname(d)) {
     const dotGit = path.join(d, ".git");
     if (hit(dotGit)) return `another command of this call writes ${dotGit}, where git looks for the repository before it runs`;
-    if (lexists(dotGit)) return undefined;
+    if (dotGitTaken(dotGit)) return undefined;
     const part = GIT_DIRECTORY_PARTS.find((name) => hit(path.join(d, name)) || byGit(path.join(d, name)));
     if (part) return `this call or an earlier one writes ${path.join(d, part)}, which can make ${d} a git directory that git finds, with a configuration of its own, before the repository's`;
     if (d === path.dirname(d)) return undefined;
