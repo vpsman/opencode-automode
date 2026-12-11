@@ -8094,7 +8094,11 @@ describe("r4 B8", () => {
     for (const c of ["cp -b h dst", "cp -b -t dst h", "cp --backup=numbered h dst", "cp --backup=t h dst", "cp -S .k h dst", "cp -fb h dst/", "cp -RLb src/. dst/", "install -b a dst", "install -S .k a dst", "ln -sfnb a.txt d", "ln -b a d", "ln -fnb a d", "ln --backup a d", "ln --backup=numbered -s a d", "ln --back=t a d", "ln -S .k -s a d", "ln --suffix=.k a d", "ln -sfnbv a d", "ln -sfn -b -- a.txt d", "command ln -sfnb a d"]) test(`review 10: renames what it replaces: ${JSON.stringify(c)}`, () => {
       assert.match(unseen(c) ?? "", /backup/, c);
     });
-    for (const c of ["ln -s a d", "ln -sfn a d", "ln a d", "ln -sf -- a d", "ln --help", "cp a b", "cp -f h dst", "cp -rL h k", "install a dst", "install -m 755 a dst"]) test(`review 10: renames nothing: ${JSON.stringify(c)}`, () => {
+    // (Round 31, Sol: a hard link, `ln` without `-s` and without `-L`.)
+    for (const c of ["ln a d", "ln -P a d", "ln -f a d", "ln -t dir a", "ln -n a d", "ln -LP a d", "ln --logical --physical a d", "command ln a d"]) test(`review 10: makes a hard link: ${JSON.stringify(c)}`, () => {
+      assert.match(unseen(c) ?? "", /hard link/, c);
+    });
+    for (const c of ["ln -s a d", "ln -sfn a d", "ln -sf -- a d", "ln --help", "ln -L a d", "ln -PL a d", "ln --logical a d", "cp a b", "cp -f h dst", "cp -rL h k", "install a dst", "install -m 755 a dst"]) test(`review 10: renames nothing: ${JSON.stringify(c)}`, () => {
       assert.equal(unseen(c), undefined, c);
     });
     for (const c of ["cp a b", "cp -f a b", "cp -rL h k", "cp -r --dereference h k", "cp -aL h k", "cp --help", "mv --help", "mv --version", "echo mv a b", "ls"]) test(`review 10: keeps no links: ${JSON.stringify(c)}`, () => {

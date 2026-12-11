@@ -4023,9 +4023,13 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
         } else if (full === "no-dereference") {
           noDeref = true;
           deref = false;
-        } else if (full === "dereference") {
+        } else if (full === "dereference" || (cmd === "ln" && full === "logical")) {
           deref = true;
           noDeref = false;
+        } else if (cmd === "ln" && full === "physical") {
+          // (ln's long spellings of `-L` and `-P`, council project review 10, round 31.)
+          deref = false;
+          noDeref = true;
         } else if (full === "link") link = true;
         else if (full === "symbolic" || full === "symbolic-link") symbolic = true;
         else if (full === "directory") installDir = true;

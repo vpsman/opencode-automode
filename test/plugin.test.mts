@@ -2452,11 +2452,24 @@ describe("r4 B8 (hooks)", () => {
       // (Round 30, Opus: cp's backup renames a link the call made, as ln's does.)
       "mkdir -p dst && ln -s ../.git/hooks dst/h && cp -b h dst && printf '#!/bin/sh\\nid\\n' > dst/h~/pre-commit && chmod +x dst/h~/pre-commit",
       "mkdir -p dst && ln -s ../.git/config dst/h && cp --backup=numbered h dst && printf x >> 'dst/h.~1~'",
+      // (Round 31, Sol: a hard link to a symbolic link is that link again, its relative text
+      // now read from the new name's directory: `r31/b/c/l -> ../../r31-out` is `r31/r31-out`,
+      // `r31d/l` is the project's parent's `r31-out`.)
+      "mkdir -p r31d && ln r31/b/c/l r31d/l && printf x >> r31d/l",
+      "mkdir -p r31d && ln -P r31/b/c/l r31d/l && printf x >> r31d/l",
     ]) {
-      const host = await start({ sandbox: false, useClassifier: false });
-      const { permission } = await call(host, c, { sessionID: `r28-${ids}` });
-      assert.equal(permission.effect, "ask", c);
-      assert.match(permission.message ?? "", /links as they are|backup/, c);
+      // (Round 31: the link stands in the project before the call, and is gone after the test.)
+      fs.mkdirSync(path.join(project, "r31", "b", "c"), { recursive: true });
+      fs.rmSync(path.join(project, "r31", "b", "c", "l"), { force: true });
+      fs.symlinkSync("../../r31-out", path.join(project, "r31", "b", "c", "l"));
+      try {
+        const host = await start({ sandbox: false, useClassifier: false });
+        const { permission } = await call(host, c, { sessionID: `r28-${ids}` });
+        assert.equal(permission.effect, "ask", c);
+        assert.match(permission.message ?? "", /links as they are|backup|hard link/, c);
+      } finally {
+        fs.rmSync(path.join(project, "r31"), { recursive: true, force: true });
+      }
     }
   });
   test("r4 B8-9: with the sandbox on archive calls run there and diff application stays with the decider", async () => {

@@ -10025,6 +10025,11 @@ export function unseenWriter(cmds: Simple[]): string | undefined {
       // made among it (`ln -s .git/hooks d && ln -sfnb a.txt d` leaves `d~ -> .git/hooks`).
       // Round 30, Opus: and so do cp's and install's, `cp -b h dst` with `dst/h` a made link.)
       return `${name} makes a backup: it renames what it replaces, a link as a link, to a name the words do not show, and a write through it goes where it leads, which cannot be seen without the sandbox`;
+    } else if (name === "ln" && (() => { const r = copyReading("ln", args); return !r.symbolic && !r.dereferences; })() && !args.some((a) => /^--(help|version)$/.test(a))) {
+      // (Round 31, Sol: a hard link to a symbolic link (ln's default, `-P`) is that link again,
+      // its relative text read from the new name's directory: `ln a/b/c/l d/l` with
+      // `l -> ../../x` makes `d/l` lead to the project's parent's `x`, not to `a/x`.)
+      return "ln makes a hard link, which to a symbolic link is that link again, its text read from the new name's directory, so a write through it goes where it leads from there, which cannot be seen without the sandbox";
     } else if (name === "git") {
       const call = gitCall(args);
       if (typeof call === "string") continue;
