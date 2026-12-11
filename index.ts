@@ -1163,6 +1163,17 @@ export default Plugin.define({
     const pending = new Map<string, string[]>();
     // Prompts for shell tool calls: request id -> the call.
     const prompts = new Map<string, string>();
+    // (Council project review 10, round 39, Opus: a prompt still waiting for its answer is kept
+    // past the bound, as the call table keeps its call: its reply must find the call, or an
+    // approval would be learned only at the call's completion.)
+    const boundPrompts = () => {
+      for (const [id, key] of prompts) {
+        if (prompts.size <= 200) break;
+        const c = calls.get(key);
+        if ((c && asks(c) && c.started === undefined && c.ended === undefined && !c.rejected) || editAsks.has(key)) continue;
+        prompts.delete(id);
+      }
+    };
     void (async () => {
       try {
         for await (const raw of ctx.event.subscribe({ types: ["permission.asked", "permission.replied"], signal: stop.signal })) {
@@ -1180,12 +1191,12 @@ export default Plugin.define({
             bound(pending, 200);
             const source = data.source as { type?: unknown; messageID?: unknown; id?: unknown } | undefined;
             if (source?.type === "tool" && typeof source.messageID === "string" && typeof source.id === "string") prompts.set(data.id, callKey(source.messageID, source.id));
-            bound(prompts, 200);
+            boundPrompts();
           } else if (event.type === "permission.asked" && data.action === "edit" && typeof data.id === "string") {
             // B10-9: an edit's prompt, by its tool call.
             const source = data.source as { type?: unknown; messageID?: unknown; id?: unknown } | undefined;
             if (source?.type === "tool" && typeof source.messageID === "string" && typeof source.id === "string") prompts.set(data.id, callKey(source.messageID, source.id));
-            bound(prompts, 200);
+            boundPrompts();
           } else if (event.type === "permission.replied" && typeof data.requestID === "string") {
             const asked = prompts.get(data.requestID);
             prompts.delete(data.requestID);

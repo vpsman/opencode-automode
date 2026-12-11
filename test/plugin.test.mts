@@ -1187,6 +1187,25 @@ describe("r3 18/36: calls that run at the same time", () => {
     const p = await whole(host, PUSH, { sessionID: "r38-subagent" });
     assert.equal(p.permission.effect, "ask", p.permission.message);
   });
+  test("review 10: a prompt left unanswered keeps its request past the bound on prompts", async () => {
+    // (Round 39, Opus: 200 later prompts pushed its request out of the map, and its reply then
+    // found no call.)
+    mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const host = await push();
+    const command = "git checkout main && npm test";
+    const a = await whole(host, command);
+    assert.equal(a.permission.effect, "ask");
+    await host.emit({ type: "permission.asked", data: { id: `per_${a.id}`, sessionID: "r3", action: "shell", resources: [command], source: { type: "tool", messageID: "m3", id: a.id } } });
+    mock.timers.tick(61 * 60_000);
+    for (let i = 0; i < 205; i++) await host.emit({ type: "permission.asked", data: { id: `per_many_${i}`, sessionID: "r39-many", action: "shell", resources: ["true"], source: { type: "tool", messageID: "m9", id: `many-${i}` } } });
+    // Unanswered past the hour, it holds nothing back.
+    const before = await whole(host, PUSH, { sessionID: "r39-subagent" });
+    assert.equal(before.permission.effect, "allow", before.permission.message);
+    await host.after({ tool: "shell", sessionID: "r39-subagent", messageID: "m3", id: before.id, status: "completed" });
+    await host.emit({ type: "permission.replied", data: { sessionID: "r3", requestID: `per_${a.id}`, reply: "once" } });
+    const p = await whole(host, PUSH, { sessionID: "r39-subagent" });
+    assert.equal(p.permission.effect, "ask", p.permission.message);
+  });
   test("review 10: a background prompt approved by its completion holds a push back while its process runs", async () => {
     // (Round 38, Sol: retired after the hour, its approval learned from the completion, which a
     // background call reports while its process lives on.)
