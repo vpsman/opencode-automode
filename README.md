@@ -732,8 +732,9 @@ symbolic link,
 one it cannot follow or one set under a condition, or a symbolic or hard link in a git
 directory, as the sandbox section says),
 as a shell command would ask; and when it lies where an approved command may still be
-creating a repository. For `read` it asks for credential files. It never turns an ask into an
-allow.
+creating a repository. For `read` it asks for credential files. An edit or a read whose path
+holds a backslash asks: opencode 2.2.7 checks it with the backslash made a slash, and the tool
+uses the name as given. It never turns an ask into an allow.
 
 **Scheduled checks.** opencode schedules can run an `if`/`until` shell check repeatedly; opencode
 asks once, when the schedule is created, and then runs the check without any sandbox and with

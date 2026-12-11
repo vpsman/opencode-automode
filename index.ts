@@ -473,6 +473,11 @@ export default Plugin.define({
     // session's once the user approves it (opencode's reply, or the edit completing), as an
     // approved shell call's are. Rejected or failed: dropped.
     const editAsks = new Map<string, () => void>();
+    // (Council project review 10, round 42, Sol: opencode 2.2.7 hands a file tool's permission its
+    // path with every backslash made a slash, and the tool then works on the path as given: on
+    // Linux `a\b` is one name in the project, and `a/b` another. The file tool calls, by their
+    // tool call, that name a path with a backslash in it; each goes when its tool call ends.)
+    const slashed = new Set<string>();
     const editSettled = (key: string, approved: boolean) => {
       const record = editAsks.get(key);
       editAsks.delete(key);
@@ -615,7 +620,12 @@ export default Plugin.define({
 
     const toolHook = await ctx.tool.hook("execute.before", async (event) => {
       if (!config.enabled) return;
-      if (event.tool !== "shell" && event.tool !== "bash") return;
+      if (event.tool !== "shell" && event.tool !== "bash") {
+        const given = event.input as { path?: unknown; filePath?: unknown; patchText?: unknown } | undefined;
+        const named = [given?.path, given?.filePath, ...(typeof given?.patchText === "string" ? given.patchText.split("\n").filter((line) => line.trimStart().startsWith("***")) : [])];
+        if (named.some((p) => typeof p === "string" && p.includes("\\"))) slashed.add(callKey(event.messageID, event.id));
+        return;
+      }
       const input = event.input as { command?: unknown; workdir?: unknown; background?: unknown } | undefined;
       if (typeof input?.command !== "string") return;
       const command = input.command;
@@ -771,6 +781,7 @@ export default Plugin.define({
 
     const afterHook = await ctx.tool.hook("execute.after", (event) => {
       const call = calls.get(callKey(event.messageID, event.id));
+      slashed.delete(callKey(event.messageID, event.id));
       if (!call) return editSettled(callKey(event.messageID, event.id), event.status === "completed");
       call.settled = true;
       call.ended = Date.now();
@@ -1085,6 +1096,14 @@ export default Plugin.define({
           // edit still waiting for its answer once 200 later ones asked, and its approval then
           // recorded nothing. An entry goes when its edit is answered or its tool call ends.)
         };
+        if ((event.action === "edit" || event.action === "read") && event.source && slashed.has(callKey(event.source.messageID, event.source.id))) {
+          const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: "its path holds a backslash, which opencode (2.2.7) checks as a slash while the tool uses the name as given: the file checked may not be the one it touches" };
+          apply(event, decision);
+          log(config, { ...base, ...decision });
+          // Approved, it may have written anywhere the name leads: as an approved shell call.
+          if (event.action === "edit") editAsks.set(callKey(event.source.messageID, event.source.id), markApproved(event.sessionID));
+          return;
+        }
         if (event.action === "edit") {
           // An edit could build a repository where an approved command may be creating one.
           sweep();

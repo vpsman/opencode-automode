@@ -2896,6 +2896,35 @@ describe("r4 B10 (hooks)", () => {
     assert.equal(permission.effect, "ask", permission.message);
     assert.match(permission.message ?? "", /b10\.sh/);
   });
+  test("review 10: a file tool's path with a backslash asks, as opencode 2.2.7 checks it as a slash", async () => {
+    // (Round 42, Sol: opencode 2.2.7 hands the permission `r42/hook` for `r42\hook`, and writes
+    // `r42\hook`, here a link the project holds into the hooks.)
+    const link = path.join(project, "r42\\hook");
+    fs.rmSync(link, { force: true });
+    fs.symlinkSync(".git/hooks/pre-commit", link);
+    try {
+      const host = await start({ useClassifier: false });
+      const asked = async (tool: string, input: Record<string, string>, action: string, id: string) => {
+        await host.tool({ tool, sessionID: "r42", messageID: "m42", id, input });
+        const permission: any = { sessionID: "r42", action, resources: ["r42/hook"], source: { type: "tool", messageID: "m42", id }, effect: "allow" };
+        await host.permission(permission);
+        await host.after({ tool, sessionID: "r42", messageID: "m42", id, status: "error" });
+        return permission;
+      };
+      const written = await asked("write", { path: "r42\\hook", content: "x\n" }, "edit", "r42-write");
+      assert.equal(written.effect, "ask", written.message);
+      assert.match(written.message ?? "", /backslash/);
+      assert.equal((await asked("edit", { path: "r42\\hook", oldString: "a", newString: "b" }, "edit", "r42-edit")).effect, "ask");
+      assert.equal((await asked("patch", { patchText: "*** Begin Patch\n*** Update File: r42\\hook\n@@\n-a\n+b\n*** End Patch" }, "edit", "r42-patch")).effect, "ask");
+      assert.equal((await asked("read", { path: "r42\\hook" }, "read", "r42-read")).effect, "ask");
+      // As written with a slash, the name checked is the name used.
+      assert.equal((await asked("write", { path: "r42/hook", content: "x\n" }, "edit", "r42-plain")).effect, "allow");
+      // A backslash in what is written is no path.
+      assert.equal((await asked("write", { path: "r42/hook", content: "a\\b\n" }, "edit", "r42-content")).effect, "allow");
+    } finally {
+      fs.rmSync(link, { force: true });
+    }
+  });
   test("r4 B10-9: an edit the user rejects is no session write", async () => {
     const target = b10Script();
     const host = await start({ useClassifier: false });
