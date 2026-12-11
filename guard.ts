@@ -5226,6 +5226,13 @@ function fetcherOptionProblem(name: string, args: string[]): string | undefined 
   // B7-6: wget globs an ftp URL against the server's listing (`*`, `?`, `[`) and writes every
   // name the server lists: names no check has read.
   if (name === "wget" && words.operands.some((u) => /^\s*ftps?:/i.test(u) && /[*?[]/.test(u))) return "wget expands an ftp URL against the server's listing and writes the names the server gives";
+  // (Council project review 10, Sol: wget releases before 1.25 read `host:path` without a scheme
+  // as `ftp://host/path`, a file the names read here do not see; 1.25 refuses it. A port, `host:80/x`,
+  // is read as http's.)
+  if (name === "wget") {
+    const shorthand = words.operands.find((u) => !/^\s*[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(u) && /^[^/]*:(?!\d+(\/|$))/.test(u));
+    if (shorthand !== undefined) return `wget ${shorthand}: a host and a path without a scheme, which some wget releases fetch over ftp under a name no check has read`;
+  }
   for (const { option, value = "" } of words.opts) {
     // A value that reads a file or writes one: `-H @file`, `-w @file`, `-w '%output{f}'`.
     if ((option === "-H" || option === "--header") && value.startsWith("@")) return `${name} ${option} ${value} sends the lines of a file as headers`;

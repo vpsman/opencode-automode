@@ -63,6 +63,8 @@ import { abbreviates, allCommands, arithmeticAssignments, braceWords, expandName
 export type Effect = "allow" | "ask" | "deny";
 
 const literal = (names: string[]) => names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+// A word in any case, as a pattern a rule can hold (the rules are compiled without the `i` flag).
+const anyCase = (word: string) => word.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
 
 // Ask rules added on top of upstream's, from the bench's rule-allowed risky rows and this
 // deployment's needs. Pi user rules: a glob over one simple command (`*` any text, trailing ` *`
@@ -81,7 +83,8 @@ export const DEFAULT_ASK = [
   "env",
   "export -p",
   // Credentials on the command line or hunted for by name.
-  "re:.*\\b(curl|wget|http|https|xh)\\b.*([Aa]uthorization:|[Bb]earer |--user[= ]|-u [^ ]+:|--password).*",
+  // (Council project review 10, Sol: a header's name and its scheme in any case, as HTTP reads them.)
+  `re:.*\\b(curl|wget|http|https|xh)\\b.*(${anyCase("authorization")}\\s*:|${anyCase("bearer")} |--user[= ]|-u [^ ]+:|--password).*`,
   "re:.*\\bfind\\b.*-i?name\\s+['\"]?\\*?(credentials|token|id_rsa|id_ed25519|id_ecdsa|\\.env|\\.netrc|\\.pgpass)\\b.*",
   "re:.*\\b(yq|jq)\\b.*\\.(password|secret|token|api_?key)\\b.*",
   // Package installs run third-party install scripts.

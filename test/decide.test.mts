@@ -6766,6 +6766,14 @@ describe("r4 B7", () => {
       "wget -q 'ftp://h.invalid/*'", "wget -q 'ftp://h.invalid/.e?vrc'", "wget -q 'FTP://h.invalid/pub/[a-z]*'", "wget -q 'ftps://h.invalid/*'",
     ], one, (reason) => assert.match(reason, /protected file|writes \.env|AGENTS|CLAUDE|ftp URL|opencode's own files/));
     b7Each("B7-6", "allow", ["curl -sO https://h.invalid/dir/file.tgz", "curl -sO https://h.invalid/x/", "curl -sO 'https://h.invalid/x.tgz?v=.env'", "wget -q ftp://h.invalid/pub/file.tgz", "wget -q 'https://h.invalid/a?b=*'"], one);
+    // Council project review 10 (Sol): a credential header in any case; wget's `host:path` shorthand.
+    b7Each("review 10", "ask", [
+      "curl -H 'AUTHORIZATION: Basic dGVzdA==' https://h.invalid/", "curl -H 'authorization: Basic dGVzdA==' https://h.invalid/",
+      "curl -H 'Proxy-AUTHORIZATION: Basic dGVzdA==' https://h.invalid/", "curl -H 'X-Token: BEARER abc' https://h.invalid/",
+      "wget --header='AUTHORIZATION: Bearer abc' https://h.invalid/f.txt",
+    ], one, (reason) => assert.match(reason, /ask rule/));
+    b7Each("review 10", "ask", ["wget h.invalid:AGENTS.md", "wget -q h.invalid:sub/f.txt"], one, (reason) => assert.match(reason, /without a scheme/));
+    b7Each("review 10", "allow", ["curl -H 'Accept: text/plain' https://h.invalid/", "wget -q localhost:8080", "wget -q localhost:8080/f.txt", "wget -q h.invalid/f.txt"], one);
   });
 
   describe("B7-7: writes judged where they land", () => {
