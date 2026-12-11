@@ -2297,6 +2297,17 @@ async function pushIsSafe(dir: string, words: string[], session: SessionState): 
   // its core.alternateRefsCommand), or a transport helper, outside the sandbox and before the
   // decision. So every push URL of every remote, as git rewrites it, must be a network URL; git's
   // own choice of remote cannot then reach anything else.
+  // Council project review 10, round 16 (Sol): with no remote named, git pushes to the one the
+  // config selects (remote.pushDefault, and for the branch checked out branch.<b>.pushRemote and
+  // branch.<b>.remote), and a value that names no configured remote it takes as a URL or a path: a
+  // repository on this machine, whose receive-pack runs its core.alternateRefsCommand during the
+  // dry run. Each such value, as the config holds it, must name a remote the session started with.
+  // (Keys are compared lowercased, so a branch differing only in case counts too.)
+  const head = gitRun(["-C", dir, "symbolic-ref", "-q", "HEAD"]);
+  if (head.status !== 0 && head.status !== 1) return false;
+  const branch = head.status === 0 ? `branch.${gitPath(head.out).replace(/^refs\/heads\//, "")}.`.toLowerCase() : undefined;
+  const selects = (k: string) => k === "remote.pushdefault" || (branch !== undefined && (k === `${branch}pushremote` || k === `${branch}remote`));
+  if (config.some(([, k, v]) => selects(k) && !snap.remotes!.has(v))) return false;
   const before = readRemotes(dir);
   if (!before?.size || ![...before.values()].every((r) => r.push.length > 0 && r.push.every(networkUrl))) return false;
   const env = networkEnv(dir);

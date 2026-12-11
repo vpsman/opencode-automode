@@ -1192,6 +1192,19 @@ describe("r2 C: the check runs on what will run", () => {
       fs.rmSync(publish, { recursive: true, force: true });
     }
   });
+  // Council project review 10, round 16: only the branch checked out chooses where a plain push goes.
+  test("review 10: another branch that tracks a local branch leaves a push allowed; the branch checked out that tracks a path asks", async () => {
+    const tracked = execFileSync("git", ["-C", repo, "config", "--get", "branch.feature/x.remote"], { encoding: "utf8" }).replace(/\n$/, "");
+    try {
+      git("config", "branch.other.remote", ".");
+      assert.equal(await effect("git push"), "allow");
+      git("config", "branch.feature/x.remote", path.join(tmp, "nowhere.git"));
+      assert.equal(await effect("git push"), "ask");
+    } finally {
+      git("config", "--remove-section", "branch.other");
+      git("config", "branch.feature/x.remote", tracked);
+    }
+  });
   test("17: a push refspec in your own config decides where the branch goes", async () => {
     await withGlobal("[remote \"origin\"]\n\tpush = HEAD:refs/heads/main\n[push]\n\tdefault = current\n", async () => assert.equal(await effect("git push"), "ask"));
     assert.equal(await effect("git push"), "allow");
@@ -2106,6 +2119,30 @@ describe("r3 B: trust is granted on what will run", () => {
       };
       if (rewrite) await withGlobal(`[url "${p}"]\n\t${rewrite} = ssh://automode-test.invalid/r3-20-rewritten\n`, go);
       else await go();
+    });
+  }
+  // Council project review 10, round 16 (Sol): with no remote named, git pushes to the one the
+  // config selects, and a name that is no configured remote it takes as a URL or a path. Set before
+  // the session, unchanged since: the dry run must not start a local receiver there either.
+  for (const key of ["remote.pushDefault", "branch.<b>.pushRemote", "branch.<b>.remote"]) {
+    test(`r3 20: no git runs before the decision in a receiver ${key} names but no remote does`, async () => {
+      const p = path.join(tmp, `r3-20-default-${Math.random().toString(36).slice(2)}.git`);
+      const marker = `${p}.ran`;
+      const work = fs.realpathSync(fs.mkdtempSync(path.join(tmp, "r3-20d-")));
+      const dir = project("p-", "placeholder", work);
+      execFileSync("git", ["-C", dir, "remote", "set-url", "origin", "ssh://automode-test.invalid/r3-20-default"]);
+      execFileSync("git", ["init", "-q", "--bare", p]);
+      fs.mkdirSync(path.join(p, "objects", "info"), { recursive: true });
+      fs.writeFileSync(path.join(p, "objects", "info", "alternates"), path.join(remote, "objects") + "\n");
+      execFileSync("git", ["-C", p, "config", "core.alternateRefsCommand", `touch '${marker}'; true`]);
+      const branch = execFileSync("git", ["-C", dir, "branch", "--show-current"], { encoding: "utf8" }).replace(/\n$/, "");
+      execFileSync("git", ["-C", dir, "config", "push.default", "current"]);
+      execFileSync("git", ["-C", dir, "config", key.replace("<b>", branch), p]);
+      const s = new SessionState(dir);
+      assert.equal((await decideShell(guard, s, dir, "ls")).effect, "allow");
+      const d = await decideShell(guard, s, dir, "git push");
+      assert.equal(d.effect, "ask", d.reason);
+      assert.ok(!fs.existsSync(marker), "git ran in the receiver before the decision");
     });
   }
   // The dry run would push each submodule too, to remotes from the submodules' own config.
