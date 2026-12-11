@@ -245,6 +245,9 @@ export interface Matcher {
   // install`), for deny, ask and classify. Set on compiled patterns; a matcher without it is
   // tested on exactly the raw text, then the unwrapped one.
   byName?: boolean;
+  // Tested, as an allow, on the words with a blank inside one of them held apart (`allowedBy`).
+  // Set on compiled patterns; the guard's own matchers take the words joined by blanks.
+  apart?: boolean;
 }
 export type UserRules = Record<Action, Matcher[]>;
 
@@ -259,7 +262,7 @@ export function compilePattern(pattern: string): Matcher {
     const body = (open ? words.slice(0, -2) : words).split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
     re = new RegExp(`^${body}${open ? "( .*)?" : ""}$`, "s");
   }
-  return { source: pattern, test: (text) => re.test(text), byName: true };
+  return { source: pattern, test: (text) => re.test(text), byName: true, apart: true };
 }
 
 export function compileRules(rules: Partial<Record<Action, string[]>>): UserRules {
@@ -285,10 +288,18 @@ function userVerdict(argv: string[], rules: UserRules): Verdict | undefined {
   return allowedBy(argv, rules.allow) ? ALLOW : undefined;
 }
 
+// (Council project review 10, round 41, Sol: an allow pattern is text over the words joined by
+// spaces, so one word with a space in it, a program named `cat helper`, read as `cat *`. For a
+// pattern a space inside a word stands as NUL, which no argument holds: `*` still takes it, a
+// space in the pattern does not.)
+const joined = (argv: string[], apart: boolean) => (apart ? argv.map((w) => w.replace(/\s/g, "\0")) : argv).join(" ");
 function allowedBy(argv: string[], allow: Matcher[]): boolean {
-  const raw = argv.join(" ");
-  const plain = unwrap(argv, SAME_PROGRAM_WRAPPERS).join(" ");
-  return allow.some((m) => m.test(raw) || (plain !== "" && m.test(plain)));
+  const inner = unwrap(argv, SAME_PROGRAM_WRAPPERS);
+  return allow.some((m) => {
+    const apart = !!m.apart;
+    const plain = joined(inner, apart);
+    return m.test(joined(argv, apart)) || (plain !== "" && m.test(plain));
+  });
 }
 
 // Absolute path for a shell word, or undefined when it cannot be known (variable, ~user,

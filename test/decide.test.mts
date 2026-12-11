@@ -398,6 +398,17 @@ describe("Always-allow patterns", () => {
     assert.equal((await decideShell(picked, new SessionState(repo), repo, "cat ~/.ssh/id_ed25519")).effect, "ask");
     assert.equal((await decideShell(picked, new SessionState(repo), repo, "cat README")).effect, "allow");
   });
+  test("a pattern holds its words apart: a word with a space in it is not two (review 10, round 41)", async () => {
+    const { compilePattern, compileRules } = await import("../rules.ts");
+    const picked: Guard = { ...guard, picked: [compilePattern("cat *"), compilePattern("git status *")] };
+    const own: Guard = { ...guard, rules: compileRules({ allow: ["cat *", "git status *"] }) };
+    for (const g of [picked, own]) {
+      for (const c of ["'cat helper'", "'cat helper' README", "\"cat\thelper\"", "time 'cat helper' README", "'git status'", "git 'status x'"])
+        assert.equal((await decideShell(g, new SessionState(repo), repo, c)).effect, "ask", c);
+      for (const c of ["cat README", "cat 'a file'", "cat", "time cat 'a file'", "git status --short"])
+        assert.equal((await decideShell(g, new SessionState(repo), repo, c)).effect, "allow", c);
+    }
+  });
 });
 
 describe("git-only calls and ssh use", () => {
