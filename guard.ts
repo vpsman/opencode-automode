@@ -6258,7 +6258,8 @@ export const WORKTREE_GIT = new Set(["am", "checkout", "switch", "restore", "res
 // The second name a writer gives a file, which its command line fixes (project review 3, round 2,
 // Mythos): the backup `sed -i<suffix>`, `cp`/`mv`/`ln`/`install -S` and `patch -z`/`-B`/`-Y` make
 // beside a target (`sed -it p sub/.gi` makes `sub/.git`), and what a compressor writes in place:
-// the input less its suffix, or the input it replaces (`gunzip AGENTS.md.gz`, `gzip AGENTS.md`).
+// the input less its suffix, or the input it replaces and the input with a suffix
+// (`gunzip AGENTS.md.gz`, `gzip AGENTS.md`, `zstd x` writing `x.zst`).
 // Held to the protected-name test like every target (decide.ts, writeProblem); not added to the
 // session's write record, where a compressor's copy is no write of content (README).
 // `unknown`: a second name the command line does not show, which the caller asks about (round 3,
@@ -6364,7 +6365,8 @@ export function secondNames(cmd: Simple, writes: Write[], expand: (word: string)
         for (const n of glob(operand) ? (expand(operand) ?? [operand]) : [operand]) {
           // Round 3, Mythos: a name without a known suffix is one gzip completes (`gunzip
           // AGENTS.md` reads `AGENTS.md.gz`) and writes as given.
-          out.push(z.decompress ? (z.outputName(n) ?? n) : n);
+          // (Round 33, Sol: a compression writes the input with a suffix, `zstd x` makes `x.zst`.)
+          out.push(...(z.decompress ? [z.outputName(n) ?? n] : [n, ...z.compressedNames(n)]));
         }
       }
     }

@@ -2493,16 +2493,37 @@ describe("r4 B8 (hooks)", () => {
       "mkdir -p e && ln -s ../.git/hooks/pre-commit e/pc2 && zstd -dq e/pc2.zst",
       "ln -s AGENTS.md ag2 && wget -q https://example.com/ag2",
       "ln -s .git/config c2.bak && sed -i.bak s/a/b/ c2",
+      // (Round 33, Sol: a compression's output, the input with a suffix.)
+      "ln -s .git/hooks/pre-commit a.txt.zst && zstd -q a.txt",
+      "ln -s .git/hooks/pre-commit a.txt.gz && zstd -q --format=gzip a.txt",
+      "ln -s .git/config a.txt.k && gzip -S .k a.txt",
+      "ln -s .git/hooks/pre-commit a.txt.zst; zstd -q -- notes.txt a.txt",
+      "mkdir -p sub && ln -s ../.git/hooks/pre-commit sub/a.txt.zst && timeout 30 zstd -q sub/a.txt",
+      "ln -s AGENTS.md a.txt.zst && command zstd -qk a.txt",
     ]) {
       const host = await start({ sandbox: false, useClassifier: false });
       const { permission } = await call(host, c, { sessionID: `r32-${ids}` });
       assert.equal(permission.effect, "ask", c);
       assert.match(permission.message ?? "", /a name of its own/, c);
     }
-    for (const c of ["ln -s .git/config config2 && zstd -dq other.zst", "ln -s a.txt s2 && curl -fsSO https://example.com/s2"]) {
+    for (const c of ["ln -s .git/config config2 && zstd -dq other.zst", "ln -s .git/config config2 && zstd -q a.txt", "zstd -q a.txt", "ln -s a.txt x && zstd -q notes.txt", "ln -s a.txt s2 && curl -fsSO https://example.com/s2"]) {
       const host = await start({ sandbox: false, useClassifier: false });
       const { permission } = await call(host, c, { sessionID: `r32a-${ids}` });
       assert.equal(permission.effect, "allow", `${c}: ${permission.message}`);
+    }
+  });
+  test("review 10: with the sandbox off, a compression whose output name is a link already in the project asks", async () => {
+    // (Round 33, Sol: `zstd x` writes `x.zst`, which a link there leads into the hooks.)
+    const link = path.join(project, "r33.txt.zst");
+    fs.rmSync(link, { force: true });
+    fs.symlinkSync(".git/hooks/pre-commit", link);
+    try {
+      const host = await start({ sandbox: false, useClassifier: false });
+      const { permission } = await call(host, "zstd -q r33.txt", { sessionID: `r33-${ids}` });
+      assert.equal(permission.effect, "ask");
+      assert.match(permission.message ?? "", /\.git/);
+    } finally {
+      fs.rmSync(link, { force: true });
     }
   });
   test("r4 B8-9: with the sandbox on archive calls run there and diff application stays with the decider", async () => {

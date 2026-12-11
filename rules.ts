@@ -3453,7 +3453,12 @@ export function compressorReading(name: string, args: string[]) {
     }
     return undefined;
   };
-  return { operands, outputs: reads ? [] : outputs, decompress, reads, prints, inPlace: !(stdout || reads) && (!outputs.length || removes), family: table.family, unnamed, outputName };
+  // (Council project review 10, round 33, Sol: what a compression names its output, the input and
+  // a suffix: `-S`'s, or each the family may add by its format (zstd `--format=gzip` writes
+  // `.gz`). Read wide: every one, whichever option is last.)
+  const COMPRESSED_SUFFIXES: Record<string, string[]> = { gzip: [".gz"], xz: [".xz", ".lzma", ".lz"], zstd: [".zst", ".gz", ".xz", ".lzma", ".lz4"], bzip2: [".bz2"] };
+  const compressedNames = (input: string) => [...new Set([...suffixes, ...(COMPRESSED_SUFFIXES[table.family] ?? [])])].filter(Boolean).map((s) => input + s);
+  return { operands, outputs: reads ? [] : outputs, decompress, reads, prints, inPlace: !(stdout || reads) && (!outputs.length || removes), family: table.family, unnamed, outputName, compressedNames };
 }
 
 // A copy that copies nothing (round 45, Sol and Opus): an rsync dry run, listing or single

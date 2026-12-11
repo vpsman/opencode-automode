@@ -81,7 +81,7 @@ For each shell tool call:
      a file's second name: the backup `sed -i<suffix>`, `cp`/`mv`/`ln`/`install -S` and
      `patch -z`/`-B`/`-Y` make (one name built from all three), and what a compressor writes
      in place (`gunzip AGENTS.md.gz` and `gunzip AGENTS.md` make `AGENTS.md`; `gzip AGENTS.md`
-     replaces it); a backup name the command line does not show asks: the files a diff
+     replaces it, and `zstd x` writes `x.zst`, each suffix its format may add counted); a backup name the command line does not show asks: the files a diff
      names, and, where the suffix can be the end of a protected name (`cp -rS t`, not
      `cp -r -S .bak`), the files inside a recursive copy, a glob that cannot be listed or a
      word built at run time. A path
@@ -958,7 +958,7 @@ message), which is why pushes and ssh use deterministic rules instead.
   walk leads, a `..` after a link included, for reads and for writes; a link `ln` or `cp -s`
   makes in the same call, or one `cp -P` copies or `mv` moves, is walked as made, for the words
   and for a name a writer makes for itself (`curl -O`'s and `wget`'s from the URL, a
-  decompression's, a backup's); a link to a credential location counts as a read of it. A link or a directory that another program of
+  compression's or decompression's, a backup's); a link to a credential location counts as a read of it. A link or a directory that another program of
   the same call makes (an archive extracted, `git checkout` of a branch that holds a link, a
   directory of links copied or moved whole) is not seen: `tar -xf a.tar; cat out/x` is judged
   by `out/x` as it is now. In two calls the second is judged on the changed tree. **A program that reads a
