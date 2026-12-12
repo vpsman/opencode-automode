@@ -9254,11 +9254,11 @@ export function writableXdgPath(writable: (p: string) => boolean, env = process.
   ];
   for (const [name, fallback, entries] of locations) {
     const value = env[name] || fallback;
-    for (const base of name.endsWith("_DIRS") ? value.split(":") : [value]) {
+    for (const base of name.endsWith("_DIRS") ? value.split(":").filter(Boolean) : [value]) {
       for (const entry of entries) {
         const file = `${base}/${entry}`;
         const resolved = path.isAbsolute(base) && walked(file);
-        if (!resolved || writable(file) || writable(resolved)) return `${name}=${value}${env[name] ? "" : " (default)"}`;
+        if (!resolved || writable(file) || writable(resolved)) return `${name}=${value}${env[name] ? "" : " (default)"} (check ${file} against the project, allowedPaths and sandboxWritable)`;
       }
     }
   }

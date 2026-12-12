@@ -375,6 +375,7 @@ For each shell tool call:
      also checks opencode's directories under `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and
      `XDG_DATA_HOME`, including their defaults. Giving calls all of `~/.cache` through
      `sandboxWritable` includes the default opencode cache. Name just the build cache you need.
+     Opening a dotfiles project containing the opencode config also triggers these prompts.
      For desktop links it checks the XDG application directories and `mimeapps.list` files,
      including the search lists in `XDG_DATA_DIRS` and `XDG_CONFIG_DIRS`. It checks each
      colon-separated `BROWSER` command and asks about escapes and formats beyond a single
@@ -1124,14 +1125,19 @@ message), which is why pushes and ssh use deterministic rules instead.
   may check another file than the one the tool works on. Code Mode (`full_codemode`) asks
   permissions for the calls a script makes under the script's own tool call. Neither is
   supported; leave them off where calls are auto-allowed.
-- **New Mercurial repositories.** When an auto-allowed shell call finishes and again when
-  its last background process ends, the plugin checks for new `.hg` entries at the session
+- **New Mercurial repositories.** The plugin checks for new `.hg` entries at the session
   directory, checkout roots and their parents within the project or explicitly writable
-  paths. It renames each new entry to `automode-quarantine-hg-<id>` beside it and pauses all
-  sessions at that location. A repository you create there concurrently can also be moved.
-  Existing entries and ancestors outside those paths are left in place. The check cannot
-  protect another session started before it runs. If the parent changed or the move failed,
-  the prompt reports it. Inspect the location before starting another session.
+  paths. It checks when an auto-allowed shell tool returns and at plugin shutdown. For jobs
+  still running after the tool returns, it checks again on retirement. Shell exit events
+  prompt a check for remaining processes, with a one-second timer as a fallback while idle.
+  This leaves a window until the last check, including any delay in processing events.
+  During that window another session can see the new repository, and a repository you
+  create yourself can also be moved. A job that outlives the plugin is no longer watched.
+  Each new entry is renamed to `automode-quarantine-hg-<id>` beside it, and every session
+  the plugin instance tracks pauses. Existing entries and ancestors outside those paths are
+  left in place. If the parent changed or the move failed, the prompt reports it. Inspect
+  the saved directory before resuming or starting another session. Move it out of the work
+  tree before staging changes, or restore a trusted repository to `.hg` and expect prompts.
 - **Planted git files in a git-only call.** A tool call that gets a writable `.git` can
   create `commondir`, `config.worktree`, a `worktrees/` entry, or the state of a rebase,
   merge, cherry-pick, revert, am or bisect that the call's own commands do not explain,

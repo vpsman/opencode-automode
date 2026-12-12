@@ -41,7 +41,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { compileRules, compilePattern, isRootLike, within } from "./rules.ts";
-import { checkouts, closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, quarantineHg, watchHg, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
+import { checkouts, closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, quarantineHg, watchHg, closeHgWatch, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
 import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, mercurialRepos, opencodePathDirs, plan, realpath, Scan, addPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath, tempDirs, writableXdgPath } from "./guard.ts";
@@ -180,10 +180,8 @@ const WRAP_WINDOW_MS = 15_000;
 // background, or moved there, ends its tool call while its process runs. Every shell the plugin
 // sees gets `AUTOMODE_CALL=<token>` in its environment, and the processes that carry it show
 // whether the call still runs: lockwrite's outer process lives as long as the sandboxed command,
-// and an unsandboxed command's processes inherit it. A call that started and has no process left
-// a minute later is over even if its tool call never ended; one that never started, an hour
-// after its decision.
-const STARTED_GRACE_MS = 60_000;
+// and an unsandboxed command's processes inherit it. A started call counts until its tool
+// call ends, even if it loses the marker. An unstarted call expires after an hour.
 const NEVER_STARTED_MS = 3_600_000;
 
 // The AUTOMODE_CALL tokens of every process whose environment this user can read; undefined when
@@ -257,7 +255,7 @@ interface Call {
   // Allowed with a writable `.git` (a git-only call): when it is over, the operation state it
   // left is checked against its subcommands (round 3, finding 33).
   gitCall?: GitCall;
-  hgWatch?: Map<string, string>;
+  hgWatch?: Map<string, number>;
   decided?: boolean;
   // When its process could start: an allow when its permission was applied, an ask when the user
   // approved it. An allow that asks after all (its shell was not sandboxed) counts as an ask.
@@ -494,7 +492,7 @@ export default Plugin.define({
     };
 
     // Calls that may still run, in every session of this plugin (sessions in one directory share
-    // it, so this is per checkout). See STARTED_GRACE_MS.
+    // it, so this is per checkout).
     const live = new Set<Call>();
     const nonce = `${process.pid}.${Date.now().toString(36)}`;
     let shells = 0;
@@ -503,12 +501,19 @@ export default Plugin.define({
     const pauseAll = (reason: string, from: SessionState) => {
       for (const other of sessions.values()) other.tampered = { reason, at: Date.now(), named: from.tampered?.named, held: from.tampered?.held };
     };
-    // Check once before the result goes back, and again after any background process ends.
-    const checkHg = (call: Call) => {
+    const releaseHg = (call: Call) => {
+      if (call.hgWatch) closeHgWatch(call.hgWatch);
+      call.hgWatch = undefined;
+    };
+    const checkHg = (call: Call, final = false) => {
       if (!call.hgWatch) return;
-      const owner = session(call.sessionID);
-      const reason = quarantineHg(owner, call.hgWatch);
-      if (reason) pauseAll(reason, owner);
+      try {
+        const owner = session(call.sessionID);
+        const reason = quarantineHg(owner, call.hgWatch);
+        if (reason) pauseAll(reason, owner);
+      } finally {
+        if (final) releaseHg(call);
+      }
     };
     // A call that is over: an approved command's window closes, and what it made joins the
     // baseline now rather than at its session's next decision, so that no other session waits.
@@ -517,7 +522,7 @@ export default Plugin.define({
       // No process of the call is left: the next decision marks the files its git commands
       // changed in the work tree, and no longer the whole repository (round 4, finding 4).
       for (const change of c.decision.worktree ?? []) change.done = true;
-      checkHg(c);
+      checkHg(c, true);
       if (c.gitCall) {
         c.gitCall.done = true;
         // The per-call check once more (its completion hook came while a background process of
@@ -547,6 +552,7 @@ export default Plugin.define({
         // the next decision checks again
       }
     };
+    let retirement: NodeJS.Timeout | undefined;
     const sweep = () => {
       let procs: Set<string> | undefined | null = null;
       const running = (c: Call) => {
@@ -554,20 +560,23 @@ export default Plugin.define({
         return !procs || c.tokens.some((t) => procs!.has(t));
       };
       for (const c of [...live]) {
-        const alive = c.rejected
-          ? false
-          : c.ended !== undefined
-            ? running(c)
-            : c.started === undefined
-              ? Date.now() - c.at < NEVER_STARTED_MS || running(c)
-              : // (Council project review 10, round 38, Sol: an approved call runs outside the
-                // sandbox and may empty its environment, `exec -c`, losing the marker
-                // runningTokens finds it by: until its tool call ends, it may be running.
-                // Round 39, Sol: so may an allowed one with the sandbox off, whose script execs
-                // with a fresh environment, `os.execve`. A call runs until its tool call ends;
-                // past that, only a background process of it, found by its marker.)
-                c.ended === undefined || Date.now() - c.started < STARTED_GRACE_MS || running(c);
+        const alive = !c.rejected && (c.ended !== undefined
+          ? running(c)
+          : c.started !== undefined || Date.now() - c.at < NEVER_STARTED_MS || running(c));
         if (!alive) finish(c);
+      }
+      // A background job can outlive its tool call. Normally shell.exited retires it.
+      // Recheck while idle too, in case the exit event was missed or a child lived on.
+      const pending = [...live].some((c) => c.ended !== undefined && c.hgWatch?.size);
+      if (pending && !retirement) {
+        retirement = setTimeout(() => {
+          retirement = undefined;
+          sweep();
+        }, 1000);
+        retirement.unref();
+      } else if (!pending && retirement) {
+        clearTimeout(retirement);
+        retirement = undefined;
       }
     };
     // New-repository windows that are open: an approved command may be creating one.
@@ -845,13 +854,14 @@ export default Plugin.define({
       if (event.status === "completed" && (call.decision.effect === "ask" || call.downgraded)) approved(call);
       // The per-call check, before the result goes back (opencode awaits this hook), also for a
       // call whose background process lives on: a plant is renamed, and every session pauses.
-      checkHg(call);
       if (call.gitCall) {
         const planted = quarantineGitFiles(session(call.sessionID), sessions.values(), call.gitCall);
         if (planted) pauseAll(planted, session(call.sessionID));
       }
-      // Over once no process of it is left: the window of an approved command closes then.
+      // finish checks and closes the watch for a completed call. A background call
+      // gets an interim check now and a final one when the last process exits.
       sweep();
+      checkHg(call);
     });
 
     const shellHook = await ctx.shell.hook("create.before", (event) => {
@@ -1158,9 +1168,11 @@ export default Plugin.define({
               decision.reason = `would be allowed (${decision.reason || "rules"}), but a git directory it could write cannot be looked into, so what it leaves there could not be checked: ${(e as Error).message}`;
             }
           }
-          if (decision.effect === "allow") call.started ??= Date.now();
-          else if (call.decision.effect === "allow") {
-            call.hgWatch = undefined;
+          if (decision.effect === "allow") {
+            call.started ??= Date.now();
+            live.add(call);
+          } else if (call.decision.effect === "allow") {
+            releaseHg(call);
             call.downgraded = true;
             // (Round 36, Sol: approved, it runs unsandboxed and as issued, by a shell the checks
             // did not judge (a PATH that finds another program): markApproved.)
@@ -1276,6 +1288,7 @@ export default Plugin.define({
           const key = callKey(event.source.messageID, event.source.id);
           const shell = event.action === "shell" ? calls.get(key) : undefined;
           if (shell && shell.decision.effect === "allow") {
+            releaseHg(shell);
             shell.downgraded = true;
             shell.decision = { ...shell.decision, approve: markApproved(shell.sessionID) };
           } else if (event.action === "edit") {
@@ -1304,7 +1317,7 @@ export default Plugin.define({
     };
     void (async () => {
       try {
-        for await (const raw of ctx.event.subscribe({ types: ["permission.asked", "permission.replied"], signal: stop.signal })) {
+        for await (const raw of ctx.event.subscribe({ types: ["permission.asked", "permission.replied", "shell.exited"], signal: stop.signal })) {
           const event = raw as { type: string; location?: { directory?: unknown }; data?: Record<string, unknown> };
           // (Council project review 10, round 28, Sol: opencode (2.5.1) hands a plugin's
           // subscription every location's events, so an instance saw another project's prompts
@@ -1312,6 +1325,10 @@ export default Plugin.define({
           // one that names no location is no prompt of a session here.)
           const at = event.location?.directory;
           if (typeof at !== "string" || (at !== project && realish(at) !== projectKey)) continue;
+          if (event.type === "shell.exited") {
+            sweep();
+            continue;
+          }
           const data = event.data ?? {};
           if (event.type === "permission.asked" && data.action === "shell" && typeof data.id === "string") {
             const save = Array.isArray(data.save) ? (data.save as unknown[]).filter((x): x is string => typeof x === "string") : [];
@@ -1356,6 +1373,8 @@ export default Plugin.define({
 
     return async () => {
       stop.abort();
+      if (retirement) clearTimeout(retirement);
+      for (const c of live) checkHg(c, true);
       if (shared) RECORDS.delete(shared);
       for (const s of sessions.values()) closeGitSnapshot(s);
       sessions.clear();

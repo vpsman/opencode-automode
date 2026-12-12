@@ -624,40 +624,49 @@ function controlFiles(dir: string) {
 // A new session can consult Mercurial before this plugin sees any tools. Record the
 // directories where a shell could create a marker. A pre-existing repository is never
 // a candidate, even if a later call replaces it.
-export function watchHg(session: SessionState, extra: string[]): Map<string, string> {
+export function watchHg(session: SessionState, extra: string[]): Map<string, number> {
   const roots = projectRoots(session);
   const writable = [...roots, ...extra].map(realpath);
-  const watch = new Map<string, string>();
-  for (const marker of hgMarkers(session.project, roots)) {
-    const dir = path.dirname(marker);
-    if (!writable.some((root) => within(dir, root))) continue;
-    const identity = statIno(dir);
-    if (identity === undefined) throw new Error(`cannot check ${dir}`);
-    if (identity !== "missing" && !controlExists(marker)) watch.set(dir, identity);
+  const watch = new Map<string, number>();
+  try {
+    for (const marker of hgMarkers(session.project, roots)) {
+      const dir = path.dirname(marker);
+      if (!writable.some((root) => within(dir, root))) continue;
+      if (statIno(dir) === "missing") continue;
+      // Keep the original parent open so its inode cannot be reused until retirement.
+      const fd = fs.openSync(dir, O_PATH | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+      watch.set(dir, fd);
+      if (controlExists(`/proc/self/fd/${fd}/.hg`)) {
+        watch.delete(dir);
+        fs.closeSync(fd);
+      }
+    }
+    return watch;
+  } catch (e) {
+    closeHgWatch(watch);
+    throw e;
   }
-  return watch;
 }
 
-export function quarantineHg(session: SessionState, watch: Map<string, string>): string | undefined {
+export function closeHgWatch(watch: Map<string, number>): void {
+  for (const fd of watch.values()) fs.closeSync(fd);
+  watch.clear();
+}
+
+export function quarantineHg(session: SessionState, watch: Map<string, number>): string | undefined {
   const found: Change[] = [];
-  for (const [dir, identity] of watch) {
+  for (const [dir, fd] of watch) {
     const source = path.join(dir, ".hg");
-    let fd: number | undefined;
     try {
       if (!controlExists(source)) continue;
-      // Do both sides of the rename relative to the same directory, even if the
-      // session path has been redirected since permission was granted.
-      fd = fs.openSync(dir, O_PATH | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
       const st = fs.fstatSync(fd, { bigint: true });
-      if (`${st.dev}:${st.ino}` !== identity) throw new Error("parent directory changed");
+      if (`${st.dev}:${st.ino}` !== statIno(dir)) throw new Error("parent directory changed");
       const parent = `/proc/self/fd/${fd}`;
       const name = `automode-quarantine-hg-${randomUUID()}`;
       fs.renameSync(path.join(parent, ".hg"), path.join(parent, name));
       found.push({ path: source, text: `${source} appeared and was moved to ${path.join(dir, name)}` });
     } catch (e) {
       found.push({ path: source, text: `${source} could not be checked or moved aside: ${(e as Error).message}` });
-    } finally {
-      if (fd !== undefined) fs.closeSync(fd);
     }
   }
   return found.length ? pause(session, found, session.tampered) : undefined;

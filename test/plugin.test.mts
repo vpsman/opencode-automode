@@ -3066,6 +3066,8 @@ describe("r4 B10 (hooks)", () => {
     }
   });
   test("round 48: check XDG defaults and browser formats without blocking sibling caches or simple browser lists", async () => {
+    const dataDirs = process.env.XDG_DATA_DIRS;
+    process.env.XDG_DATA_DIRS = ":/usr/share:";
     const cache = process.env.XDG_CACHE_HOME;
     const browser = process.env.BROWSER;
     delete process.env.XDG_CACHE_HOME;
@@ -3083,7 +3085,10 @@ describe("r4 B10 (hooks)", () => {
       const implicit = (await call(broad, "ls", { sessionID: "r48-cache" })).permission;
       assert.equal(implicit.effect, "ask", implicit.message);
       assert.match(implicit.message, /XDG_CACHE_HOME/);
+      assert.ok(implicit.message.includes(path.join(home, ".cache", "opencode")));
     } finally {
+      if (dataDirs === undefined) delete process.env.XDG_DATA_DIRS;
+      else process.env.XDG_DATA_DIRS = dataDirs;
       if (cache !== undefined) process.env.XDG_CACHE_HOME = cache;
       if (browser === undefined) delete process.env.BROWSER;
       else process.env.BROWSER = browser;
@@ -3108,6 +3113,70 @@ describe("r4 B10 (hooks)", () => {
         assert.equal(paused.effect, "ask", paused.message);
         assert.match(paused.message, /\.hg appeared and was moved to/);
         assert.ok(paused.message.includes(saved[0]));
+      } finally {
+        for (const name of fs.readdirSync(project)) if (name === ".hg" || name.startsWith("automode-quarantine-hg-")) fs.rmSync(path.join(project, name), { recursive: true });
+      }
+    });
+  }
+  test("round 49: a failure opening a watch asks and releases previously opened parents", async () => {
+    const nested = path.join(project, "r49-parent", "nested");
+    fs.mkdirSync(nested, { recursive: true });
+    const host = await start({ useClassifier: false, sandbox: false }, undefined, undefined, nested);
+    const init = await call(host, "ls", { sessionID: "r49-open", cwd: nested });
+    await host.after({ tool: "shell", sessionID: "r49-open", messageID: "m1", id: init.id, status: "completed" });
+    const open = fs.openSync;
+    let held: number | undefined;
+    try {
+      fs.openSync = (name, flags, mode) => {
+        if (typeof flags === "number" && (flags & fs.constants.O_DIRECTORY)) {
+          if (name === nested) return held = open(name, flags, mode);
+          if (name === path.dirname(nested)) throw new Error("test watch failure");
+        }
+        return open(name, flags, mode);
+      };
+      const { permission } = await call(host, "ls", { sessionID: "r49-open", cwd: nested });
+      assert.equal(permission.effect, "ask", permission.message);
+      assert.match(permission.message, /test watch failure/);
+      assert.ok(held !== undefined);
+      assert.throws(() => fs.fstatSync(held!), { code: "EBADF" });
+    } finally {
+      fs.openSync = open;
+      fs.rmSync(path.dirname(nested), { recursive: true, force: true });
+    }
+  });
+  for (const end of ["exit event", "timer", "disposal"]) {
+    test(`round 49: retire the background .hg watch on ${end} even while idle`, async () => {
+      const host = await start({ useClassifier: false });
+      const sessionID = "r49-idle";
+      const { id, permission, shell } = await call(host, "ls", { sessionID });
+      assert.equal(permission.effect, "allow", permission.message);
+      const child = spawn("sleep", ["30"], { env: shell.env, stdio: "ignore" });
+      const gone = new Promise((resolve) => child.once("exit", resolve));
+      try {
+        await host.after({ tool: "shell", sessionID, messageID: "m1", id, status: "completed" });
+      } finally {
+        child.kill();
+        await gone;
+      }
+      const marker = path.join(project, ".hg");
+      try {
+        if (end === "exit event") {
+          await host.emit({ type: "shell.exited", data: { id: "shell-id", status: "exited" } });
+          // A repository created after the exit must never be moved by a later sweep.
+          fs.mkdirSync(marker);
+          await call(host, "ls", { sessionID });
+          assert.ok(fs.existsSync(marker));
+        } else {
+          fs.mkdirSync(marker);
+          if (end === "disposal") {
+            hosts.splice(hosts.indexOf(host), 1);
+            await host.stop();
+          } else {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+          }
+          assert.equal(fs.existsSync(marker), false);
+          assert.equal(fs.readdirSync(project).filter((n) => n.startsWith("automode-quarantine-hg-")).length, 1);
+        }
       } finally {
         for (const name of fs.readdirSync(project)) if (name === ".hg" || name.startsWith("automode-quarantine-hg-")) fs.rmSync(path.join(project, name), { recursive: true });
       }

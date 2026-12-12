@@ -492,28 +492,44 @@ test("round 48: leave existing .hg alone and never move a repository in a replac
     const marker = path.join(r, ".hg");
     fs.mkdirSync(marker);
     const existing = d.watchHg(session, []);
-    assert.equal(d.quarantineHg(session, existing), undefined);
+    try {
+      assert.equal(d.quarantineHg(session, existing), undefined);
+    } finally {
+      d.closeHgWatch(existing);
+    }
     fs.rmdirSync(marker);
     const watch = d.watchHg(session, []);
-    fs.renameSync(r, r + "-old");
-    fs.mkdirSync(marker, { recursive: true });
-    assert.match(d.quarantineHg(session, watch) ?? "", /parent directory changed/);
-    assert.ok(fs.statSync(marker).isDirectory());
+    try {
+      const fd = watch.get(r)!;
+      assert.ok(fs.fstatSync(fd).isDirectory());
+      fs.rmSync(r, { recursive: true });
+      fs.mkdirSync(marker, { recursive: true });
+      assert.match(d.quarantineHg(session, watch) ?? "", /parent directory changed/);
+      assert.ok(fs.statSync(marker).isDirectory());
+      d.closeHgWatch(watch);
+      assert.throws(() => fs.fstatSync(fd), { code: "EBADF" });
+    } finally {
+      d.closeHgWatch(watch);
+    }
   }));
 
 test("round 48: a later check moves a new .hg link itself, leaving its target intact", () =>
   fixture((r, g, session) => {
     const watch = d.watchHg(session, []);
-    assert.equal(d.quarantineHg(session, watch), undefined);
-    const target = r + "-existing";
-    fs.mkdirSync(target);
-    fs.symlinkSync(target, path.join(r, ".hg"));
-    assert.match(d.quarantineHg(session, watch) ?? "", /\.hg appeared and was moved to/);
-    const saved = fs.readdirSync(r).find((name) => name.startsWith("automode-quarantine-hg-"));
-    assert.ok(saved);
-    assert.equal(fs.readlinkSync(path.join(r, saved)), target);
-    assert.ok(fs.statSync(target).isDirectory());
-    assert.equal(d.quarantineHg(session, watch), undefined);
+    try {
+      assert.equal(d.quarantineHg(session, watch), undefined);
+      const target = r + "-existing";
+      fs.mkdirSync(target);
+      fs.symlinkSync(target, path.join(r, ".hg"));
+      assert.match(d.quarantineHg(session, watch) ?? "", /\.hg appeared and was moved to/);
+      const saved = fs.readdirSync(r).find((name) => name.startsWith("automode-quarantine-hg-"));
+      assert.ok(saved);
+      assert.equal(fs.readlinkSync(path.join(r, saved)), target);
+      assert.ok(fs.statSync(target).isDirectory());
+      assert.equal(d.quarantineHg(session, watch), undefined);
+    } finally {
+      d.closeHgWatch(watch);
+    }
   }));
 
 // ---- 5. the remote git picks ----
