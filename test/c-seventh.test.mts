@@ -542,6 +542,19 @@ test("round 50: an invalid descriptor does not prevent the rest of the watch clo
     d.closeHgWatch(watch);
   }));
 
+test("a failed close releases the rest of the Git snapshot and is never retried", () =>
+  fixture((r, g, session) => {
+    d.projectRoots(session);
+    const held = session.snapshot!.held;
+    const second = fs.openSync(r, "r");
+    held.set("invalid", -1);
+    held.set("second", second);
+    d.closeGitSnapshot(session);
+    assert.equal(held.size, 0);
+    assert.throws(() => fs.fstatSync(second), { code: "EBADF" });
+    d.closeGitSnapshot(session);
+  }));
+
 // ---- 5. the remote git picks ----
 
 test("r4 12: where a tag has the branch's name, the branch's own remote settings are still the ones read", () =>

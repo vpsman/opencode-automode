@@ -74,6 +74,45 @@ test("sharding selects files once and multi-file runs keep report files intact",
   assert.match(fs.readFileSync(report, "utf8"), /selected/);
 });
 
+test("setup and spawn failures clean up partial work and let other workers finish", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "startup-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const files = ["a", "b"].map((name) => path.join(dir, name + ".mjs"));
+  for (const file of files) fs.writeFileSync(file, 'import test from "node:test"; test("pass", () => {});');
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: dir, AUTOMODE_TEST_BASE: dir, AUTOMODE_TEST_JOBS: "2" };
+  delete env.NODE_TEST_CONTEXT;
+  const runner = path.join(import.meta.dirname, "run.mjs");
+  const preload = path.join(dir, "fail-once.mjs");
+  for (const fault of [
+    `import fs from "node:fs";
+     const mkdtemp = fs.mkdtempSync;
+     fs.mkdtempSync = (prefix) => {
+       if (prefix.endsWith("/r")) {
+         fs.mkdtempSync = mkdtemp;
+         throw Error("temporary directory unavailable");
+       }
+       return mkdtemp(prefix);
+     };`,
+    `import cp from "node:child_process";
+     import { syncBuiltinESMExports } from "node:module";
+     const spawn = cp.spawn;
+     cp.spawn = (cmd, args, opts) => spawn(args.at(-1) === ${JSON.stringify(files[0])} ? cmd + ".missing" : cmd, args, opts);
+     syncBuiltinESMExports();`,
+  ]) {
+    fs.writeFileSync(preload, fault);
+    const result = spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, runner, ...files], {
+      env, encoding: "utf8", timeout: 30_000,
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /temporary directory unavailable|ENOENT/);
+    assert.match(result.stdout, /── all 2 files/);
+    assert.ok(result.stdout.includes(files[0] + " (exit 1)"));
+    assert.ok(result.stdout.includes("▶▶ " + files[1]));
+    assert.ok(!result.stdout.includes(files[1] + " (exit"));
+    assert.deepEqual(fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()), []);
+  }
+});
+
 test("one cleanup failure reports the path, fails the run and leaves other cleanup intact", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

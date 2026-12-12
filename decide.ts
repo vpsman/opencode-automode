@@ -651,6 +651,10 @@ export function watchHg(session: SessionState, extra: string[]): Map<string, num
 }
 
 export function closeHgWatch(watch: Map<string, number>): void {
+  closeHeld(watch, "Mercurial watch");
+}
+
+function closeHeld(watch: Map<string, number>, kind: string): void {
   // Forget each descriptor before closing it. A failed close must never be
   // retried because another open may already have reused that number.
   for (const [dir, fd] of watch) {
@@ -658,7 +662,7 @@ export function closeHgWatch(watch: Map<string, number>): void {
     try {
       fs.closeSync(fd);
     } catch (e) {
-      console.error(`[opencode-automode] closing Mercurial watch on ${dir}: ${(e as Error).message}`);
+      console.error(`[opencode-automode] closing ${kind} on ${dir}: ${(e as Error).message}`);
     }
   }
 }
@@ -810,7 +814,7 @@ function takeSnapshot(roots: string[], project: string, scan?: Scan, accepted: (
     return snapshot;
   } catch (e) {
     // A snapshot that could not be finished holds nothing open.
-    for (const fd of held.values()) fs.closeSync(fd);
+    closeHeld(held, "Git snapshot");
     throw e;
   }
 }
@@ -818,8 +822,7 @@ function takeSnapshot(roots: string[], project: string, scan?: Scan, accepted: (
 // A snapshot nobody holds any more (its session was dropped without closeGitSnapshot) gives its
 // descriptors back when it is collected.
 const snapshotCleanup = new FinalizationRegistry<Map<string, number>>((held) => {
-  for (const fd of held.values()) fs.closeSync(fd);
-  held.clear();
+  closeHeld(held, "Git snapshot");
 });
 
 // The state git keeps at the top of a git directory while a rebase, merge, cherry-pick, revert,
@@ -1346,8 +1349,7 @@ function statIno(p: string, held?: Map<string, number>): string | undefined {
 // Closes the descriptors a session's snapshot holds: when the snapshot is replaced, and when
 // the plugin is disposed of.
 export function closeGitSnapshot(session: SessionState): void {
-  for (const fd of session.snapshot?.held.values() ?? []) fs.closeSync(fd);
-  session.snapshot?.held.clear();
+  if (session.snapshot) closeHeld(session.snapshot.held, "Git snapshot");
 }
 
 function readText(p: string): string | undefined {
