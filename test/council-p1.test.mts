@@ -371,6 +371,11 @@ test("the loader's variables turn the safe list off where they name a place the 
     assert.notEqual(await after(vars, "ls"), "allow", JSON.stringify(vars));
   }
   assert.equal(await after({ LD_LIBRARY_PATH: "/usr/local/cuda/lib64" }, "ls"), "allow");
+  // Council project review 10, round 20 (Sol; glibc 2.41 searched both): the loader splits
+  // LD_LIBRARY_PATH at `;` too, and reads `~` as a directory name.
+  for (const vars of [{ LD_LIBRARY_PATH: `/nonexistent;${repo}/lib` }, { LD_LIBRARY_PATH: "/usr/local/cuda/lib64;" }, { LD_LIBRARY_PATH: "~/lib" }]) {
+    assert.notEqual(await after(vars, "ls"), "allow", JSON.stringify(vars));
+  }
 });
 
 test("the plugin's own git keeps only the loader entries a call cannot write", () => {
@@ -382,6 +387,8 @@ test("the plugin's own git keeps only the loader entries a call cannot write", (
     const env = gitEnv();
     assert.equal(env.LD_LIBRARY_PATH, "/usr/local/cuda/lib64");
     assert.equal(env.LD_PRELOAD, undefined);
+    process.env.LD_LIBRARY_PATH = `/usr/local/cuda/lib64;${repo}/lib`;
+    assert.equal(gitEnv().LD_LIBRARY_PATH, "/usr/local/cuda/lib64", "split at ; as the loader splits it");
   } finally {
     setPluginWritable(() => false);
     before.l === undefined ? delete process.env.LD_LIBRARY_PATH : (process.env.LD_LIBRARY_PATH = before.l);
@@ -493,4 +500,26 @@ test("bun run passes for a script, a file or a package's program, and asks for a
 test("PYTEST_ADDOPTS is not a harmless variable", async () => {
   assert.notEqual(await effect("PYTEST_ADDOPTS=/tmp/t pytest"), "allow");
   assert.notEqual(await effect("export PYTEST_ADDOPTS=/tmp/t; pytest"), "allow");
+});
+
+// Council project review 10, round 13 (Sol): a variable that moves git to another repository,
+// store or configuration, set for this process and not for the shell, moved the checks' own
+// lookups too (GIT_COMMON_DIR was kept): they read one repository's config, the shell's git
+// another's. The plugin's lookups now drop them (GIT_CONFIG_PARAMETERS stays: its entries are
+// what the checks read); a shell that has one asks (gitElsewhere).
+test("review 10: the plugin's own git lookups drop every variable that moves git elsewhere", () => {
+  const other = path.join(base, "other.git");
+  execFileSync("git", ["init", "-q", "--bare", other]);
+  execFileSync("git", ["-C", repo, "config", "automode.probe", "repository"]);
+  const names = ["GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_INDEX_FILE", "GIT_NAMESPACE", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE", "GIT_ATTR_SOURCE", "GIT_IMPLICIT_WORK_TREE"];
+  const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+  try {
+    for (const n of names) process.env[n] = n === "GIT_COMMON_DIR" ? other : "/x";
+    const env = gitEnv();
+    for (const n of names) assert.equal(env[n], undefined, n);
+    const read = gitRun(["-C", repo, "config", "--get", "automode.probe"]);
+    assert.equal(read.out.trim(), "repository", JSON.stringify(read));
+  } finally {
+    for (const n of names) saved[n] === undefined ? delete process.env[n] : (process.env[n] = saved[n]);
+  }
 });

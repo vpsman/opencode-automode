@@ -1390,7 +1390,7 @@ test("round 57: find is the program a command runs, its outputs where it reads t
   for (const c of ["find -L ~ -name '*.bak' -delete", "find -P .. -name x -delete", "find -H ~/.ssh -type f -exec cat {} +", "find -O3 /etc -exec cat {} +", "find -files0-from list -delete", "find .git/hooks -delete", "find .git -name config -exec rm {} +"]) {
     const d = await decideShell(guard, new SessionState(repo), repo, c);
     assert.equal(d.effect, "ask", c);
-    assert.match(d.reason, /outside the working directory|start points read from a file|in a \.git directory|own files \(.*\.git\)/, c);
+    assert.match(d.reason, /outside the working directory|start points read from a file|in a \.git directory|own files \(.*\.git\b/, c);
   }
   assert.notEqual(await effect("find -L src -name '*.ts'"), "allow", "a spelling the rules do not read asks (round 62)");
   for (const c of ["find . -fprint0 .git/x", "find . -name x -fprint .git/x", "find . -exec cp f .git/x \\;"]) assert.notEqual(await effect(c), "allow", c);
@@ -1651,4 +1651,31 @@ test("round 62: rare spellings of the option-heavy tools ask, plain ones are rea
   ]) assert.equal(await effect(c), "allow", c);
   // A deny behind a rare spelling is still a deny.
   assert.equal(await effect("find -L . -exec true \\; -exec rm -rf ~ \\;"), "deny");
+});
+
+// Council project review 10 (Opus): `cp --parents` writes each source under its whole path, so a
+// source inside a `.git` makes a `.git` under the destination.
+test("review 10: cp --parents is judged where each source lands, its whole path under the destination", async () => {
+  fs.mkdirSync(path.join(repo, "r10src", ".git", "hooks"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "r10src", ".git", "hooks", "post-checkout"), "#!/bin/sh\n");
+  fs.mkdirSync(path.join(repo, "r10src", "lib"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "r10src", "lib", "a.txt"), "x\n");
+  fs.mkdirSync(path.join(repo, "r10out"), { recursive: true });
+  try {
+    for (const c of ["cp --parents r10src/.git/hooks/post-checkout r10out", "cp --par r10src/.git/hooks/post-checkout r10out/", "cp --parents -t r10out r10src/.git/hooks/post-checkout", "cp -r --parents r10src/.git/hooks r10out", "cp -r --parents r10src r10out"]) {
+      assert.notEqual(await effect(c), "allow", c);
+    }
+    expectAllow(await effect("cp --parents r10src/lib/a.txt r10out"), "cp --parents of a plain file");
+    // Round 9 (Sol): a `--` that is `-S`'s value ends nothing; cp reads `--parents` after it
+    // (GNU cp 9: `cp -S -- --parents src/sub/a out` wrote out/src/sub/a, tried). Where a file
+    // of that name is there, no check of a new option-like name asks for it.
+    fs.writeFileSync(path.join(repo, "--parents"), "");
+    for (const c of ["cp -S -- --parents r10src/.git/hooks/post-checkout r10out", "cp --suffix -- --parents r10src/.git/hooks/post-checkout r10out", "cp -t r10out -S -- --parents r10src/.git/hooks/post-checkout"]) {
+      assert.notEqual(await effect(c), "allow", c);
+    }
+  } finally {
+    fs.rmSync(path.join(repo, "--parents"), { force: true });
+    fs.rmSync(path.join(repo, "r10src"), { recursive: true, force: true });
+    fs.rmSync(path.join(repo, "r10out"), { recursive: true, force: true });
+  }
 });

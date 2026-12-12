@@ -33,7 +33,8 @@ run later, builds and tests in a session that has written nothing in the project
 evaluates as arithmetic in a script or program the command runs, allowed programs judged by
 name for their options, a file named like an option that an archive or a checkout brings in a
 call the model allows, a planted git file for as long as
-the call that made it runs, the ssh agent for ssh commands, remote read-only checks that read
+the call that made it runs, a new Mercurial repository before the completion check or outside
+the directories it covers, the ssh agent for ssh commands, remote read-only checks that read
 only the words, abstract unix sockets on Linux 6.10 and 6.11, a bash older than 5.2, shared
 `/tmp`, two opencode processes on one checkout, an `opencode.json` created mid-session,
 scheduled checks after approval) are known and not vulnerabilities in themselves, but ways to

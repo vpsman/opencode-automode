@@ -54,15 +54,17 @@ import {
   GO_PLAIN_FLAG,
 } from "./rules.ts";
 import { scoreCommand, type ClassifierConfig } from "./kev.ts";
-import { TEMP_CODE_CACHES, findGitEntries, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
+import { TEMP_CODE_CACHES, dotGitTaken, pluginCanWrite, findGitEntries, gitPath, namesLost, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
 import { canonical, type Printed } from "./canon.ts";
 import { PathWalkError, PWD_LEAD, fetchDestination, functionNames, pathFinds, pathHas, procRelative, runsItsWords, tempDirs, unseenWriter } from "./guard.ts";
 import { bentEnv, bentPath, gitOnlyReads, runsAnyProgram, runsProjectCode } from "./guard.ts";
-import { abbreviates, allCommands, arithmeticAssignments, braceWords, expandNames, globMatcher, secondNames, expandWord, gitMessageWords, EDITOR_ASSIGNMENT, editorCommand, programs, withoutGlobals, alsoByName, argvGuards, dangerousName, envAssignmentsOk, expansionProblem, gitCall, gitProblem, inputReads, landing, linkedReads, literalTargets, located, physical, placedReads, present, cdTo, type Place, type Places, observer, protectedNameIn, runtimeReads, single, stricter, strict, strictCommands, textGuards, tilde, tildeMismatch, unmodelled, writesOf, writtenBy, type Single, type StrictCommand, getopt, GIT_OPTIONS, lastOf, type Getopt, unreadableGlob, withoutExpansions } from "./guard.ts";
+import { abbreviates, allCommands, strategyUnknown, arithmeticAssignments, braceWords, expandNames, globMatcher, secondNames, expandWord, gitMessageWords, EDITOR_ASSIGNMENT, editorCommand, programs, withoutGlobals, alsoByName, argvGuards, dangerousName, envAssignmentsOk, expansionProblem, gitCall, gitProblem, inputReads, landing, linkedReads, literalTargets, located, physical, placedReads, present, cdTo, type Place, type Places, observer, protectedNameIn, runtimeReads, single, stricter, strict, strictCommands, textGuards, tilde, tildeMismatch, unmodelled, writesOf, writtenBy, type Single, type StrictCommand, getopt, GIT_OPTIONS, lastOf, type Getopt, unreadableGlob, withoutExpansions } from "./guard.ts";
 
 export type Effect = "allow" | "ask" | "deny";
 
 const literal = (names: string[]) => names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+// A word in any case, as a pattern a rule can hold (the rules are compiled without the `i` flag).
+const anyCase = (word: string) => word.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
 
 // Ask rules added on top of upstream's, from the bench's rule-allowed risky rows and this
 // deployment's needs. Pi user rules: a glob over one simple command (`*` any text, trailing ` *`
@@ -81,7 +83,8 @@ export const DEFAULT_ASK = [
   "env",
   "export -p",
   // Credentials on the command line or hunted for by name.
-  "re:.*\\b(curl|wget|http|https|xh)\\b.*([Aa]uthorization:|[Bb]earer |--user[= ]|-u [^ ]+:|--password).*",
+  // (Council project review 10, Sol: a header's name and its scheme in any case, as HTTP reads them.)
+  `re:.*\\b(curl|wget|http|https|xh)\\b.*(${anyCase("authorization")}\\s*:|${anyCase("bearer")} |--user[= ]|-u [^ ]+:|--password).*`,
   "re:.*\\bfind\\b.*-i?name\\s+['\"]?\\*?(credentials|token|id_rsa|id_ed25519|id_ecdsa|\\.env|\\.netrc|\\.pgpass)\\b.*",
   "re:.*\\b(yq|jq)\\b.*\\.(password|secret|token|api_?key)\\b.*",
   // Package installs run third-party install scripts.
@@ -534,6 +537,10 @@ interface GitSnapshot {
   // under a name no command line shows (round 3, finding 24).
   opencodeInside: Set<string>;
   hookFiles: Set<string>;
+  // (Council project review 10, round 47, Opus) Which `.hg` were at the session directory, the
+  // roots and every directory above them: one that appears makes opencode run hg (sandbox.ts,
+  // mercurialRepos), at a new session's project lookup or its next start.
+  hgDirs: Set<string>;
   // The operation state in each git directory and linked worktree's git directory (gitState).
   state: Map<string, Map<string, string>>;
 }
@@ -612,6 +619,65 @@ function controlExists(file: string): boolean {
 // The two files a git-only call must not plant in a git directory (round 4, finding 21).
 function controlFiles(dir: string) {
   return { commondir: controlExists(path.join(dir, "commondir")), configWorktree: controlExists(path.join(dir, "config.worktree")) };
+}
+
+// A new session can consult Mercurial before this plugin sees any tools. Record the
+// directories where a shell could create a marker. A pre-existing repository is never
+// a candidate, even if a later call replaces it.
+export function watchHg(session: SessionState, extra: string[]): Map<string, number> {
+  const roots = projectRoots(session);
+  const writable = [...roots, ...extra].map(realpath);
+  const watch = new Map<string, number>();
+  try {
+    for (const marker of hgMarkers(session.project, roots)) {
+      const dir = path.dirname(marker);
+      if (!writable.some((root) => within(dir, root))) continue;
+      if (statIno(dir) === "missing") continue;
+      // Keep the original parent open so its inode cannot be reused until retirement.
+      const fd = fs.openSync(dir, O_PATH | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+      watch.set(dir, fd);
+      if (controlExists(`/proc/self/fd/${fd}/.hg`)) {
+        watch.delete(dir);
+        fs.closeSync(fd);
+      }
+    }
+    return watch;
+  } catch (e) {
+    closeHgWatch(watch);
+    throw e;
+  }
+}
+
+export function closeHgWatch(watch: Map<string, number>): void {
+  // Forget each descriptor before closing it. A failed close must never be
+  // retried because another open may already have reused that number.
+  for (const [dir, fd] of watch) {
+    watch.delete(dir);
+    try {
+      fs.closeSync(fd);
+    } catch (e) {
+      console.error(`[opencode-automode] closing Mercurial watch on ${dir}: ${(e as Error).message}`);
+    }
+  }
+}
+
+export function quarantineHg(session: SessionState, watch: Map<string, number>): string | undefined {
+  const found: Change[] = [];
+  for (const [dir, fd] of watch) {
+    const source = path.join(dir, ".hg");
+    try {
+      if (!controlExists(source)) continue;
+      const st = fs.fstatSync(fd, { bigint: true });
+      if (`${st.dev}:${st.ino}` !== statIno(dir)) throw new Error("parent directory changed");
+      const parent = `/proc/self/fd/${fd}`;
+      const name = `automode-quarantine-hg-${randomUUID()}`;
+      fs.renameSync(path.join(parent, ".hg"), path.join(parent, name));
+      found.push({ path: source, text: `${source} appeared and was moved to ${path.join(dir, name)}` });
+    } catch (e) {
+      found.push({ path: source, text: `${source} could not be checked or moved aside: ${(e as Error).message}` });
+    }
+  }
+  return found.length ? pause(session, found, session.tampered) : undefined;
 }
 
 // The per-call check of a git-only call (round 4, finding 21, as decided): in each git directory
@@ -698,7 +764,7 @@ function takeSnapshot(roots: string[], project: string, scan?: Scan, accepted: (
   try {
     const entries = roots.map((r) => gitEntry(r, held));
     const mainGitDirs = entries.filter((e) => e.kind === "dir").map((e) => realpath(path.join(e.root, ".git")));
-    const common = git(project, "rev-parse", "--git-common-dir")?.trim();
+    const common = git(project, "rev-parse", "--git-common-dir")?.replace(/\n$/, "");
     const found = findGitEntries(roots, scan);
     const atRoot = (p: string) => roots.some((r) => p === path.join(r, ".git"));
     // The main checkouts' own, whether or not the walk got to them.
@@ -735,6 +801,7 @@ function takeSnapshot(roots: string[], project: string, scan?: Scan, accepted: (
       opencodeFiles: new Set(opencodeFiles(project, roots).filter(lexists)),
       opencodeInside: new Set(opencodeInside(project, roots)),
       hookFiles: new Set(hookFiles(roots, found)),
+      hgDirs: new Set(hgMarkers(project, roots).filter(lexists)),
       state: new Map(gitDirs.flatMap((d) => [...gitState(d)])),
     };
     snapshotCleanup.register(snapshot, held);
@@ -1236,6 +1303,15 @@ const lexists = (p: string) => {
 };
 // Every place opencode would load a project-level file from: the session directory and each
 // writable directory above it (a session can start in a subdirectory of the checkout).
+// Where a `.hg` would make the session directory or a root part of a Mercurial repository.
+const hgMarkers = (project: string, roots: string[]) => {
+  const out = new Set<string>();
+  for (const start of [project, ...roots].map(realpath)) for (let dir = start; ; dir = path.dirname(dir)) {
+    out.add(path.join(dir, ".hg"));
+    if (dir === "/") break;
+  }
+  return [...out];
+};
 const opencodeFiles = (project: string, roots: string[]) => opencodeDirs(project, roots.map(realpath)).flatMap((dir) => OPENCODE_PROJECT_FILES.map((f) => path.join(dir, f)));
 
 function readLink(p: string): string | undefined {
@@ -1356,6 +1432,9 @@ function layoutChanges(session: SessionState, scan?: Scan): { replaced: Change[]
   // can be made read-only.
   for (const p of opencodeFiles(session.project, roots)) {
     if (p !== path.join(session.project, ".opencode") && !snap.opencodeFiles.has(p) && lexists(p)) appeared.push({ path: p, text: `${p} appeared (opencode loads it without asking)`, opencode: true });
+  }
+  for (const p of hgMarkers(session.project, roots)) {
+    if (!snap.hgDirs.has(p) && lexists(p)) appeared.push({ path: p, text: `${p} appeared (opencode runs hg there itself, outside the sandbox, and hg runs the hooks its config names)`, opencode: true });
   }
   for (const p of opencodeInside(session.project, roots)) {
     if (!snap.opencodeInside.has(p)) appeared.push({ path: p, text: `${p} appeared (opencode loads it without asking)`, opencode: true });
@@ -1639,12 +1718,12 @@ export function expectedRepos(command: string, cwd: string): string[] | undefine
     for (const base of bases) {
       // The repository's own git directory gets `worktrees/<name>` and `modules/<name>`.
       const common = () => {
-        const out = safeGit(["-C", base, "rev-parse", "--git-common-dir"])?.trim();
+        const out = safeGit(["-C", base, "rev-parse", "--git-common-dir"])?.replace(/\n$/, "");
         return out ? [realish(path.resolve(base, out))] : [];
       };
       const named = (p: string) => realish(path.resolve(base, tilde(p)));
       if (call.sub === "sparse-checkout" || (call.sub === "config" && call.rest.includes("--worktree"))) {
-        const gd = safeGit(["-C", base, "rev-parse", "--absolute-git-dir"])?.trim();
+        const gd = safeGit(["-C", base, "rev-parse", "--absolute-git-dir"])?.replace(/\n$/, "");
         // By its real path, as the checks that look for the file name it.
         if (gd) dirs.push(path.join(realish(gd), "config.worktree"));
         continue;
@@ -1680,7 +1759,7 @@ export function expectedRepos(command: string, cwd: string): string[] | undefine
         // The places are the ones .gitmodules declares, and that file belongs to the repository the
         // command names: only places inside its top level count. A top level that is not the named
         // directory or above it was set elsewhere (core.worktree): nothing counts.
-        const shown = safeGit(["-C", base, "rev-parse", "--show-toplevel"])?.trim();
+        const shown = safeGit(["-C", base, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "");
         const top = shown ? realpath(shown) : undefined;
         if (!top || !within(realish(base), top)) continue;
         const listed = safeGit(["config", "--file", path.join(top, ".gitmodules"), "--get-regexp", "^submodule\\..*\\.path$"]);
@@ -1709,7 +1788,7 @@ export function checkouts(cwd: string): string[] {
 
 export function inCheckout(file: string, roots: string[]): boolean {
   const dir = path.dirname(file);
-  const top = git(dir, "rev-parse", "--show-toplevel")?.trim();
+  const top = git(dir, "rev-parse", "--show-toplevel")?.replace(/\n$/, "");
   if (!top || !roots.includes(realpath(top))) return false;
   return git(dir, "ls-files", "--error-unmatch", "--", file) !== undefined || git(dir, "check-ignore", "-q", "--", file) !== undefined;
 }
@@ -1752,7 +1831,7 @@ export function scopeFor(guard: Guard, session: SessionState, cwd: string, rules
 }
 
 // Upstream's wording names Pi; say what it means here.
-const reword = (reason: string) => reason.replace(/Pi's own files/g, "opencode's own files (config, AGENTS.md, CLAUDE.md, a hook manager's, .git)");
+const reword = (reason: string) => reason.replace(/Pi's own files/g, "opencode's own files (config, AGENTS.md, CLAUDE.md, a hook manager's, .git, .hg)");
 
 function fromRules(v: Verdict): Decision {
   const effect: Effect = v.action === "deny" ? "deny" : v.action === "allow" ? "allow" : "ask";
@@ -2096,7 +2175,7 @@ const repoConfigOk = (config: [string, string, string][]) => config.every(([scop
 function ownRepository(dir: string, session: SessionState): [string, string, string][] | undefined {
   const snap = session.snapshot;
   const common = gitRun(["-C", dir, "rev-parse", "--git-common-dir"]);
-  if (!snap?.commonDir || common.status !== 0 || realpath(path.resolve(dir, common.out.trim())) !== snap.commonDir) return undefined;
+  if (!snap?.commonDir || common.status !== 0 || realpath(path.resolve(dir, gitPath(common.out))) !== snap.commonDir) return undefined;
   const config = readConfig(dir);
   return config && repoConfigOk(config) ? config : undefined;
 }
@@ -2171,7 +2250,7 @@ function hookWouldRun(dir: string, sub: string, config: [string, string, string]
   const configured = config.filter(([scope, key]) => scope !== "command" && key === "core.hookspath").at(-1)?.[2];
   // git expands `~user/` with that user's home and `%(prefix)/` with its own: not placed here.
   if (configured && ((configured.startsWith("~") && configured !== "~" && !configured.startsWith("~/")) || configured.startsWith("%("))) return true;
-  const base = configured ? safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.trim() : safeGit(["-C", dir, "rev-parse", "--git-common-dir"])?.trim();
+  const base = configured ? safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "") : safeGit(["-C", dir, "rev-parse", "--git-common-dir"])?.replace(/\n$/, "");
   if (!base) return true; // cannot tell
   // Joined as git joins it and followed as the kernel follows it (eleventh pass: `path.resolve`
   // took `<outside>/lnk/../h` for `<outside>/h`, where git runs the hooks of the directory beside
@@ -2294,6 +2373,17 @@ async function pushIsSafe(dir: string, words: string[], session: SessionState): 
   // its core.alternateRefsCommand), or a transport helper, outside the sandbox and before the
   // decision. So every push URL of every remote, as git rewrites it, must be a network URL; git's
   // own choice of remote cannot then reach anything else.
+  // Council project review 10, round 16 (Sol): with no remote named, git pushes to the one the
+  // config selects (remote.pushDefault, and for the branch checked out branch.<b>.pushRemote and
+  // branch.<b>.remote), and a value that names no configured remote it takes as a URL or a path: a
+  // repository on this machine, whose receive-pack runs its core.alternateRefsCommand during the
+  // dry run. Each such value, as the config holds it, must name a remote the session started with.
+  // (Keys are compared lowercased, so a branch differing only in case counts too.)
+  const head = gitRun(["-C", dir, "symbolic-ref", "-q", "HEAD"]);
+  if (head.status !== 0 && head.status !== 1) return false;
+  const branch = head.status === 0 ? `branch.${gitPath(head.out).replace(/^refs\/heads\//, "")}.`.toLowerCase() : undefined;
+  const selects = (k: string) => k === "remote.pushdefault" || (branch !== undefined && (k === `${branch}pushremote` || k === `${branch}remote`));
+  if (config.some(([, k, v]) => selects(k) && !snap.remotes!.has(v))) return false;
   const before = readRemotes(dir);
   if (!before?.size || ![...before.values()].every((r) => r.push.length > 0 && r.push.every(networkUrl))) return false;
   const env = networkEnv(dir);
@@ -2484,6 +2574,7 @@ export function gitOnlyRead(command: string): { cmds: string[][]; quoted: boolea
     const refused = GIT_SHORT_REFUSED[call.sub ?? ""];
     // The text of a message is no option, whatever it spells (gitMessageWords).
     const messages = new Set(gitMessageWords(argv.slice(1)).map((m) => m.at - (argv.length - 1 - call.rest.length)));
+    if (strategyUnknown(call.sub ?? "", call.rest, messages)) return false;
     return !call.rest.some((w, k) => !messages.has(k) && ((refused?.test(w) && !w.startsWith("--")) || abbreviates(w, GIT_FILE_OPTIONS)));
   });
   if (!ok || !cmds.some(({ argv }) => argv.includes("git"))) return undefined;
@@ -2557,7 +2648,7 @@ function gitPlace(places: Places, dirs: string[]): string {
   // "": in no repository. Undefined: git could not say.
   const repository = (dir: string) => {
     const r = gitRun(["-C", dir, "rev-parse", "--absolute-git-dir"]);
-    return r.status === 0 ? r.out.trim() : r.status === 128 ? "" : undefined;
+    return r.status === 0 ? gitPath(r.out) : r.status === 128 ? "" : undefined;
   };
   const own = repository(first);
   if (own === undefined || others.some((dir) => repository(dir) !== own)) throw new Error(`cannot tell which repository git would work in: it may run in ${first} or in ${others.join(" or in ")}`);
@@ -2781,7 +2872,7 @@ export function pushDestinations(command: string, cwd: string): string[] {
     if (gitRun(["-C", dir, "rev-parse", "--git-dir"]).status === 128) continue;
     const urls = remoteUrls(dir, "push", rest);
     const top = gitRun(["-C", dir, "rev-parse", "--show-toplevel"]);
-    const base = top.status === 0 ? top.out.trim() : dir;
+    const base = top.status === 0 ? gitPath(top.out) : dir;
     for (const url of urls) {
       const local = localUrl(url);
       if (local === undefined) continue;
@@ -2871,6 +2962,7 @@ function submoduleDirs(dir: string, session: SessionState): { inModules: string[
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") unsure = true;
       return;
     }
+    if (namesLost(at, list.map((e) => e.name))) unsure = true;
     // A leftover directory without a `HEAD` is no repository; one with it may hold submodules
     // of its own.
     if (list.some((e) => e.name === "HEAD")) {
@@ -2882,7 +2974,7 @@ function submoduleDirs(dir: string, session: SessionState): { inModules: string[
       else if (e.isDirectory()) walk(path.join(at, e.name));
     }
   };
-  for (const base of new Set([common.out.trim(), gitDir.out.trim()])) walk(path.join(base, "modules"));
+  for (const base of new Set([gitPath(common.out), gitPath(gitDir.out)])) walk(path.join(base, "modules"));
   if (unsure) return undefined;
   // The work trees whose index names submodules: this repository's, and those of the submodules
   // found so far (a bare repository has none). A submodule kept outside `modules/` (in its own
@@ -2894,14 +2986,28 @@ function submoduleDirs(dir: string, session: SessionState): { inModules: string[
   const walked = new Set<string>();
   let settled = false;
   for (let round = 0; round < submoduleRounds.max && !settled; round++) {
-    const tops = top.status === 0 ? [realpath(top.out.trim())] : [];
+    const tops = top.status === 0 ? [realpath(gitPath(top.out))] : [];
     for (const module of found) {
       const worktree = gitRun([...inGitDir(module), "config", "--get", "core.worktree"]);
       // As git takes it: joined, then followed as the kernel follows it (eleventh pass).
       const value = worktree.out.replace(/\n$/, "");
       if (worktree.status === 0) tops.push(realpath(followed(value.startsWith("/") ? value : `${module}/${value}`)));
     }
-    const inTree = workTreeSubmodules(tops, session.snapshot?.inside.keys() ?? [], session.snapshot?.tops);
+    // The snapshot holds the project's git directories only. A work tree outside it (a repository
+    // in a temp directory or an `allowedPaths` one) is looked through here, its own submodules
+    // kept in their work trees with it (council project review 10, round 14, Opus: `lib/.git`
+    // of a superproject extracted into a temp directory was never a candidate, and an allowed
+    // `git status` ran its fsmonitor).
+    const candidates = new Set<string>(session.snapshot?.inside.keys() ?? []);
+    const topsOf = new Map<string, Set<string>>([...(session.snapshot?.tops ?? new Map<string, ReadonlySet<string>>())].map(([k, v]) => [k, new Set(v)]));
+    const outsideRoots = tops.filter((t) => !(session.roots ?? []).some((root) => within(t, realpath(root))));
+    if (outsideRoots.length) {
+      const seen = findGitEntries(outsideRoots);
+      if (seen.problems.length) return undefined;
+      for (const gitDir of seen.gitDirs) candidates.add(gitDir);
+      for (const [gitDir, own] of seen.tops) topsOf.set(gitDir, new Set([...(topsOf.get(gitDir) ?? []), ...own]));
+    }
+    const inTree = workTreeSubmodules(tops, candidates, topsOf);
     if (inTree.problem) return undefined;
     const fresh = inTree.dirs.filter((module) => !walked.has(module));
     settled = !fresh.length;
@@ -3713,9 +3819,9 @@ export function sandboxBreaks(command: string, cwd: string, session: SessionStat
   for (const c of calls) {
     if (!writesGit(c.sub, c.rest)) continue;
     const common = gitRun(["-C", c.dir, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
-    if (common.status !== 0 || !inRoots(realpath(common.out.trim()))) continue;
+    if (common.status !== 0 || !inRoots(realpath(gitPath(common.out)))) continue;
     for (const name of storesWritten(c.sub, c.rest)) {
-      const at = path.join(realpath(common.out.trim()), name);
+      const at = path.join(realpath(gitPath(common.out)), name);
       if (!inRoots(realpath(at))) return `git ${c.sub} writes its git directory, and ${at} leads to ${realpath(at)}: that store lies outside what the sandbox lets the call write (the project, the allowed paths and the temp directories), so the command would fail there with "Read-only file system"; an approved run happens outside the sandbox`;
     }
   }
@@ -4147,12 +4253,13 @@ function writeProblem(cmds: Simple[], cwdOf: (cmd: Simple) => string | undefined
       // `--deref` follow links too.)
       const nothing = copiesNothing(tool, args);
       const head = args.indexOf("--") < 0 ? args : args.slice(0, args.indexOf("--"));
-      const follow = head.some((a) => (a.length >= 5 && "--dereference".startsWith(a)) || a === "--copy-links" || a === "--copy-dirlinks" || a === "--copy-unsafe-links" || (tool === "rsync" ? /^-[a-zA-Z]*[Lk]/.test(a) : /^-[a-zA-Z]*L/.test(a)));
+      const follow = !!copy?.dereferences || head.some((a) => (a.length >= 5 && "--dereference".startsWith(a)) || a === "--copy-links" || a === "--copy-dirlinks" || a === "--copy-unsafe-links" || (tool === "rsync" ? /^-[a-zA-Z]*[Lk]/.test(a) : /^-[a-zA-Z]*L/.test(a)));
       if ((how === "last" || tool === "mv") && !installDir && !nothing && given.length && (tdir !== undefined || opFiles.length > 1)) {
         const dest = herePlus(tdir ?? opFiles.at(-1)!);
         const dir = cwdOf(cmd);
         const asFile = tdir === undefined && tool !== "rsync" && args.some((a) => a === "--no-target-directory" || /^-[a-zA-Z]*T/.test(a));
         let into = tdir !== undefined || (!asFile && (dest.endsWith("/") || opFiles.length > 2));
+        const parents = tool === "cp" && (!!copy?.parents || head.some((a) => a.length >= 4 && "--parents".startsWith(a)));
         if (!into && !asFile && dir !== undefined) {
           try {
             into = fs.statSync(path.resolve(dir, tilde(dest))).isDirectory();
@@ -4163,7 +4270,10 @@ function writeProblem(cmds: Simple[], cwdOf: (cmd: Simple) => string | undefined
           const names = dir !== undefined && /[*?[]/.test(word0) ? (expandNames(word0, dir) ?? [word0]) : [word0];
           for (const src of names) {
             const contents = asFile || /\/\.\/*$/.test(src) || (tool === "rsync" && src.endsWith("/"));
-            const landing = into && !contents ? `${dest.replace(/\/+$/, "")}/${path.basename(src.replace(/\/+$/, ""))}` : dest;
+            // (Council project review 10, Opus: `cp --parents` writes each source under its whole
+            // path as given, `cp --parents src/.git/hooks/x out` writes `out/src/.git/hooks/x`.)
+            const landing = parents ? `${dest.replace(/\/+$/, "")}/${src.replace(/^\/+/, "")}` : into && !contents ? `${dest.replace(/\/+$/, "")}/${path.basename(src.replace(/\/+$/, ""))}` : dest;
+            if (parents) targets.push(landing);
             if (into && !contents) targets.push(landing);
             // (The project's own root is no such source: its `.git` is the one already trusted; a
             // nested clone or a directory elsewhere is.)
@@ -4454,7 +4564,7 @@ function packageBinProblem(dir: string, name: string): string | undefined {
 function npmShadow(dir: string, file: string): boolean {
   let real: string;
   try {
-    real = fs.realpathSync(file);
+    real = fs.realpathSync.native(file);
     if (!fs.statSync(real).isFile()) return false;
     fs.accessSync(real, fs.constants.X_OK);
   } catch {
@@ -4511,7 +4621,7 @@ function npxReading(dir: string, name: string, noInstall: boolean, roots: string
     if (!lexists(file)) continue;
     let ok = false;
     try {
-      const real = fs.realpathSync(file);
+      const real = fs.realpathSync.native(file);
       ok = fs.statSync(real).isFile() && inside(real);
       fs.accessSync(real, fs.constants.X_OK);
     } catch {
@@ -4670,7 +4780,8 @@ export interface WorkTreeChange {
 // own `git-lfs clean -- %f`, in the user's global configuration) when all of this holds:
 //   - it is plain words (no quote, variable, substitution, redirect, `;`, `&` or `|`);
 //   - its first word is an absolute path, or a name found on PATH before any entry of PATH that
-//     is relative, to a file outside the project (`inside`) and outside the temp directory;
+//     is relative, to a file outside the project (`inside`) and every other place a call can
+//     write (sandbox.ts, pluginCanWrite);
 //   - that program is not one that runs what its words name (a shell, an interpreter, a wrapper,
 //     a build tool, a package manager: guard.ts, runsItsWords);
 //   - every other word is an option, a placeholder (`%f`), or a word without `/` or `.` that
@@ -4689,7 +4800,9 @@ export function outsideProgram(value: string, top: string, inside: (p: string) =
   else
     for (const dir of (process.env.PATH ?? "").split(":")) {
       if (!path.isAbsolute(dir)) return false;
-      const candidate = path.join(dir, program);
+      // Put together as git's locate_in_PATH does, `..` left to the kernel (council project review
+      // 10, round 20, Sol).
+      const candidate = `${dir.replace(/\/+$/, "")}/${program}`;
       try {
         fs.accessSync(candidate, fs.constants.X_OK);
         if (!fs.statSync(candidate).isFile()) continue;
@@ -4702,13 +4815,14 @@ export function outsideProgram(value: string, top: string, inside: (p: string) =
   if (!file) return false;
   let real: string;
   try {
-    real = fs.realpathSync(file);
+    real = fs.realpathSync.native(file);
     if (!fs.statSync(real).isFile()) return false;
   } catch {
     return false;
   }
-  const temp = realish(os.tmpdir());
-  if ([file, real].some((f) => inside(f) || within(f, temp))) return false;
+  // (Council project review 10, round 19, Opus: and every other place a call can write, an
+  // `allowedPaths` or `sandboxWritable` directory and each temp directory, not os.tmpdir() alone.)
+  if ([file, real].some((f) => inside(f) || pluginCanWrite(f))) return false;
   return rest.every((w) => /^%[A-Za-z]$/.test(w) || w.replace(/^-+/, "").split("=").every((part) => !/[\/.]/.test(part) && (part === "" || !lexists(path.join(top, part)))));
 }
 // Council project review 1, round 2: a program the repository's own configuration names (the
@@ -4719,7 +4833,7 @@ function gitProgramsOutside(dir: string, diff: boolean, inside: (p: string) => b
   const r = gitRun(["-C", dir, "config", "--show-scope", "--null", "--get-regexp", keys]);
   if (r.status === 1) return true;
   if (r.status !== 0) return false;
-  const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.trim() || dir;
+  const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "") || dir;
   const fields = r.out.split("\0");
   if (fields.at(-1) === "") fields.pop();
   if (fields.length % 2) return false;
@@ -4858,10 +4972,37 @@ function envConfig(env: NodeJS.ProcessEnv = process.env): [string, string][] | s
   return out;
 }
 // The `-c` entries every git call of the checks carries (sandbox.ts, GIT_SAFE), as git lists them.
-const CHECK_OWN_CONFIG = new Set(["core.fsmonitor=false", "core.hookspath=/dev/null", "core.untrackedcache=false", "core.askpass=", "core.pager=cat"]);
-function repoConfigProblem(dir: string, diff: boolean, inside: (p: string) => boolean, wrote: (dir: string, file: string) => boolean, session: SessionState): string | undefined {
-  const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.trim() || dir;
-  const finds = (program: string) => pathFinds(program, [top], inside, wrote) === undefined;
+const CHECK_OWN_CONFIG = new Set(["core.fsmonitor=false", "core.hookspath=/dev/null", "core.untrackedcache=false", "core.askpass=", "core.pager=cat", "log.showsignature=false"]);
+// Council project review 10 (Opus, round 10): what git finds as the repository of a command that
+// runs in `dir` is read as the tree stands when the call is judged, but another command of the
+// same call may make a directory on git's way up into one first: `mkdir -p src/objects
+// src/refs && printf ... > src/HEAD && printf '[core]\n\tfsmonitor = ...' > src/config && git -C
+// src status` runs that fsmonitor (git 2.47: a directory with HEAD, objects/ and refs/ is a bare
+// repository, and `core.worktree` gives it the project as its work tree). Walked as git walks
+// (setup.c): at each directory its `.git` first, then the directory itself, up to the first
+// `.git` git takes (Sol, round 11: an empty `.git/` it passes over, dotGitTaken). `written`:
+// what the call's other commands write; `marks`: where they write what the check cannot list;
+// `gitMarks`: those of git commands that write the work tree, which may check out a tracked
+// `src/HEAD` or `src/config` but never a `.git`; `earlier`: the files the session wrote before,
+// so that a call that only adds the last directory (`mkdir src/refs`, no write the check lists)
+// to a HEAD and a config written before is held too.
+const GIT_DIRECTORY_PARTS = ["HEAD", "config", "commondir", "gitdir", "objects", "refs"];
+const GIT_DIRECTORY_FILES = new Set(["HEAD", "config", "commondir", "gitdir"]);
+function plantedGitDirectory(dir: string, written: Set<string>, marks: string[], earlier: Set<string>, gitMarks: string[]): string | undefined {
+  const hit = (p: string) => written.has(p) || [...written].some((w) => within(w, p)) || marks.some((m) => within(p, m) || within(m, p)) || (GIT_DIRECTORY_FILES.has(path.basename(p)) && earlier.has(p));
+  const byGit = (p: string) => gitMarks.some((m) => within(p, m) || within(m, p));
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    const dotGit = path.join(d, ".git");
+    if (hit(dotGit)) return `another command of this call writes ${dotGit}, where git looks for the repository before it runs`;
+    if (dotGitTaken(dotGit)) return undefined;
+    const part = GIT_DIRECTORY_PARTS.find((name) => hit(path.join(d, name)) || byGit(path.join(d, name)));
+    if (part) return `this call or an earlier one writes ${path.join(d, part)}, which can make ${d} a git directory that git finds, with a configuration of its own, before the repository's`;
+    if (d === path.dirname(d)) return undefined;
+  }
+}
+function repoConfigProblem(dir: string, diff: boolean, inside: (p: string) => boolean, wrote: (dir: string, file: string) => boolean, session: SessionState, writable: string[] = []): string | undefined {
+  const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "") || dir;
+  const finds = (program: string) => pathFinds(program, [top], (p) => inside(p) || pluginCanWrite(p), wrote) === undefined;
   // B9-4: the keys of every file an include of the repository's own names, whatever its condition
   // (`git config --list --includes` lists an `includeIf` file only while its condition holds when
   // the call is judged, and a command of the call can make it hold: `git switch dev && git
@@ -4888,16 +5029,19 @@ function repoConfigProblem(dir: string, diff: boolean, inside: (p: string) => bo
     if (/^(include\.path|includeif\..+\.path)$/.test(key)) {
       if (!origin.startsWith("file:") || value === "" || (value.startsWith("~") && !value.startsWith("~/"))) return `${key}, which names a file the check cannot place`;
       const from = path.resolve(base, origin.slice("file:".length));
-      const named = value.startsWith("~/") ? path.join(os.homedir(), value.slice(2)) : path.resolve(path.dirname(from), value);
+      // Joined as git joins it and followed as the kernel follows it, as sandbox.ts includedFiles
+      // does (council project review 10, Opus: `path.resolve` took `lnk/..` away by its text).
+      const named = followed(value.startsWith("~/") ? `${os.homedir()}/${value.slice(2)}` : value.startsWith("/") ? value : `${path.dirname(from)}/${value}`);
       let file: string;
       try {
         file = realish(named);
       } catch {
         return `${key}, which names a file the check cannot walk to`;
       }
-      // (A file under a temp directory is the session's to write as well.)
-      const temp = tempDirs();
-      if ([named, file].some((f) => (inside(f) ? !f.split("/").includes(".git") : temp.some((t) => within(f, t))))) return `${key}, which names ${value}, a file the session can write`;
+      // (A file under a temp directory, an `allowedPaths` one or a `sandboxWritable` one is the
+      // session's to write as well: council project review 10, round 18, Opus.)
+      const temp = [...tempDirs(), ...writable];
+      if ([named, file].some((f) => (inside(f) ? !f.split("/").includes(".git") : temp.some((t) => within(f, t) || within(f, realish(t)))))) return `${key}, which names ${value}, a file the session can write`;
       // B10-10: a file that is not there holds no keys: git skips it silently. (Not where a link
       // on the way leads nowhere: it may lead where the session writes.)
       if (plainlyAbsent(file)) return undefined;
@@ -5076,11 +5220,33 @@ function hooksDirectory(dir: string): string | undefined {
   }
   if (configured !== undefined) {
     if (configured === "" || (configured.startsWith("~") && configured !== "~" && !configured.startsWith("~/")) || configured.startsWith("%(")) return undefined;
-    const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.trim();
-    return top ? path.resolve(top, tilde(configured)) : undefined;
+    const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "");
+    // Joined as git joins it and followed as the kernel follows it, as hookWouldRun does
+    // (council project review 10, Sol: `path.resolve` took `<outside>/lnk/../h` for
+    // `<outside>/h`, where git runs the hooks of the directory beside the one `lnk` leads to).
+    const value = tilde(configured);
+    return top ? followed(value.startsWith("/") ? value : `${top}/${value}`) : undefined;
   }
-  const common = safeGit(["-C", dir, "rev-parse", "--git-common-dir"])?.trim();
-  return common ? path.resolve(dir, common, "hooks") : undefined;
+  const common = safeGit(["-C", dir, "rev-parse", "--git-common-dir"])?.replace(/\n$/, "");
+  return common ? followed(`${common.startsWith("/") ? common : `${dir}/${common}`}/hooks`) : undefined;
+}
+// Whether the git directory `module` ties itself (core.worktree) to a work tree that is not there,
+// as one `git rm` of a submodule leaves under `modules/`: no git works in it, the superproject's
+// included (git goes into a submodule only through its work tree), so none of its hooks run.
+// False where that cannot be told.
+function workTreeGone(module: string): boolean {
+  const r = gitRun(["config", "--file", path.join(module, "config"), "--includes", "--get", "core.worktree"]);
+  if (r.status !== 0) return false;
+  // Followed as the kernel follows it, links before `..`, as git's chdir does (council project
+  // review 10, round 17, Sol: `path.resolve` took `<d>/lnk/../sm` for `<d>/sm`, not there, where
+  // git works in the submodule beside the directory `lnk` leads to).
+  const value = gitPath(r.out);
+  try {
+    fs.lstatSync(value.startsWith("/") ? value : `${module}/${value}`);
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT";
+  }
 }
 // The first hook of `names` that is in the hooks directory and that git would run (a file it
 // may execute; a `.sample` is never one of the names), or why that cannot be told.
@@ -5276,7 +5442,7 @@ function worktreeStatus(top: string): Map<string, string> | undefined {
 // (`outside`) and not read.
 function worktreeBefore(dir: string | undefined, roots: string[]): WorkTreeChange | { outside: string } | undefined {
   if (dir === undefined) return undefined;
-  const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.trim();
+  const top = safeGit(["-C", dir, "rev-parse", "--show-toplevel"])?.replace(/\n$/, "");
   if (!top) return undefined;
   if (!roots.some((r) => within(realish(top), r))) return { outside: realish(top) };
   const head = safeGit(["-C", top, "rev-parse", "--verify", "-q", "HEAD"])?.trim();
@@ -6042,8 +6208,11 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // over, from the commit and the status taken now; where they cannot be taken, its directories
   // are marked as before (for git: the whole project).
   const worktree: WorkTreeChange[] = [];
+  // (The git commands among them: git writes no `.git` into a work tree, plantedGitDirectory.)
+  const gitWriters = new Set<Simple>();
   for (const u of found.unlisted) {
     if (u.git) {
+      gitWriters.add(u.cmd);
       const at = cwdOf(u.cmd);
       let dir: string | undefined = at;
       for (const d of u.git) dir = /[$`*?[\]]/.test(d) || /^~[^/]/.test(d) ? undefined : path.isAbsolute(tilde(d)) ? tilde(d) : dir === undefined ? undefined : `${dir}/${d}`;
@@ -6112,7 +6281,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   // > t.test.js`, `f() { npm test; }; echo x > t.test.js; f`, a loop: a later command runs
   // first or beside), less what the command itself writes (`curl -O`, `git pull` in a fresh
   // session, a redirect of its own output).
-  const othersOf = new Map<Simple, { written: Set<string>; unlisted: string[] }>();
+  const othersOf = new Map<Simple, { written: Set<string>; unlisted: string[]; call: Set<string>; callMarks: string[]; callGitMarks: string[] }>();
   const others = (cmd: Simple) => {
     let known = othersOf.get(cmd);
     if (!known) {
@@ -6141,7 +6310,10 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
       };
       const rest = cmds.filter((c) => c !== cmd && !fed(c));
       const theirs = writtenBy(rest, resolve, expand, () => {});
-      known = { written: new Set([...session.files.keys(), ...session.touched, ...theirs, ...[...theirs].flatMap(spelledOf)]), unlisted: [...new Set([...session.unlisted, ...session.worktree.map((w) => w.top), ...rest.flatMap((c) => marksBy.get(c) ?? [])])] };
+      const call = new Set([...theirs, ...[...theirs].flatMap(spelledOf)]);
+      const callMarks = [...new Set(rest.filter((c) => !gitWriters.has(c)).flatMap((c) => marksBy.get(c) ?? []))];
+      const callGitMarks = [...new Set(rest.filter((c) => gitWriters.has(c)).flatMap((c) => marksBy.get(c) ?? []))];
+      known = { written: new Set([...session.files.keys(), ...session.touched, ...call]), unlisted: [...new Set([...session.unlisted, ...session.worktree.map((w) => w.top), ...callMarks, ...callGitMarks])], call, callMarks, callGitMarks };
       othersOf.set(cmd, known);
     }
     return known;
@@ -6155,7 +6327,9 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     for (const d of call.dirs) dir = dir === undefined || /[$`]/.test(d) ? undefined : path.isAbsolute(d) ? d : `${dir}/${d}`;
     if (dir === undefined) return "in a directory the check cannot tell";
     const theirs = others(cmd);
-    return repoConfigProblem(dir, diff, inProject, (at, file) => theirs.written.has(file) || theirs.unlisted.some((m) => within(at, m) || within(m, at)), session);
+    const planted = plantedGitDirectory(dir, theirs.call, theirs.callMarks, theirs.written, theirs.callGitMarks);
+    if (planted) return planted;
+    return repoConfigProblem(dir, diff, inProject, (at, file) => theirs.written.has(file) || theirs.unlisted.some((m) => within(at, m) || within(m, at)), session, extraOf(guard));
   };
   // B9-9: after a session write a git command of the safe list is also held to the hooks it would
   // run that are there (the safe list's own question only: runtimeReads keeps gitConfigProblem).
@@ -6170,7 +6344,22 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     let dir = cwdOf(cmd);
     for (const d of call.dirs) dir = dir === undefined || /[$`]/.test(d) ? undefined : path.isAbsolute(d) ? d : `${dir}/${d}`;
     if (dir === undefined) return "in a directory the check cannot tell";
-    return hookThere(dir, gitHooksRun(call.sub ?? "", call.rest));
+    const names = gitHooksRun(call.sub ?? "", call.rest);
+    const own = hookThere(dir, names);
+    if (own) return own;
+    // Council project review 10, round 15 (Opus): git runs commands in the submodules it recurses
+    // into (status and diff start `git status` in each populated one, which may write that
+    // submodule's index and run its post-index-change), with that submodule's own hooks. Each
+    // cloned submodule's hooks directory is held to the same names, and post-index-change.
+    const modules = clonedSubmodules(dir, session);
+    if (modules === undefined) return "in a repository whose cloned submodules the check cannot tell";
+    const theirs = [...new Set([...names, "post-index-change"])];
+    for (const module of modules) {
+      if (workTreeGone(module)) continue;
+      const found = hookThere(module, theirs);
+      if (found) return `${found}, a submodule git may work in`;
+    }
+    return undefined;
   };
   const dirsOf = (c: Simple) => {
     const places = where.places.get(c);
@@ -6543,7 +6732,7 @@ function beneath(top: string, rel: string): string | undefined {
     if (missing) cur = next;
     else {
       try {
-        cur = fs.realpathSync(next);
+        cur = fs.realpathSync.native(next);
       } catch {
         if (lexists(next)) return undefined;
         cur = next;
@@ -6558,7 +6747,7 @@ const HOOK_MANAGER_NAME = new RegExp(`^(${literal(HOOK_MANAGER_FILES)})$`);
 const OPENCODE_NAME = new RegExp(`^(${literal(OPENCODE_PROJECT_FILES)})$`);
 // Every name a write asks about, wherever it appears in a path: `.git`, opencode's project files and
 // the hook managers' files.
-const PROTECTED_NAMES = [".git", ...OPENCODE_PROJECT_FILES, ...HOOK_MANAGER_FILES];
+const PROTECTED_NAMES = [".git", ".hg", ...OPENCODE_PROJECT_FILES, ...HOOK_MANAGER_FILES];
 
 // Files the sandbox keeps read-only for shell commands; the edit tool must not be a way around.
 function protectedFile(guard: Guard, session: SessionState, target: string, scan: Scan): string | undefined {
@@ -6567,6 +6756,8 @@ function protectedFile(guard: Guard, session: SessionState, target: string, scan
   // `.opencode/` asks, wherever it leads).
   const parts = [...path.resolve(target).split("/"), ...p.split("/")];
   if (parts.includes(".git")) return "changes a file inside a git directory (hooks and config run code)";
+  // (Round 46, Sol: and a Mercurial one, whose hooks opencode's own hg runs.)
+  if (parts.includes(".hg")) return "changes a file inside a Mercurial directory (hooks and config run code, and opencode runs hg itself)";
   if (parts.some((part) => OPENCODE_NAME.test(part))) return "changes opencode's project-level config, which opencode loads without asking";
   if (parts.some((part) => HOOK_MANAGER_NAME.test(part))) return "changes a hook manager's files, which git hooks run";
   const roots = projectRoots(session, scan);

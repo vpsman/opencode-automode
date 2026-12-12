@@ -245,6 +245,9 @@ export interface Matcher {
   // install`), for deny, ask and classify. Set on compiled patterns; a matcher without it is
   // tested on exactly the raw text, then the unwrapped one.
   byName?: boolean;
+  // Tested, as an allow, on the words with a blank inside one of them held apart (`allowedBy`).
+  // Set on compiled patterns; the guard's own matchers take the words joined by blanks.
+  apart?: boolean;
 }
 export type UserRules = Record<Action, Matcher[]>;
 
@@ -259,7 +262,7 @@ export function compilePattern(pattern: string): Matcher {
     const body = (open ? words.slice(0, -2) : words).split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
     re = new RegExp(`^${body}${open ? "( .*)?" : ""}$`, "s");
   }
-  return { source: pattern, test: (text) => re.test(text), byName: true };
+  return { source: pattern, test: (text) => re.test(text), byName: true, apart: true };
 }
 
 export function compileRules(rules: Partial<Record<Action, string[]>>): UserRules {
@@ -285,10 +288,18 @@ function userVerdict(argv: string[], rules: UserRules): Verdict | undefined {
   return allowedBy(argv, rules.allow) ? ALLOW : undefined;
 }
 
+// (Council project review 10, round 41, Sol: an allow pattern is text over the words joined by
+// spaces, so one word with a space in it, a program named `cat helper`, read as `cat *`. For a
+// pattern a space inside a word stands as NUL, which no argument holds: `*` still takes it, a
+// space in the pattern does not.)
+const joined = (argv: string[], apart: boolean) => (apart ? argv.map((w) => w.replace(/\s/g, "\0")) : argv).join(" ");
 function allowedBy(argv: string[], allow: Matcher[]): boolean {
-  const raw = argv.join(" ");
-  const plain = unwrap(argv, SAME_PROGRAM_WRAPPERS).join(" ");
-  return allow.some((m) => m.test(raw) || (plain !== "" && m.test(plain)));
+  const inner = unwrap(argv, SAME_PROGRAM_WRAPPERS);
+  return allow.some((m) => {
+    const apart = !!m.apart;
+    const plain = joined(inner, apart);
+    return m.test(joined(argv, apart)) || (plain !== "" && m.test(plain));
+  });
 }
 
 // Absolute path for a shell word, or undefined when it cannot be known (variable, ~user,
@@ -867,7 +878,7 @@ function movedDirs(name: string, args: string[], scope: Scope): { dirs: string[]
   if (!args.some((a) => /^(-C|--directory)/.test(a) || (name === "tar" && /^-[A-Za-z]*C[A-Za-z]*$/.test(a)))) return out;
   let at: string;
   try {
-    at = fs.realpathSync(scope.cwd);
+    at = fs.realpathSync.native(scope.cwd);
   } catch {
     out.unplaced = true;
     return out;
@@ -890,7 +901,7 @@ function movedDirs(name: string, args: string[], scope: Scope): { dirs: string[]
       at = path.join(at, part);
       if (isSymlinkAt(at)) {
         try {
-          at = fs.realpathSync(at);
+          at = fs.realpathSync.native(at);
         } catch {
           out.unplaced = true;
           return;
@@ -3270,6 +3281,7 @@ export function psEnvironments(args: string[], here = true): boolean {
   // command's name).
   let unixFlags = "";
   let forest = false;
+  let context = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a.startsWith("--")) {
@@ -3278,6 +3290,7 @@ export function psEnvironments(args: string[], here = true): boolean {
       const value = cut >= 0 ? a.slice(cut + 1) : PS_LONG_VALUED.test(head) ? args[++i] : undefined;
       if (head === "--format" && value !== undefined) formats.push(value);
       if (head === "--forest") forest = true;
+      if (head === "--context") context = true;
       continue;
     }
     const unix = a.startsWith("-");
@@ -3314,6 +3327,11 @@ export function psEnvironments(args: string[], here = true): boolean {
   // `-T` beside `-m` or `-L`.)
   const threads = ["T", "L", "m"].filter((l) => unixFlags.includes(l));
   if ((threads.length && (forest || unixFlags.includes("H"))) || threads.length > 1) again = true;
+  // (Council project review 10, Sol: an explicit format beside a standard format or a format
+  // modifier, `-efo args`, `-ef -o pid`, `-l --format pid`, is "conflicting format options" in
+  // process_sf_options, and procps-ng 4.0.4 reads the words again as BSD ones. The UNIX letters
+  // that set one are F, M, P, Z, c, f, j, l, y and z; `--context` sets one too.)
+  if (formats.length && (/[FMPZcfjlyz]/.test(unixFlags) || context)) again = true;
   if (unixE && again) return true;
   // (Round 44, Opus: read again as BSD, `-u` in `ps -xu -e` takes no value, so `-e` is BSD `e`.)
   if (again) {
@@ -3446,7 +3464,12 @@ export function compressorReading(name: string, args: string[]) {
     }
     return undefined;
   };
-  return { operands, outputs: reads ? [] : outputs, decompress, reads, prints, inPlace: !(stdout || reads) && (!outputs.length || removes), family: table.family, unnamed, outputName };
+  // (Council project review 10, round 33, Sol: what a compression names its output, the input and
+  // a suffix: `-S`'s, or each the family may add by its format (zstd `--format=gzip` writes
+  // `.gz`). Read wide: every one, whichever option is last.)
+  const COMPRESSED_SUFFIXES: Record<string, string[]> = { gzip: [".gz"], xz: [".xz", ".lzma", ".lz"], zstd: [".zst", ".gz", ".xz", ".lzma", ".lz4"], bzip2: [".bz2"] };
+  const compressedNames = (input: string) => [...new Set([...suffixes, ...(COMPRESSED_SUFFIXES[table.family] ?? [])])].filter(Boolean).map((s) => input + s);
+  return { operands, outputs: reads ? [] : outputs, decompress, reads, prints, inPlace: !(stdout || reads) && (!outputs.length || removes), family: table.family, unnamed, outputName, compressedNames };
 }
 
 // A copy that copies nothing (round 45, Sol and Opus): an rsync dry run, listing or single
@@ -3870,6 +3893,10 @@ export function yqReading(args: string[]): YqReading {
   // yq's `load`, `load_str`, `load_props`, `load_base64`, `load_xml` read files from the expression
   // (project review 3, round 14, Opus, Neon), and `eval(...)` evaluates a built expression (round 15, Neon).
   if ((nullInput ? ops : ops.slice(0, 1)).some((o) => /\b(?:load(?:_\w+)?|eval)\s*\(/.test(o))) plain = false;
+  // yq takes a first operand ending in `.yq` for a file of the expression, as `--from-file` names
+  // one (cmd/utils.go, processArgs), and the check does not read that file (council project
+  // review 10, Opus: `yq q.yq d.yaml` with `load_str(".env")` in q.yq).
+  if (ops.length && /\.yq$/.test(ops[0])) plain = false;
   const files = inPlace ? (ops.length === 1 ? ops : ops.slice(1)) : ops.slice(1);
   return { plain, inPlace, nullInput, operands: ops, files, ...(op0Index !== undefined ? { op0Index } : {}) };
 }
@@ -3948,6 +3975,15 @@ export interface CopyReading {
   keepsLinks: boolean;
   installDir: boolean;
   exchange: boolean;
+  // cp's `--parents` and a copy that follows links (`-L`, `--dereference`), read as the tool
+  // reads its options: a `--` that is an option's value (`-S --`) ends nothing (council project
+  // review 10, Sol, round 9).
+  parents: boolean;
+  dereferences: boolean;
+  // A backup of what a destination held (`-b`, `--backup[=CONTROL]`, `-S`/`--suffix`, which
+  // coreutils also takes as asking for backups): it is renamed first, a link among it as a link
+  // (council project review 10, round 29, Opus).
+  backups: boolean;
   unknown?: string;
 }
 export function copyReading(cmd: string, args: string[]): CopyReading {
@@ -3962,6 +3998,8 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
   let preserveLinks = false;
   let installDir = false;
   let exchange = false;
+  let parents = false;
+  let backups = false;
   let unknown: string | undefined;
   let ended = false;
   const names = Object.keys(spec.long);
@@ -3990,6 +4028,7 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
       if (kind === "value") {
         const val = attached ?? args[++i] ?? "";
         if (full === "target-directory") targets.push(val);
+        else if (full === "suffix") backups = true;
       } else if (kind === "flag") {
         if (attached !== undefined) unknown ??= w;
         if (full === "recursive") recursive = true;
@@ -4000,14 +4039,20 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
         } else if (full === "no-dereference") {
           noDeref = true;
           deref = false;
-        } else if (full === "dereference") {
+        } else if (full === "dereference" || (cmd === "ln" && full === "logical")) {
           deref = true;
           noDeref = false;
+        } else if (cmd === "ln" && full === "physical") {
+          // (ln's long spellings of `-L` and `-P`, council project review 10, round 31.)
+          deref = false;
+          noDeref = true;
         } else if (full === "link") link = true;
         else if (full === "symbolic" || full === "symbolic-link") symbolic = true;
         else if (full === "directory") installDir = true;
         else if (full === "exchange") exchange = true;
+        else if (full === "parents") parents = true;
       } else if (kind === "optional") {
+        if (full === "backup") backups = true;
         if (full === "preserve" && attached !== undefined && attached.split(",").some((v) => v === "links" || v === "all")) preserveLinks = true;
       }
       continue;
@@ -4018,6 +4063,7 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
       if (spec.values.includes(c)) {
         const val = rest || (args[++i] ?? "");
         if (c === "t") targets.push(val);
+        else if (c === "S") backups = true;
         break;
       }
       if (spec.flags.includes(c)) {
@@ -4035,6 +4081,7 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
           noDeref = false;
         } else if (c === "l") link = true;
         else if (c === "s") symbolic = true;
+        else if (c === "b") backups = true;
       } else {
         unknown ??= `-${c}`;
         break;
@@ -4051,6 +4098,9 @@ export function copyReading(cmd: string, args: string[]): CopyReading {
     keepsLinks: cmd === "cp" && (noDeref || preserveLinks || (recursive && !deref)),
     installDir: cmd === "install" && installDir,
     exchange: cmd === "mv" && exchange,
+    parents: cmd === "cp" && parents,
+    dereferences: deref,
+    backups,
     ...(unknown ? { unknown } : {}),
   };
 }
@@ -4228,7 +4278,7 @@ function writeTargets(cmd: string, args: string[], scope: Scope, literalInput = 
   // (Round 11, Opus: a patch place as the kernel walks it, `-dext/..`.)
   for (const v of places) {
     const w = walked(v, scope);
-    if (w && protectedPlace(w, scope)) return piAsk(`${cmd} changes opencode's own files (config, AGENTS.md, CLAUDE.md, a hook manager's, .git): ${v}`);
+    if (w && protectedPlace(w, scope)) return piAsk(`${cmd} changes opencode's own files (config, AGENTS.md, CLAUDE.md, a hook manager's, .git, .hg): ${v}`);
     if (w && !isLocal(w, scope)) return outside(`${cmd} writes outside the working directory: ${v}`, w);
   }
   for (const t of [...targets, ...places.filter((v) => /[/~]/.test(v) || v.startsWith(".") || (!!resolveWord(v, scope) && fs.existsSync(resolveWord(v, scope)!)))]) {
@@ -5531,18 +5581,8 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   if (name === "ldd" && args.some((a) => !a.startsWith("-") && (/(^|\/)\.\.(\/|$)/.test(a) || !/^\/(usr\/)?(s?bin|lib(32|64|x32)?)\/[\w.+-]+(\/[\w.+-]+)*$/.test(a)))) return worst(verdict, classify("ldd on a program outside the system's directories, which it may run"));
   // Files written by an option (round 39, Mythos): held to the write test.
   // Long options by any prefix the tool takes (round 40, Mythos: `--cursor-fil=`).
-  const optionWrites: Record<string, { short: RegExp; long: string[] }> = { journalctl: { short: /^$/, long: ["cursor-file"] }, zip: { short: /^-(O|b)$/, long: ["out", "temp-path"] }, docker: { short: /^$/, long: ["iidfile", "metadata-file"] } };
-  if (Object.hasOwn(optionWrites, name)) {
-    const table = optionWrites[name];
-    const named = args.flatMap((a, k) => {
-      const eq = a.indexOf("=");
-      const head = eq > 0 ? a.slice(0, eq) : a;
-      const isLong = head.startsWith("--") && head.length >= 4 && table.long.some((o) => longIs(head, o));
-      if (eq > 0 && isLong) return [a.slice(eq + 1)];
-      if (isLong || table.short.test(a)) return [args[k + 1] ?? ""];
-      const attached = name === "zip" ? /^-(O|b)(.+)$/.exec(a) : null;
-      return attached ? [attached[2]] : [];
-    });
+  const named = optionWrittenFiles(name, args);
+  if (named) {
     if (named.some((f) => /(^|\/)\.git(\/|$)/.test(resolveWord(f, scope) ?? f))) return worst(verdict, ask(`${name} writes a file in a .git directory`));
     if (named.length) {
       const w = writeTargets("tee", ["--", ...named], scope);
@@ -5551,7 +5591,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   }
   // (Round 40, Mythos: ps prints other processes' environments with BSD `e` or `environ`.)
   // (Round 42, all four: read by position, psEnvironments.)
-  if (name === "ps" && psEnvironments(args)) return worst(verdict, ask("ps that prints other processes' environments"));
+  // (Council project review 10, round 41, Opus: firm, as `/proc/<pid>/environ` is: a saved
+  // `ps *` stood over a plain ask, and other processes' environments hold their keys.)
+  if (name === "ps" && psEnvironments(args)) return worst(verdict, criticalAsk("ps that prints other processes' environments"));
   // (setfacl --restore takes its paths from a file.)
   if (name === "setfacl" && args.some((a) => longIs(a, "restore") && a.split("=")[0].length >= 4)) return worst(verdict, classify("setfacl --restore changes the files a list names"));
   if (name === "nm" && args.some((a) => longIs(a, "plugin") && a.split("=")[0].length >= 4)) return worst(verdict, classify("nm --plugin loads a shared object"));
@@ -5823,6 +5865,9 @@ function commandRead(cmd: Simple, scope: Scope, depth: number): Verdict {
   }
   if (name === "yq") {
     const yq = yqReading(args);
+    // A glob for the first operand may match a file ending in `.yq`, which yq reads as the
+    // expression (yqReading; council project review 10).
+    if (yq.op0Index !== undefined && cmd.glob?.[offset + 1 + yq.op0Index]) return worst(verdict, ask(`yq with a glob for its expression (${yq.operands[0]}), which may name a file of the expression`));
     if (yq.inPlace) {
       let targets = yq.files;
       // mikefarah yq v4 treats an existing non-directory first operand as an input file (expression
@@ -6329,7 +6374,7 @@ function walked(raw: string, scope: Scope): string | undefined {
     }
     at = path.join(at, c);
     try {
-      at = fs.realpathSync(at);
+      at = fs.realpathSync.native(at);
     } catch {
       // Not there (yet): the rest is joined as written.
     }
@@ -6407,7 +6452,7 @@ const isSymlinkAt = (p: string) => {
 export function walkCrossesLink(from: string, value: string): boolean | undefined {
   let walkAt: string;
   try {
-    walkAt = value.startsWith("/") ? "/" : fs.realpathSync(from);
+    walkAt = value.startsWith("/") ? "/" : fs.realpathSync.native(from);
   } catch {
     return undefined;
   }
@@ -7276,7 +7321,7 @@ function projectLinkOut(root: string, scope: Scope): string | undefined {
         } catch {}
         let real: string | undefined;
         try {
-          real = fs.realpathSync(p);
+          real = fs.realpathSync.native(p);
         } catch {}
         // (Round 277, Opus: any link out counts, whatever it holds: pytest runs `test*.txt` doctests and reads its
         // config through links too.)
@@ -7338,7 +7383,7 @@ function defaultFileAbove(scope: Scope, npmConfigReader: boolean): Verdict | und
     }
     let real: string;
     try {
-      real = fs.realpathSync(p);
+      real = fs.realpathSync.native(p);
     } catch {
       if (named) unread ??= `${p}, a link that does not resolve`;
       return undefined;
@@ -7458,8 +7503,20 @@ const gitSafeEnv = (): NodeJS.ProcessEnv => {
   for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_INDEX_FILE", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_EDITOR"]) delete env[name];
   return env;
 };
+// Council project review 10, round 22 (Opus): the plugin's own git, as sandbox.ts runs it
+// (gitEnv: PATH without an entry a call can write, the loader's lists cleaned, every variable that
+// moves git elsewhere dropped; gitArgs: hooks, fsmonitor and signatures off). sandbox.ts hands it
+// over when it loads (it imports this file); a check run without it (this file's own tests) keeps
+// the settings above.
+let pluginGit: { env: () => NodeJS.ProcessEnv; args: (args: string[]) => string[] } | undefined;
+export function setPluginGit(git: { env: () => NodeJS.ProcessEnv; args: (args: string[]) => string[] }): void {
+  pluginGit = git;
+}
 const gitSafeRun = (dir: string, args: string[], input = ""): string | undefined => {
-  const r = spawnSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat", "-C", dir, ...args], { input, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"], timeout: 3000, env: gitSafeEnv() });
+  const env = pluginGit ? { ...pluginGit.env(), GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1" } : gitSafeEnv();
+  if (pluginGit) delete env.GIT_INDEX_FILE;
+  const argv = pluginGit ? pluginGit.args(["-C", dir, ...args]) : ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat", "-C", dir, ...args];
+  const r = spawnSync("git", argv, { input, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"], timeout: 3000, env });
   return r.status === 0 || typeof r.stdout === "string" ? r.stdout : undefined;
 };
 function plainIgnoreFile(p: string): boolean {
@@ -7502,7 +7559,7 @@ function gitIgnoreVerdict(p: string, memo: Map<string, RepoFacts> = new Map()): 
   // through a link into another repository borrows nothing.)
   let key: string | undefined;
   try {
-    for (let d = fs.realpathSync(dir); ; d = path.dirname(d)) {
+    for (let d = fs.realpathSync.native(dir); ; d = path.dirname(d)) {
       try {
         fs.lstatSync(path.join(d, ".git"));
         key = d;
@@ -7522,7 +7579,7 @@ function gitIgnoreVerdict(p: string, memo: Map<string, RepoFacts> = new Map()): 
   if (!top) return undefined;
   let same = false;
   try {
-    same = nearest !== undefined && fs.realpathSync(nearest) === fs.realpathSync(top);
+    same = nearest !== undefined && fs.realpathSync.native(nearest) === fs.realpathSync.native(top);
   } catch {}
   if (!same) return undefined;
   if (source === ".git/info/exclude" && !isDirAt(path.join(top, ".git"))) return undefined;
@@ -7533,7 +7590,7 @@ function gitIgnoreVerdict(p: string, memo: Map<string, RepoFacts> = new Map()): 
   if (source !== ".git/info/exclude") {
     let inside = false;
     try {
-      inside = within(fs.realpathSync(dir), path.join(fs.realpathSync(top), path.dirname(source)));
+      inside = within(fs.realpathSync.native(dir), path.join(fs.realpathSync.native(top), path.dirname(source)));
     } catch {}
     if (!inside) return undefined;
   }
@@ -7629,7 +7686,7 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: fa
           }
           let real: string | undefined;
           try {
-            real = fs.realpathSync(p);
+            real = fs.realpathSync.native(p);
           } catch {
             above ??= `${p}, a link that does not resolve`;
             continue;
@@ -7655,7 +7712,7 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: fa
   for (const d of stack) {
     let real = d;
     try {
-      real = fs.realpathSync(d);
+      real = fs.realpathSync.native(d);
     } catch {}
     if (seen.has(real)) continue;
     seen.add(real);
@@ -7691,7 +7748,7 @@ function disguisedCredentialIn(scope: Scope, starts: string[] = [], searcher: fa
         if (walk === "proc") return { unread: `${path.relative(top, p) || e.name}, a link through another process's place in /proc` };
         let real: string | undefined;
         try {
-          real = fs.realpathSync(p);
+          real = fs.realpathSync.native(p);
         } catch {
           // (Round 52, Opus: as review 7's round 279 for the runners, a link that does not resolve here may for the tool,
           // or once the call has run; but Emacs's lock link, `.#name`, which it keeps beside every file it edits.)
@@ -7760,7 +7817,7 @@ function passedOverUnder(dir: string): string | undefined {
     const d = stack.pop()!;
     let real: string;
     try {
-      real = fs.realpathSync(d);
+      real = fs.realpathSync.native(d);
     } catch {
       continue;
     }
@@ -7814,7 +7871,7 @@ function passedOverDirsUnder(dir: string, goSkips = true): string[] | undefined 
     const d = stack.pop()!;
     let real: string;
     try {
-      real = fs.realpathSync(d);
+      real = fs.realpathSync.native(d);
     } catch {
       continue;
     }
@@ -8109,17 +8166,17 @@ function npmConfigRisk(cwd: string | undefined, keyRe: RegExp, envRe: RegExp): {
   for (const dir of (process.env.PATH ?? "").split(":")) {
     if (!dir.startsWith("/")) continue;
     try {
-      files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "node"))), "..", "etc", "npmrc"));
+      files.push(path.resolve(path.dirname(fs.realpathSync.native(`${dir.replace(/\/+$/, "")}/node`)), "..", "etc", "npmrc"));
     } catch {}
     try {
-      files.push(path.resolve(path.dirname(fs.realpathSync(path.join(dir, "npm"))), "..", "npmrc"));
+      files.push(path.resolve(path.dirname(fs.realpathSync.native(`${dir.replace(/\/+$/, "")}/npm`)), "..", "npmrc"));
     } catch {}
   }
   const readOne = (f: string): boolean => {
     // (Review 8, round 91, Sol: a config file that is a link to a credential, `$PREFIX/etc/npmrc -> server.key`, is
     // printed in npm's unknown-config warnings: an ask.)
     try {
-      if (secret === undefined && fs.lstatSync(f).isSymbolicLink() && isSecretPath(fs.realpathSync(f))) secret = `${f}, a link to a credential`;
+      if (secret === undefined && fs.lstatSync(f).isSymbolicLink() && isSecretPath(fs.realpathSync.native(f))) secret = `${f}, a link to a credential`;
     } catch {}
     const keys = npmrcKeys(f);
     // (Review 8, round 91, Opus: and one naming another config that is a credential, `userconfig=certs/server.key`,
@@ -8132,7 +8189,7 @@ function npmConfigRisk(cwd: string | undefined, keyRe: RegExp, envRe: RegExp): {
           for (const at of [path.resolve(path.dirname(f), v), path.resolve(cwd ?? path.dirname(f), v)]) {
             let real = at;
             try {
-              real = fs.realpathSync(at);
+              real = fs.realpathSync.native(at);
             } catch {}
             if (secret === undefined && (isSecretPath(at) || isSecretPath(real))) secret = `${f}, which names ${v}, a credential`;
           }
@@ -8218,7 +8275,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
         if (linked) {
           let real: string | undefined;
           try {
-            real = fs.realpathSync(file);
+            real = fs.realpathSync.native(file);
           } catch {}
           if (real !== undefined && isSecretPath(real)) return criticalAsk(`npm reads ${file}, a link to a credential`);
           return classify(`npm reads ${file}, a link`);
@@ -8292,7 +8349,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
             for (const c of [dir, ...inits]) {
               let out = false;
               try {
-                out = fs.lstatSync(path.resolve(scope.cwd, c)).isSymbolicLink() || !isLocal(fs.realpathSync(path.resolve(scope.cwd, c)), scope);
+                out = fs.lstatSync(path.resolve(scope.cwd, c)).isSymbolicLink() || !isLocal(fs.realpathSync.native(path.resolve(scope.cwd, c)), scope);
               } catch {}
               if (out) return classify(`${name} imports the package ${dir} for ${a}, through ${c}, a link or a place outside the project`);
             }
@@ -8335,7 +8392,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
       try {
         // (Round 279, Opus: the link test first, so a dangling named link counts too.)
         out = fs.lstatSync(p.replace(/\/+$/, "")).isSymbolicLink();
-        const real = fs.realpathSync(p);
+        const real = fs.realpathSync.native(p);
         out ||= !isLocal(real, scope) && real !== "/dev/null" && !systemPlace(real);
       } catch {}
       if (out) return classify(`${name} collects from ${d}, a link or a place outside the project`);
@@ -8371,7 +8428,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
           const p = path.resolve(scope.cwd, rel);
           let link = false;
           try {
-            link = fs.lstatSync(p).isSymbolicLink() || !isLocal(fs.realpathSync(p), scope);
+            link = fs.lstatSync(p).isSymbolicLink() || !isLocal(fs.realpathSync.native(p), scope);
           } catch {}
           if (link) return classify(`${name} imports ${mod}, through ${rel}, a link or a place outside the project`);
         }
@@ -9001,7 +9058,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
               if (e.isSymbolicLink()) {
                 let real: string | undefined;
                 try {
-                  real = fs.realpathSync(p);
+                  real = fs.realpathSync.native(p);
                 } catch {}
                 if (real === undefined) return classify(`${name} loads ${what}, which holds ${p}, a link that does not resolve`);
                 if (isSecretPath(real) || isGuarded(real, scope)) return criticalAsk(`${name} reads a credential file: ${p}`);
@@ -9037,7 +9094,7 @@ function projectToolPlaces(name: string, args: string[], scope: Scope, dyn: (k: 
             if (!exists(pkg)) continue;
             let real: string | undefined;
             try {
-              real = fs.realpathSync(pkg);
+              real = fs.realpathSync.native(pkg);
             } catch {}
             if (real === undefined || !isLocal(real, scope) || (inTmp(real) && !(scope.root && within(real, scope.root)) && originOf(real, scope) === undefined)) {
               verdict ??= classify(`${name} loads ${bare} from ${pkg}, outside the project or a link that does not resolve`);
@@ -9129,3 +9186,23 @@ export function bare(...tables: object[]): void {
   for (const t of tables) strip(t);
 }
 bare(SUBCOMMANDS, DOCKER_GROUPS, ASK_BY_DEFAULT, ALWAYS_ASK, WRITERS, RUNNERS, LEAD_OPTIONS, RUNNER_OPTIONS, WRAPPER_OPTIONS, COMPRESSORS, DOWNLOAD_FILES, COPY_SPEC);
+
+// Files written by an option (round 39, Mythos), for the rules' write test and for the call's own
+// record of what it writes (guard.ts writesOf; council project review 10, round 22, Sol: a build
+// after `journalctl --cursor-file=x` in the same call ran as if nothing were written). Long
+// options by any prefix the tool takes (round 40, Mythos: `--cursor-fil=`). Undefined for a
+// program with no such option.
+const OPTION_WRITES: Record<string, { short: RegExp; long: string[] }> = { journalctl: { short: /^$/, long: ["cursor-file"] }, zip: { short: /^-(O|b)$/, long: ["out", "temp-path"] }, docker: { short: /^$/, long: ["iidfile", "metadata-file"] } };
+export function optionWrittenFiles(name: string, args: string[]): string[] | undefined {
+  if (!Object.hasOwn(OPTION_WRITES, name)) return undefined;
+  const table = OPTION_WRITES[name];
+  return args.flatMap((a, k) => {
+    const eq = a.indexOf("=");
+    const head = eq > 0 ? a.slice(0, eq) : a;
+    const isLong = head.startsWith("--") && head.length >= 4 && table.long.some((o) => longIs(head, o));
+    if (eq > 0 && isLong) return [a.slice(eq + 1)];
+    if (isLong || table.short.test(a)) return [args[k + 1] ?? ""];
+    const attached = name === "zip" ? /^-(O|b)(.+)$/.exec(a) : null;
+    return attached ? [attached[2]] : [];
+  });
+}

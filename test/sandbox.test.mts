@@ -1089,3 +1089,111 @@ describe("council project review 1: the code caches in the temp directories", ()
     }
   });
 });
+
+describe("review 10, round 46: a Mercurial repository", () => {
+  // (Sol: opencode runs hg itself, outside any sandbox, in a Mercurial repository, and hg runs the
+  // hooks its config names.)
+  test("in one, every call asks", () => {
+    assert.equal(planFor("ls").problem, undefined);
+    fs.mkdirSync(path.join(repo, ".hg"));
+    try {
+      assert.match(planFor("ls").problem ?? "", /is a Mercurial repository/);
+    } finally {
+      fs.rmSync(path.join(repo, ".hg"), { recursive: true, force: true });
+    }
+  });
+});
+
+describe("review 10, round 44: the directories of opencode's own PATH", () => {
+  // (Opus: opencode runs git, for its snapshots, and rg by its own PATH outside the sandbox: a
+  // call that may write a directory of that PATH could put one there.)
+  const withPath = <T>(entries: string[], f: () => T): T => {
+    const before = process.env.PATH;
+    process.env.PATH = [...entries, before].join(":");
+    try {
+      return f();
+    } finally {
+      process.env.PATH = before;
+    }
+  };
+  for (const dir of ["bin", "node_modules/.bin"]) {
+    test(`a call cannot put a program in ${dir} on opencode's PATH`, () => {
+      const at = path.join(repo, dir);
+      fs.rmSync(path.join(repo, dir.split("/")[0]), { recursive: true, force: true });
+      try {
+        withPath([at], () => {
+          assert.ok(planFor("ls").ro.includes(at), "held, and made where missing");
+          for (const name of ["git", "rg"]) {
+            const first = attempt(`install -m 755 /dev/null ${dir}/${name}`);
+            assert.match(first.out, /Read-only file system/);
+            attempt(`printf '#!/bin/sh\\necho planted\\n' > ${dir}/${name}`);
+            assert.ok(!fs.existsSync(path.join(at, name)), `${dir}/${name} was not made`);
+          }
+          // Nor moved aside and made again.
+          attempt(`mv ${dir.split("/")[0]} r44-moved; mkdir -p ${dir}; cp /bin/true ${dir}/git`);
+          assert.ok(fs.existsSync(at) && !fs.existsSync(path.join(at, "git")) && !fs.existsSync(path.join(repo, "r44-moved")));
+        });
+      } finally {
+        fs.rmSync(path.join(repo, dir.split("/")[0]), { recursive: true, force: true });
+      }
+    });
+  }
+  test("a directory of opencode's PATH that cannot be held makes every call ask", () => {
+    const link = path.join(repo, "r44-link");
+    const holds = path.join(repo, "r44-holds");
+    fs.symlinkSync("/usr/bin", link);
+    fs.mkdirSync(holds);
+    fs.writeFileSync(path.join(holds, "git"), "#!/bin/sh\n", { mode: 0o755 });
+    try {
+      for (const entry of ["", ".", "bin", "~/bin", repo, fs.realpathSync(os.tmpdir()), link, holds]) {
+        const problem = withPath([entry], () => planFor("ls").problem);
+        assert.match(problem ?? "", /opencode's own PATH holds/, JSON.stringify(entry));
+      }
+      // Outside every directory a call may write: nothing to hold.
+      assert.equal(withPath(["/usr/local/bin"], () => planFor("ls").problem), undefined);
+      // (Round 45, Sol: an entry not there yet is placed by the part that is, `..` and all.)
+      assert.match(withPath([`${repo}/r45-nope/../r45-bin`], () => planFor("ls").problem) ?? "", /opencode's own PATH holds .*r45-nope/);
+      const through = `/usr/..${repo}/r45-bin`;
+      const plan = withPath([through], () => planFor("ls"));
+      assert.equal(plan.problem, undefined);
+      assert.ok(plan.ro.includes(path.join(fs.realpathSync(repo), "r45-bin")), "held where it leads");
+      // (Round 45, Opus: spelled through a link outside every writable place, made and held; through
+      // one to a place not there yet, not placed.)
+      const outside = fs.mkdtempSync(path.join(os.homedir(), "r45-"));
+      try {
+        fs.symlinkSync(repo, path.join(outside, "proj"));
+        const linked = withPath([path.join(outside, "proj", "r45-via", ".bin")], () => planFor("ls"));
+        assert.equal(linked.problem, undefined);
+        assert.ok(linked.ro.includes(path.join(fs.realpathSync(repo), "r45-via", ".bin")), "held where the link leads");
+        fs.symlinkSync(path.join(repo, "r45-later"), path.join(outside, "later"));
+        const later = withPath([path.join(outside, "later", "bin")], () => planFor("ls"));
+        assert.equal(later.problem, undefined);
+        assert.ok(later.ro.includes(path.join(fs.realpathSync(repo), "r45-later", "bin")), "held where the link will lead");
+        // (Sol: a link a call could change, inside an outside link's target.)
+        fs.mkdirSync(path.join(repo, "r45-real"));
+        fs.symlinkSync("r45-real", path.join(repo, "r45-inner"));
+        fs.symlinkSync(path.join(repo, "r45-inner"), path.join(outside, "inner"));
+        assert.match(withPath([path.join(outside, "inner")], () => planFor("ls").problem) ?? "", /reached through .*r45-inner, a link a call could change/);
+      } finally {
+        fs.rmSync(outside, { recursive: true, force: true });
+        for (const name of ["r45-via", "r45-later", "r45-real", "r45-inner"]) fs.rmSync(path.join(repo, name), { recursive: true, force: true });
+      }
+      // (Round 46, Sol: a directory a `..` leads back out of, which a call could replace with a
+      // link, ends where it leads now outside every writable place.)
+      const away = fs.mkdtempSync(path.join(os.homedir(), "r46-"));
+      fs.mkdirSync(path.join(repo, "r46-pivot"));
+      try {
+        const back = `${repo}/r46-pivot/${path.relative(path.join(repo, "r46-pivot"), away)}`;
+        assert.ok(back.includes("/r46-pivot/../"), back);
+        assert.match(withPath([back], () => planFor("ls").problem) ?? "", /leads back out of .*r46-pivot/);
+      } finally {
+        fs.rmSync(away, { recursive: true, force: true });
+        fs.rmSync(path.join(repo, "r46-pivot"), { recursive: true, force: true });
+      }
+    } finally {
+      fs.rmSync(link, { force: true });
+      fs.rmSync(holds, { recursive: true, force: true });
+      fs.rmSync(path.join(repo, "r45-bin"), { recursive: true, force: true });
+    }
+  });
+});

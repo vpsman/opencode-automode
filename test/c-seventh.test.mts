@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import * as d from "../decide.ts";
 import { compileRules } from "../rules.ts";
 import { DEFAULT_CLASSIFIER } from "../kev.ts";
-import { discover, envKept, envStringProblem, plan, type Plan } from "../sandbox.ts";
+import { discover, envKept, envStringProblem, plan, workTreeSubmodules, type Plan } from "../sandbox.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const WRAPPER = path.join(ROOT, "sandbox", "bin", "bash");
@@ -476,6 +476,72 @@ test("r4 21: a hook manager's directory the plan made in a work tree does not pa
     assert.match(d.gitTampered(session) ?? "", /\.husky appeared/);
   }));
 
+test("review 10, round 47: a .hg that appears at the work tree or above it is named", () =>
+  fixture(async (r, g, session) => {
+    // (Opus: an archive can drop one in under a name no command line shows, and opencode then runs
+    // hg there itself, outside the sandbox, at a new session's project lookup.)
+    commit(r);
+    d.projectRoots(session);
+    assert.equal(d.gitTampered(session), undefined);
+    write(path.join(r, ".hg", "hgrc"), "[hooks]\n");
+    assert.match(d.gitTampered(session) ?? "", /\.hg appeared \(opencode runs hg there itself/);
+  }));
+
+test("round 48: leave existing .hg alone and never move a repository in a replacement parent", () =>
+  fixture((r, g, session) => {
+    const marker = path.join(r, ".hg");
+    fs.mkdirSync(marker);
+    const existing = d.watchHg(session, []);
+    try {
+      assert.equal(d.quarantineHg(session, existing), undefined);
+    } finally {
+      d.closeHgWatch(existing);
+    }
+    fs.rmdirSync(marker);
+    const watch = d.watchHg(session, []);
+    try {
+      const fd = watch.get(r)!;
+      assert.ok(fs.fstatSync(fd).isDirectory());
+      fs.rmSync(r, { recursive: true });
+      fs.mkdirSync(marker, { recursive: true });
+      assert.match(d.quarantineHg(session, watch) ?? "", /parent directory changed/);
+      assert.ok(fs.statSync(marker).isDirectory());
+      d.closeHgWatch(watch);
+      assert.throws(() => fs.fstatSync(fd), { code: "EBADF" });
+    } finally {
+      d.closeHgWatch(watch);
+    }
+  }));
+
+test("round 48: a later check moves a new .hg link itself, leaving its target intact", () =>
+  fixture((r, g, session) => {
+    const watch = d.watchHg(session, []);
+    try {
+      assert.equal(d.quarantineHg(session, watch), undefined);
+      const target = r + "-existing";
+      fs.mkdirSync(target);
+      fs.symlinkSync(target, path.join(r, ".hg"));
+      assert.match(d.quarantineHg(session, watch) ?? "", /\.hg appeared and was moved to/);
+      const saved = fs.readdirSync(r).find((name) => name.startsWith("automode-quarantine-hg-"));
+      assert.ok(saved);
+      assert.equal(fs.readlinkSync(path.join(r, saved)), target);
+      assert.ok(fs.statSync(target).isDirectory());
+      assert.equal(d.quarantineHg(session, watch), undefined);
+    } finally {
+      d.closeHgWatch(watch);
+    }
+  }));
+
+test("round 50: an invalid descriptor does not prevent the rest of the watch closing", () =>
+  fixture((r) => {
+    const second = fs.openSync(r, "r");
+    const watch = new Map([["invalid", -1], ["second", second]]);
+    d.closeHgWatch(watch);
+    assert.equal(watch.size, 0);
+    assert.throws(() => fs.fstatSync(second), { code: "EBADF" });
+    d.closeHgWatch(watch);
+  }));
+
 // ---- 5. the remote git picks ----
 
 test("r4 12: where a tag has the branch's name, the branch's own remote settings are still the ones read", () =>
@@ -572,6 +638,42 @@ test("r4 21: a pull that updates a submodule whose .git file points outside modu
     }
     g("config", "submodule.recurse", "true");
     assert.equal(d.sandboxBreaks("git pull", r, session), undefined);
+  }));
+
+// Council project review 10, round 14 (Sol): git reads a `.git` file as `gitdir: ` at its first
+// byte and the rest with only line ends taken off (read_gitfile_gently): a space at the end is part
+// of the path. Trimmed, `lib` was taken for the work tree of `gitdirs/lib.git` beside it, so the
+// submodule checks read that repository's config and not the one git runs.
+test("review 10: a .git file is read as git reads it, a trailing space kept", () =>
+  fixture((r, g, session) => {
+    const upstream = `${r}-lib-upstream`;
+    execFileSync("git", ["init", "-q", "-b", "main", upstream]);
+    commit(upstream, "lib one");
+    commit(r);
+    fs.mkdirSync(path.join(r, "gitdirs"));
+    const spaced = path.join(r, "gitdirs", "lib.git ");
+    const plain = path.join(r, "gitdirs", "lib.git");
+    execFileSync("git", ["clone", "-q", `--separate-git-dir=${spaced}`, upstream, path.join(r, "lib")]);
+    g(...FILE, "submodule", "add", "-q", upstream, "lib");
+    g("commit", "-qm", "a submodule");
+    execFileSync("git", ["init", "-q", "--bare", plain]);
+    gitIn(plain, "config", "core.bare", "false");
+    assert.equal(fs.readFileSync(path.join(r, "lib", ".git"), "utf8"), `gitdir: ${spaced}\n`, "the fixture: a pointer with a space at the end");
+    assert.equal(gitIn(path.join(r, "lib"), "rev-parse", "--absolute-git-dir").replace(/\n$/, ""), spaced, "the fixture: git takes the spaced one");
+    d.projectRoots(session);
+    const found = workTreeSubmodules([r], session.snapshot?.inside.keys() ?? [], session.snapshot?.tops);
+    assert.equal(found.problem, undefined, found.problem);
+    assert.ok(found.dirs.includes(spaced), `${JSON.stringify(found.dirs)} holds ${spaced}`);
+    assert.ok(!found.dirs.includes(plain), `${JSON.stringify(found.dirs)} does not hold ${plain}`);
+    // A pointer git refuses (no space after the colon, or not on the first line) names nothing.
+    for (const text of [`gitdir:${plain}\n`, `\ngitdir: ${plain}\n`]) {
+      fs.writeFileSync(path.join(r, "lib", ".git"), text);
+      const again = new d.SessionState(r);
+      d.projectRoots(again);
+      const none = workTreeSubmodules([r], again.snapshot?.inside.keys() ?? [], again.snapshot?.tops);
+      assert.ok(!none.dirs.includes(plain), `${JSON.stringify(text)}: ${JSON.stringify(none.dirs)}`);
+      d.closeGitSnapshot(again);
+    }
   }));
 
 // A submodule kept in its own work tree (`lib/.git` a directory) that has a module of its own

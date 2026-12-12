@@ -16,7 +16,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { npmrcKeys, PROJECT_TOOLS, walkCrossesLink, compilerWordUnread, rustcWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
+import { npmrcKeys, optionWrittenFiles, PROJECT_TOOLS, walkCrossesLink, compilerWordUnread, rustcWordUnread, GIT_DASH_DASH, GIT_DASH_DASH_LONG, GIT_LOG_NO_CONTENT, gitOptionsEnd, bare, bashVerdict, compressorReading, copiesNothing, copyReading, DEV_TOOLS, findActions, printsOnly, READ_ONLY, sedBracketsClosed, sedReading, sortReading, sortRunsCompressor, fileVerdict, parse, readVerdict, rsyncReading, skippable, tarReading, twoOpOperands, within, yqReading, type Matcher, type Scope, type Simple } from "./rules.ts";
 import { gitArgs, gitEnv } from "./sandbox.ts";
 
 const HOME = os.homedir();
@@ -1515,6 +1515,56 @@ function gitConfigTouch(sub: string, rest: string[]): string | undefined {
   return undefined;
 }
 
+// Review 10 (Opus, round 6): a merge strategy that git does not build in is run as
+// `git merge-<name>`, which is an alias of that name or a `git-merge-<name>` program git finds on
+// PATH after its own directory. The name stays in `rebase-merge/strategy`, so the user's
+// `git rebase --continue` runs it again, outside the sandbox (tried with git 2.47: an alias and a
+// program on PATH both ran). A git-only call names one of git's own strategies or none.
+const GIT_STRATEGIES = new Set(["ort", "recursive", "resolve", "octopus", "ours", "subtree"]);
+const STRATEGY_TAKERS = new Set(["merge", "rebase", "pull", "cherry-pick", "revert"]);
+// cherry-pick and revert take only `--strategy`: their `-s` is `--signoff`.
+const STRATEGY_SHORT = new Set(["merge", "rebase", "pull"]);
+// Review 10 (Opus, round 7): the options ort and recursive take (`-X`, `--strategy-option`).
+// git hands each to the strategy as `--<option>`, and git's own `git-merge-resolve` passes them
+// on to `git read-tree` with the merge bases: `-s resolve -X index-output=<file>` has read-tree
+// write an index over <file> (tried with git 2.47), and a rebase keeps the option for the user's
+// `--continue`. One outside this list asks, and so does any given to resolve or octopus. (None
+// on the list is an option of read-tree, so a resolve that `pull.twohead` names gets nothing
+// from them.)
+const STRATEGY_OPTION = /^(ours|theirs|patience|histogram|ignore-space-change|ignore-all-space|ignore-space-at-eol|ignore-cr-at-eol|renormalize|no-renormalize|no-renames|find-renames(=[0-9]+%?)?|rename-threshold=[0-9]+%?|subtree(=[\w./-]*)?|diff-algorithm=(myers|minimal|patience|histogram))$/;
+// Whether the words name a strategy that is not one of git's own, or a strategy option that
+// does not stay inside ort or recursive. The long options count in any prefix git could take
+// for them (`--str`, `--strategy=x`, `--strategy-o`). A short word counts only as `-s <name>`,
+// `-s<name>`, `-X <option>` or `-X<option>`: any other that holds an `s` or an `X` (`-qs ours`,
+// `-qXours`) asks.
+export function strategyUnknown(sub: string, rest: string[], skip: Set<number> = new Set()): boolean {
+  if (!STRATEGY_TAKERS.has(sub)) return false;
+  const strategies: string[] = [];
+  const options: string[] = [];
+  for (let k = 0; k < rest.length; k++) {
+    const w = rest[k];
+    if (skip.has(k)) continue;
+    // (Round 8, Opus: every word, past a `--` too: one may be an option's value, `pull -o --`
+    // hands it to fetch and reads the `-s` after it. A real one is followed by revisions or
+    // paths only, where a word like these just asks.)
+    if (w === "--") continue;
+    if (w.startsWith("--")) {
+      const name = w.split("=")[0];
+      const value = w.includes("=") ? w.slice(w.indexOf("=") + 1) : rest[k + 1];
+      if (name.length >= 3 && "--strategy".startsWith(name)) strategies.push(value ?? "");
+      else if (name.length > "--strategy".length && "--strategy-option".startsWith(name)) options.push(value ?? "");
+      continue;
+    }
+    if (!/^-[^-]/.test(w)) continue;
+    if (w.startsWith("-X")) options.push(w === "-X" ? (rest[k + 1] ?? "") : w.slice(2));
+    else if (STRATEGY_SHORT.has(sub) && w.startsWith("-s")) strategies.push(w === "-s" ? (rest[k + 1] ?? "") : w.slice(2));
+    else if (w.includes("X") || (STRATEGY_SHORT.has(sub) && w.includes("s"))) return true;
+  }
+  if (strategies.some((s) => !GIT_STRATEGIES.has(s))) return true;
+  if (!options.length) return false;
+  return options.some((o) => !STRATEGY_OPTION.test(o)) || strategies.some((s) => s === "resolve" || s === "octopus");
+}
+
 // What one git call does that the rules allow by the subcommand's name alone.
 // `runs`: whether this git is a program that runs (see gitProblem); gitConfigTouch asks only then.
 function gitCallProblem(call: GitCall, exists?: (word: string) => boolean, more = false, runs = true): string | undefined {
@@ -1545,6 +1595,7 @@ function gitCallProblem(call: GitCall, exists?: (word: string) => boolean, more 
   const longOf = (w: string, names: string[]) => names.some((l) => w.split("=")[0].length > 4 && l.startsWith(w.split("=")[0]));
   const runners = sub === "rebase" ? ["--interactive", "--edit-todo", "--exec"] : sub === "difftool" ? ["--extcmd"] : [];
   if ((sub === "rebase" || sub === "difftool") && rest.some((w) => /^-[a-zA-Z]*[xi]/.test(w) || longOf(w, runners))) return `git ${sub} with -x or -i runs a command or an editor`;
+  if (strategyUnknown(sub, rest)) return `git ${sub} names a merge strategy git does not build in, or a strategy option ort and recursive do not take: git runs such a strategy as \`git merge-<name>\`, an alias or a program on PATH, and hands the options to it (git-merge-resolve hands them to read-tree)`;
   if (sub === "pull" && rest.some((w) => /^--rebase=(i|interactive)$/.test(w) || (longOf(w, ["--rebase"]) && /=(i|interactive)$/.test(w)))) return "git pull --rebase=interactive runs an editor";
   const keyed = GIT_KEYED_OPTIONS[sub] ?? [];
   const short = rest.find((w) => abbreviates(w, keyed) && !keyed.includes(w.split("=")[0]));
@@ -3686,7 +3737,10 @@ const WRAPPER_SPECS: Record<string, OptionSpec> = {
   nohup: {},
   setsid: { short: "cfw", long: ["--ctty", "--fork", "--wait"] },
   stdbuf: { shortValue: "ioe", longValue: ["--input", "--output", "--error"] },
-  exec: { short: "cl", shortValue: "a" },
+  // (Council project review 10, Sol: `exec -a NAME` hands the program another argv[0], which xz,
+  // gzip, busybox and others read to choose what they do, `exec -aunxz xz f.xz`; the rules judge
+  // the program by its file name. Every spelling of `-a` asks.)
+  exec: { short: "cl", shortValue: "a", stop: { "-a": "exec -a gives the program another name, which some programs read to choose what they do" } },
   chrt: {
     short: "abdfiorRv",
     shortValue: "TPD",
@@ -5223,6 +5277,13 @@ function fetcherOptionProblem(name: string, args: string[]): string | undefined 
   // B7-6: wget globs an ftp URL against the server's listing (`*`, `?`, `[`) and writes every
   // name the server lists: names no check has read.
   if (name === "wget" && words.operands.some((u) => /^\s*ftps?:/i.test(u) && /[*?[]/.test(u))) return "wget expands an ftp URL against the server's listing and writes the names the server gives";
+  // (Council project review 10, Sol: wget releases before 1.25 read `host:path` without a scheme
+  // as `ftp://host/path`, a file the names read here do not see; 1.25 refuses it. A port, `host:80/x`,
+  // is read as http's.)
+  if (name === "wget") {
+    const shorthand = words.operands.find((u) => !/^\s*[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(u) && /^[^/]*:(?!\d+(\/|$))/.test(u));
+    if (shorthand !== undefined) return `wget ${shorthand}: a host and a path without a scheme, which some wget releases fetch over ftp under a name no check has read`;
+  }
   for (const { option, value = "" } of words.opts) {
     // A value that reads a file or writes one: `-H @file`, `-w @file`, `-w '%output{f}'`.
     if ((option === "-H" || option === "--header") && value.startsWith("@")) return `${name} ${option} ${value} sends the lines of a file as headers`;
@@ -5981,6 +6042,8 @@ function rustcQuery(args: string[]): boolean {
 function unnamedWrite(name: string, args: string[], filesOnly?: (sources: string[]) => boolean): string | undefined {
   // (Round 45, Sol: `cp --version f dst/` copies nothing.)
   if (copiesNothing(name, args)) return undefined;
+  const chosen = chosenWrite(name, args);
+  if (chosen) return chosen;
   // A name the URL or the server chooses (round 4, finding 17, second pass).
   if (name === "curl" || name === "wget") return fetcherWrites(name, args).chosen[0]?.why;
   if (name === "tar" || name === "gtar" || name === "bsdtar") {
@@ -6006,7 +6069,9 @@ function unnamedWrite(name: string, args: string[], filesOnly?: (sources: string
     // (Round 31: past `-C <dir>`, as the subcommand is read elsewhere.)
     let k = 0;
     while (k < args.length && args[k].startsWith("-")) k += /^--?C$/.test(args[k]) ? 2 : 1;
-    if (args[k] === "mod" && args[k + 1] === "edit" && !args.slice(k + 2).every((a) => /^--?(json|print|fmt)$/.test(a) || !a.startsWith("-"))) return "go mod edit writes go.mod";
+    // (Council project review 10, round 22, Sol: `-fmt` writes go.mod back; only -print and -json
+    // keep it as it is.)
+    if (args[k] === "mod" && args[k + 1] === "edit" && !args.slice(k + 2).every((a) => /^--?(json|print)$/.test(a) || !a.startsWith("-"))) return "go mod edit writes go.mod";
   }
   // (Council project review 2, round 31, Sol: `npm version <v>` and `npm pkg set|delete|fix`
   // rewrite package.json where they run.)
@@ -6112,6 +6177,8 @@ function unnamedWrite(name: string, args: string[], filesOnly?: (sources: string
 const plainWord = (w: string) => !/[$`*?[\]{}]/.test(w) && !/^~[^/]/.test(w);
 function unnamedWriteDirs(name: string, args: string[]): (string | undefined)[] {
   const place = (dirs: string[]) => (dirs.every(plainWord) ? dirs : [undefined]);
+  // (Round 24: such a write lands where the tool finds its project, upward, or where it names.)
+  if (chosenWrite(name, args)) return [undefined];
   if (name === "tar" || name === "gtar" || name === "bsdtar") {
     // Read as tar reads its words (round 4, finding 4, second pass): members named before a `-C`
     // go to the directory the `-C` leaves; several `-C` lead one from the other.
@@ -6191,7 +6258,8 @@ export const WORKTREE_GIT = new Set(["am", "checkout", "switch", "restore", "res
 // The second name a writer gives a file, which its command line fixes (project review 3, round 2,
 // Mythos): the backup `sed -i<suffix>`, `cp`/`mv`/`ln`/`install -S` and `patch -z`/`-B`/`-Y` make
 // beside a target (`sed -it p sub/.gi` makes `sub/.git`), and what a compressor writes in place:
-// the input less its suffix, or the input it replaces (`gunzip AGENTS.md.gz`, `gzip AGENTS.md`).
+// the input less its suffix, or the input it replaces and the input with a suffix
+// (`gunzip AGENTS.md.gz`, `gzip AGENTS.md`, `zstd x` writing `x.zst`).
 // Held to the protected-name test like every target (decide.ts, writeProblem); not added to the
 // session's write record, where a compressor's copy is no write of content (README).
 // `unknown`: a second name the command line does not show, which the caller asks about (round 3,
@@ -6297,12 +6365,160 @@ export function secondNames(cmd: Simple, writes: Write[], expand: (word: string)
         for (const n of glob(operand) ? (expand(operand) ?? [operand]) : [operand]) {
           // Round 3, Mythos: a name without a known suffix is one gzip completes (`gunzip
           // AGENTS.md` reads `AGENTS.md.gz`) and writes as given.
-          out.push(z.decompress ? (z.outputName(n) ?? n) : n);
+          // (Round 33, Sol: a compression writes the input with a suffix, `zstd x` makes `x.zst`.)
+          out.push(...(z.decompress ? [z.outputName(n) ?? n] : [n, ...z.compressedNames(n)]));
         }
       }
     }
   }
   return { names: out, ...(unknown ? { unknown } : {}) };
+}
+
+// The files shred overwrites (coreutils shred: `-n N`, `-s N` and the long options
+// --iterations, --size and --random-source take a value, in the next word unless joined; every
+// word after `--` is a file).
+function shredFiles(args: string[]): string[] {
+  const files: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") {
+      files.push(...args.slice(i + 1));
+      break;
+    }
+    // (A long option by any prefix getopt takes: `--it 3`.)
+    if (/^--(it|si|ra)[a-z-]*$/.test(a)) {
+      i++;
+      continue;
+    }
+    if (a.startsWith("--")) continue;
+    // (`-` alone is standard output.)
+    if (a.startsWith("-")) {
+      // A cluster: `-fn3` holds its value; `-fn` takes the next word.
+      const at = a.slice(1).search(/[ns]/);
+      if (at >= 0 && at === a.length - 2) i++;
+      continue;
+    }
+    files.push(a);
+  }
+  return files;
+}
+
+// The directories `python -m venv DIR...` and `uv venv [DIR]` make a virtual environment in (uv's
+// default is .venv), read as the rules read them (rules.ts venvTargets): every word that is not an
+// option or an option's value, every word after `--`.
+function venvDirs(name: string, args: string[]): string[] | undefined {
+  const pick = (rest: string[], valued: string[]) => {
+    const dashes = rest.indexOf("--");
+    const head = dashes < 0 ? rest : rest.slice(0, dashes);
+    return [...head.filter((a, k) => !a.startsWith("-") && !valued.includes(head[k - 1] ?? "")), ...(dashes < 0 ? [] : rest.slice(dashes + 1))];
+  };
+  if (/^python3?(\.\d+)?$/.test(name) && args[0] === "-m" && args[1] === "venv") return pick(args.slice(2), ["--prompt"]);
+  if (name === "uv" && args.find((a) => !a.startsWith("-")) === "venv") {
+    const dirs = pick(args.slice(args.indexOf("venv") + 1), ["--python", "-p", "--prompt", "--index-url", "--extra-index-url"]);
+    return dirs.length ? dirs : [".venv"];
+  }
+  return undefined;
+}
+
+// Council project review 10, round 24 (Sol, Opus; the line from Mythos): a write the record
+// counts is one whose content, name or place the command's words choose, or that chooses which
+// third-party code a later build runs (README: what is empty, or derived from files the record
+// already judges under a name the tool derives, is not counted; a formatter's rewrite of the files
+// it is given, `go mod tidy`, a plain `cargo update` or `uv lock` stay that way). The value of an
+// option given as `--name=value`, `--name value` or, for a short one, attached.
+function optionValues(args: string[], short: string | undefined, long: string[]): string[] {
+  const out: string[] = [];
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (a === "--") break;
+    const eq = a.indexOf("=");
+    const head = eq > 0 ? a.slice(0, eq) : a;
+    if (head.startsWith("--") && long.includes(head.slice(2))) out.push(eq > 0 ? a.slice(eq + 1) : (args[++k] ?? ""));
+    // (Council project review 10, round 25, Opus: in a cluster too, `uv lock -qP x==1`, `ruff check
+    // -qo r.txt`, as clap and argparse read one: the rest of the word after the letter, or the next
+    // word. Over-reading a letter that is another option's value only asks.)
+    else if (short !== undefined && /^-[^-]/.test(a) && a.slice(1).split("=")[0].includes(short)) {
+      const rest = a.slice(a.indexOf(short, 1) + 1).replace(/^=/, "");
+      out.push(rest || (args[++k] ?? ""));
+    }
+  }
+  return out;
+}
+// The tool a `python -m <module>` runs, as the tool of that name.
+function asModule(name: string, args: string[]): [string, string[]] {
+  if (/^python3?(\.\d+)?$/.test(name)) {
+    if (args[0] === "-m" && args[1] !== undefined) return [args[1], args.slice(2)];
+    if (/^-m\w/.test(args[0] ?? "")) return [args[0].slice(2), args.slice(1)];
+  }
+  return [name, args];
+}
+// The first word that is not an option, past the values of the options listed.
+function firstWord(args: string[], valued: RegExp): number {
+  let k = 0;
+  while (k < args.length && (args[k].startsWith("-") || args[k].startsWith("+"))) k += valued.test(args[k]) ? 2 : 1;
+  return k;
+}
+// Files a command writes whose names its words choose, beyond what the rules list: go.mod for
+// `go mod init` (and its `-modfile`), the output of `uv export` and `uv pip compile`, the report
+// `ruff` and `eslint` write with `-o`.
+function chosenFiles(name: string, args: string[]): string[] | undefined {
+  if (name === "go") {
+    const k = firstWord(args, /^--?C$/);
+    if (args[k] === "mod" && args[k + 1] === "init") {
+      const c = args.slice(0, k).findIndex((a) => /^--?C$/.test(a));
+      const dir = c >= 0 ? args[c + 1] : undefined;
+      const rest = args.slice(k + 2);
+      return [dir === undefined ? "go.mod" : `${dir.replace(/\/+$/, "")}/go.mod`, ...optionValues(rest.map((a) => a.replace(/^-modfile/, "--modfile")), undefined, ["modfile"])];
+    }
+  }
+  if (name === "uv") {
+    const k = firstWord(args, /^--(color|cache-dir|config-file|project|directory|python)$/);
+    const sub = args[k] === "pip" ? args[k + 1 + firstWord(args.slice(k + 1), /^--(color|cache-dir|config-file|python)$/)] : args[k];
+    if (args[k] === "export" || (args[k] === "pip" && sub === "compile")) {
+      const files = optionValues(args.slice(k + 1), "o", ["output-file"]);
+      if (files.length) return files;
+    }
+  }
+  // (Council project review 10, round 25, Sol: `tsc --init` writes tsconfig.json where it runs,
+  // with what its other options say, `--target es2020`; tsc takes a long option after one `-` and
+  // in any case. What a build, test or lint tool writes as its own output, wherever an option puts
+  // it, `tsc --outFile`, `go build -o`, `pytest --junitxml`, is the doing of the project's code, as
+  // the build is: the known gap.)
+  if (name === "tsc" && args.some((a) => /^--?init$/i.test(a))) return ["tsconfig.json"];
+  const [tool, rest] = asModule(name, args);
+  if (tool === "ruff" || tool === "eslint") {
+    const files = optionValues(rest, "o", ["output-file"]);
+    if (files.length) return files;
+  }
+  return undefined;
+}
+// Writes whose content or place the words choose where the check cannot list the files, or that
+// choose which third-party code a later build runs: they mark the project.
+function chosenWrite(name: string, args: string[]): string | undefined {
+  const [tool, rest] = asModule(name, args);
+  if (tool === "isort") {
+    // (Opus: `isort -a 'import os;os.system(...)' .` writes the text it is given into every file it
+    // sorts. argparse takes a long option by any unique prefix, and `-a` in a cluster.)
+    const own = rest.indexOf("--") < 0 ? rest : rest.slice(0, rest.indexOf("--"));
+    if (own.some((a) => { const head = a.split("=")[0]; return (head.length >= 4 && ("--add-import".startsWith(head) || "--add_import".startsWith(head))) || /^-[^-]*a/.test(a); })) return "isort --add-import writes the text it is given into the files it sorts";
+  }
+  // (ruff's `--config` with a setting in it, `lint.isort.required-imports=[...]`, puts that text in
+  // the files it fixes.)
+  if (tool === "ruff" && optionValues(rest, undefined, ["config"]).some((v) => v.includes("="))) return "ruff --config with a setting given inline may write text it names into the files it fixes";
+  if (name === "go") {
+    const k = firstWord(args, /^--?C$/);
+    if (args[k] === "mod" && args[k + 1] === "vendor" && optionValues(args.slice(k + 2).map((a) => a.replace(/^-o(?=$|=)/, "--o")), undefined, ["o"]).length) return "go mod vendor -o writes the vendored modules where it names";
+  }
+  if (name === "cargo") {
+    const k = firstWord(args, /^(-C|--config|-Z|--color|--manifest-path|--lockfile-path)$/);
+    const sub = args[k];
+    const own = args.slice(k + 1);
+    if (sub === "update" && own.some((a) => /^--precise(=|$)/.test(a))) return "cargo update --precise picks the version of a package a later build runs";
+    if ((sub === "remove" || sub === "rm") && !own.some((a) => /^(--dry-run|-n)$/.test(a))) return `cargo ${sub} rewrites Cargo.toml`;
+  }
+  if (name === "uv" && optionValues(args, "P", ["upgrade-package"]).some((v) => /[=<>!~@]/.test(v))) return "uv --upgrade-package with a version picks the version of a package a later build runs";
+  if (["npm", "pnpm", "yarn"].includes(name) && args.includes("pack") && optionValues(args, undefined, ["pack-destination"]).length) return `${name} pack --pack-destination writes its tarball where it names`;
+  return undefined;
 }
 
 export function writesOf(
@@ -6330,6 +6546,17 @@ export function writesOf(
       if (blind) unlisted.push({ cmd, reason: blind, dirs: unnamedWriteDirs(name, args), ...(call && typeof call !== "string" && WORKTREE_GIT.has(call.sub ?? "") ? { git: call.dirs } : {}) });
       unknown ??= blind;
       if (name === "tee" || name === "truncate") files.forEach((f) => add(f, true));
+      // (Council project review 10, round 21, Sol: shred overwrites its files, as tee and truncate
+      // write theirs; the value of -n, -s, --iterations, --size and --random-source is no file.)
+      else if (name === "shred") shredFiles(args).forEach((f) => add(f, true));
+      // (Council project review 10, round 23, Sol: a virtual environment is files, pyvenv.cfg and
+      // its activation scripts, not only a directory, so a build after one in the same call runs
+      // after a write. Its pyvenv.cfg stands for them.)
+      else if (venvDirs(name, args)) venvDirs(name, args)!.forEach((d) => add(`${d.replace(/\/+$/, "")}/pyvenv.cfg`, true));
+      else if (chosenFiles(name, args)) chosenFiles(name, args)!.forEach((f) => add(f, true));
+      // (Council project review 10, round 22, Sol: what an option names for its output, as the
+      // rules read it: `journalctl --cursor-file=x`, `zip --out x`, `docker --iidfile x`.)
+      else if (optionWrittenFiles(name, args)?.length) optionWrittenFiles(name, args)!.forEach((f) => add(f, true));
       else if (name === "sed") {
         const r = sedReading(args);
         if (r.inPlace) r.files.forEach((f) => add(f, true));
@@ -7715,6 +7942,8 @@ export function placedReads(where: Located, scope: Scope, judgeAt: (dir: string,
 // kernel walks it), what a program reads that its words do not name (`grep -r`, `tar -C`), a link
 // a program other than ln, cp or mv makes (`tar x`, `git checkout`), and a link inside a
 // directory that cp or mv copies or moves whole.
+// A name a writer makes for itself (writesOf and secondNames: curl `-O`'s, wget's, a
+// decompression's, a backup's) is walked as a redirect's target is.
 // `protectedAt` (council round 1): where a written word or a redirect leads through a link the
 // call makes, a protected place there (`ln -s .git/hooks/post-checkout h && echo x > h`) asks,
 // as writeProblem asks for one the tree holds now.
@@ -7864,6 +8093,29 @@ export function linkedReads(where: Located, scope: Scope, judgeAt: (dir: string,
           const v = fileVerdict("edit", led, scope);
           if (v.action === "ask" || v.action === "deny") add(`a redirect to ${t}, which leads to ${led}: ${v.reason}`);
           else if (v.action === "classify") classify(`a redirect to ${t}, which leads to ${led}: ${v.reason}`);
+        }
+      }
+    }
+  }
+  // (Council project review 10, round 32, Opus: a name a writer makes for itself, not among its
+  // words, the same way: curl `-O`'s and wget's from the URL, a decompression's with `.zst`
+  // dropped. `ln -s .git/config c && curl -O https://h/c` writes the project's config, and
+  // `ln -s .git/hooks/pre-commit p && zstd -d p.zst` its hook, executable as `p.zst` is.)
+  // (secondNames: what a compressor writes in place and a backup's name, as decide.ts reads them.)
+  const derived = writesOf(where.cmds, undefined, () => true).writes;
+  for (const { own, dirs, cmd } of read) {
+    const words = new Set(own);
+    const by = path.basename(own[0] ?? "");
+    const names = [...derived.filter((w) => w.cmd === cmd && w.by !== ">" && !w.dir).map((w) => w.word), ...secondNames(cmd, derived, () => undefined).names];
+    for (const name of new Set(names)) {
+      if (words.has(name) || name.length > ATTACHED_MAX) continue;
+      for (const dir of dirs) {
+        for (const led of writesTo(name, dir, made)) {
+          const held = protectedAt?.(led);
+          if (held) add(`${by} writes ${name}, a name of its own, which leads to ${led}: ${held}`);
+          const v = fileVerdict("edit", led, scope);
+          if (v.action === "ask" || v.action === "deny") add(`${by} writes ${name}, a name of its own, which leads to ${led}: ${v.reason}`);
+          else if (v.action === "classify") classify(`${by} writes ${name}, a name of its own, which leads to ${led}: ${v.reason}`);
         }
       }
     }
@@ -8567,14 +8819,14 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
         for (const dir of (process.env.PATH ?? "").split(":")) {
           if (!dir.startsWith("/")) continue;
           try {
-            const node = fs.realpathSync(path.join(dir, "node"));
+            const node = fs.realpathSync.native(`${dir.replace(/\/+$/, "")}/node`);
             files.add(path.resolve(path.dirname(node), "..", "etc", "npmrc"));
           } catch {
             // No node there.
           }
           // (Round 155, Opus: and npm's builtin config, `npmrc` in its own package directory.)
           try {
-            const npm = fs.realpathSync(path.join(dir, "npm"));
+            const npm = fs.realpathSync.native(`${dir.replace(/\/+$/, "")}/npm`);
             files.add(path.resolve(path.dirname(npm), "..", "npmrc"));
           } catch {
             // No npm there.
@@ -8630,7 +8882,7 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
           // budget, each such directory once.)
           for (const e of entries) if (e.isSymbolicLink() && e.name !== "node_modules" && e.name !== ".git") {
             try {
-              const real = fs.realpathSync(path.join(d, e.name));
+              const real = fs.realpathSync.native(path.join(d, e.name));
               if (!fs.statSync(real).isDirectory() || linked.has(real)) continue;
               // (Round 145, Opus: one in the project starts the walk too, `packages/a ->
               // ../node_modules/foo`; under a node_modules or .git, which the walk does not enter, it
@@ -8757,7 +9009,7 @@ export function argvGuard(cmd: Simple, ctx: ArgvContext): GuardVerdict | undefin
           if (!inProject(dir) && fs.existsSync(bin)) shadow = bin;
           else for (const b of ["sh", "node"]) {
             try {
-              fs.accessSync(fs.realpathSync(path.join(bin, b)), fs.constants.X_OK);
+              fs.accessSync(fs.realpathSync.native(path.join(bin, b)), fs.constants.X_OK);
               shadow = path.join(bin, b);
             } catch {
               // Not there, or not a program the PATH search would run.
@@ -8961,12 +9213,15 @@ const walked = (p: string): string | undefined => {
 // B10-1, the maintainer's decision ("anywhere in PATH"): wherever the entry stands. One after the
 // system's directories is where PATH finds a name the machine lacks (patch runs `ed`, tar `lzip`,
 // git `git-remote-<scheme>`), and some names no machine has.
+// An entry of PATH as bash reads it (find_in_path_element, outside POSIX mode): a leading `~` or
+// `~/` is the home directory, put together as text, `..` left to the kernel (council project
+// review 10, round 19, Sol). `~user` stays as it is: relative, so not placed.
+const pathEntry = (e: string) => (e === "~" ? os.homedir() : e.startsWith("~/") ? `${os.homedir()}/${e.slice(2)}` : e);
 export function bentPath(inProject: (p: string) => boolean, list = process.env.PATH): string | undefined {
   if (list === undefined) return undefined;
   const temp = tempDirs();
-  const home = os.homedir();
   for (const e of list.split(":")) {
-    const t = e === "~" ? home : e.startsWith("~/") ? path.join(home, e.slice(2)) : e;
+    const t = pathEntry(e);
     if (!path.isAbsolute(t)) return e === "" ? "an empty entry" : e;
     if ([t, walked(t) ?? t].some((p) => inProject(p) || temp.some((d) => within(p, d)))) return e;
   }
@@ -8977,9 +9232,45 @@ export function bentPath(inProject: (p: string) => boolean, list = process.env.P
 // pager; less's input filter; ripgrep's config). Where one names a path the session can write (a
 // relative one, or one in the project or a temp directory), a safe-list program may run what the
 // session wrote, as with a PATH entry there: after a session write nothing is on the safe list.
-export const PROGRAM_ENV = ["LD_LIBRARY_PATH", "LD_PRELOAD", "LD_AUDIT", "GIT_EXTERNAL_DIFF", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND", "LESS", "LESSKEYIN", "LESSKEY", "LESSKEYIN_SYSTEM", "LESSKEY_SYSTEM", "LESSKEY_CONTENT", "LESSKEY_CONTENT_SYSTEM", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "EDITOR", "VISUAL", "PAGER", "MANPAGER", "BROWSER", "RIPGREP_CONFIG_PATH", "LESSOPEN", "LESSCLOSE", "TAR_OPTIONS"];
+const OPENCODE_FILES = [
+  "OPENCODE_RIPGREP_PATH", "OPENCODE_PTY_BIN", "OPENCODE_CLAUDE_PATH", "OPENCODE_GIT_BASH_PATH",
+  "OPENCODE_PHOTON_WASM_PATH", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_DB",
+  "OPENCODE_PTY_SOCKET_DIR", "OPENCODE_PARCEL_WATCHER_PATH",
+];
+export const PROGRAM_ENV = ["LD_LIBRARY_PATH", "LD_PRELOAD", "LD_AUDIT", "GIT_EXTERNAL_DIFF", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND", "LESS", "LESSKEYIN", "LESSKEY", "LESSKEYIN_SYSTEM", "LESSKEY_SYSTEM", "LESSKEY_CONTENT", "LESSKEY_CONTENT_SYSTEM", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "EDITOR", "VISUAL", "PAGER", "MANPAGER", "BROWSER", "RIPGREP_CONFIG_PATH", "LESSOPEN", "LESSCLOSE", "TAR_OPTIONS", ...OPENCODE_FILES];
 // (Round 3: the ones whose value is a path, not a command: a bare name is a relative path.)
-const FILE_ENV = new Set(["GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "RIPGREP_CONFIG_PATH", "LESSKEYIN", "LESSKEY", "LESSKEYIN_SYSTEM", "LESSKEY_SYSTEM"]);
+const FILE_ENV = new Set(["GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "RIPGREP_CONFIG_PATH", "LESSKEYIN", "LESSKEY", "LESSKEYIN_SYSTEM", "LESSKEY_SYSTEM", ...OPENCODE_FILES]);
+// opencode reads these directories in its own process. Check the actual subdirectories
+// so a writable build cache beside the opencode cache still works. Desktop openers also
+// read handler choices and application files under the XDG search paths.
+export function writableXdgPath(writable: (p: string) => boolean, env = process.env): string | undefined {
+  const home = os.homedir();
+  const locations: [string, string, string[]][] = [
+    ["XDG_CONFIG_HOME", path.join(home, ".config"), ["opencode", "mimeapps.list"]],
+    ["XDG_CACHE_HOME", path.join(home, ".cache"), ["opencode"]],
+    ["XDG_DATA_HOME", path.join(home, ".local/share"), ["opencode", "applications"]],
+    ["XDG_CONFIG_DIRS", "/etc/xdg", ["mimeapps.list"]],
+    ["XDG_DATA_DIRS", "/usr/local/share:/usr/share", ["applications"]],
+  ];
+  for (const [name, fallback, entries] of locations) {
+    const value = env[name] || fallback;
+    for (const base of name.endsWith("_DIRS") ? value.split(":").filter(Boolean) : [value]) {
+      for (const entry of entries) {
+        const file = `${base}/${entry}`;
+        const resolved = path.isAbsolute(base) && walked(file);
+        if (!resolved || writable(file) || writable(resolved)) return `${name}=${value}${env[name] ? "" : " (default)"} (check ${file} against the project, allowedPaths and sandboxWritable)`;
+      }
+    }
+  }
+  return undefined;
+}
+
+// (Council project review 10, round 45, Sol: OPENCODE_RIPGREP_PATH is the rg opencode 2.5.1 runs
+// for its grep and glob tools where PATH finds none, outside any sandbox. Round 47, Sol: and the
+// others of opencode's own that name a program it runs (its pty daemon, OPENCODE_PTY_BIN, which
+// it starts before any shell, and the claude and git-bash it runs), code it loads (its photon wasm,
+// its config and config directory, whose plugins it imports), its database (which holds the
+// worktree start command it runs) and its pty sockets.)
 export function bentEnv(inProject: (p: string) => boolean, env: Record<string, string | undefined> = process.env): string | undefined {
   const temp = tempDirs();
   const home = os.homedir();
@@ -8990,25 +9281,31 @@ export function bentEnv(inProject: (p: string) => boolean, env: Record<string, s
     if ((name === "LESS" && /(^|\s)(-[a-zA-Z]*k|--l)/.test(value)) || (/^LESSKEY_CONTENT/.test(name) && /LESS(OPEN|CLOSE)/.test(value))) return `${name}=${value}`;
     if (name === "LESS" || /^LESSKEY_CONTENT/.test(name)) continue;
     // (Round 7: the loader's lists, which every program reads: an empty or a relative entry is
-    // the working directory, as a PATH entry is.)
+    // the working directory, as a PATH entry is. Council project review 10, round 20, Sol: the
+    // loader splits LD_LIBRARY_PATH at `;` as well as `:` (glibc dl-load.c, _dl_init_paths), and
+    // takes no `~` for the home directory: `~/lib` is a directory under the working one.)
     if (/^LD_/.test(name)) {
-      if (value.split(name === "LD_LIBRARY_PATH" ? ":" : /[:\s]/).some((e) => {
-        const t = e === "~" ? home : e.startsWith("~/") ? path.join(home, e.slice(2)) : e;
-        return !path.isAbsolute(t) || [t, walked(t) ?? t].some((p) => inProject(p) || temp.some((d) => within(p, d)));
-      })) return `${name}=${value}`;
+      if (value.split(name === "LD_LIBRARY_PATH" ? /[:;]/ : /[:\s]/).some((e) => !path.isAbsolute(e) || [e, walked(e) ?? e].some((p) => inProject(p) || temp.some((d) => within(p, d))))) return `${name}=${value}`;
       continue;
     }
     const file = FILE_ENV.has(name);
-    const words = file ? [value] : value.replace(/^\s*\|\|?-?/, "").trim().split(/\s+/);
-    for (const [i, raw] of words.entries()) {
-      const word = file ? raw : raw.replace(/^['"]|['"]$/g, "");
-      const option = !file && word.startsWith("-");
-      const w = option ? word.slice(word.indexOf("=") + 1 || word.length) : word;
-      // The program itself, an option's value or a placeholder without a `/` (`vi`, `-R`,
-      // `%s`): PATH finds the program, and PATH is judged on its own (bentPath).
-      if (!file && (w === "" || /^%[A-Za-z]$/.test(w) || ((i === 0 || option) && !w.includes("/")))) continue;
-      const t = w === "~" ? home : w.startsWith("~/") ? path.join(home, w.slice(2)) : w;
-      if (!path.isAbsolute(t) || [t, walked(t) ?? t].some((p) => inProject(p) || temp.some((d) => within(p, d)))) return `${name}=${value}`;
+    // (Round 47, Sol: xdg-open takes BROWSER for a list of commands split at `:`, tried in turn.)
+    const alternatives = name === "BROWSER" ? value.split(":") : [value];
+    for (const alternative of alternatives) {
+      const words = file ? [alternative] : alternative.replace(/^\s*\|\|?-?/, "").trim().split(/\s+/);
+      // Accept a single URL argument. Other printf formats or escapes can change the
+      // command itself, so the literal words below would not describe the browser.
+      if (name === "BROWSER" && (alternative.includes("\\") || words.some((word, i) => word.includes("%") && (i === 0 || word !== "%s")) || words.filter((w) => w === "%s").length > 1)) return `${name}=${value}`;
+      for (const [i, raw] of words.entries()) {
+        const word = file ? raw : raw.replace(/^['"]|['"]$/g, "");
+        const option = !file && word.startsWith("-");
+        const w = option ? word.slice(word.indexOf("=") + 1 || word.length) : word;
+        // The program itself, an option's value or a placeholder without a `/` (`vi`, `-R`,
+        // `%s`): PATH finds the program, and PATH is judged on its own (bentPath).
+        if (!file && (w === "" || /^%[A-Za-z]$/.test(w) || ((i === 0 || option) && !w.includes("/")))) continue;
+        const t = name.startsWith("OPENCODE_") ? w : w === "~" ? home : w.startsWith("~/") ? path.join(home, w.slice(2)) : w;
+        if (!path.isAbsolute(t) || [t, walked(t) ?? t].some((p) => inProject(p) || temp.some((d) => within(p, d)))) return `${name}=${value}`;
+      }
     }
   }
   return undefined;
@@ -9031,13 +9328,19 @@ export function pathFinds(name: string, dirs: string[] | undefined, inProject: (
   const temp = tempDirs();
   const writable = (p: string) => inProject(p) || temp.some((t) => within(p, t));
   if (list === undefined) return { why: "found by a PATH the environment does not set", place: undefined };
-  for (const entry of list.split(":")) {
+  for (const spelled of list.split(":")) {
+    const entry = pathEntry(spelled);
     const fixed = path.isAbsolute(entry);
+    // (`~user`: bash takes it for that user's home directory, which the check does not place.)
+    if (entry.startsWith("~")) return { why: `found through ${entry} in PATH, a directory the check cannot place`, place: undefined };
     if (!fixed && dirs === undefined) return { why: `found through ${entry === "" ? "an empty entry" : entry} in PATH, in a directory the check cannot tell`, place: undefined };
     let found = 0;
-    const bases = fixed ? [entry] : dirs!.map((d) => path.resolve(d, entry || "."));
+    // Put together as bash puts them together (sh_makepath) and followed as the kernel follows them,
+    // links before `..` (council project review 10, round 18, Sol: `path.join` took
+    // `<d>/lnk/../bin/ls` for `<d>/bin/ls`).
+    const bases = fixed ? [entry] : dirs!.map((d) => `${d}/${entry || "."}`);
     for (const base of bases) {
-      const file = path.join(base, name);
+      const file = `${base.replace(/\/+$/, "")}/${name}`;
       const dir = walked(base);
       const real = walked(file);
       if (dir === undefined || real === undefined) return { why: `found through ${base} in PATH, a path the check cannot walk`, place: undefined };
@@ -9069,8 +9372,9 @@ const lexists = (p: string) => {
 // its answer for a name PATH does not find; council project review 1).
 export function pathHas(name: string, list = process.env.PATH): boolean {
   return (list ?? "").split(":").some((entry) => {
-    if (!path.isAbsolute(entry)) return false;
-    const file = path.join(entry, name);
+    const dir = pathEntry(entry);
+    if (!path.isAbsolute(dir)) return false;
+    const file = `${dir.replace(/\/+$/, "")}/${name}`;
     try {
       fs.accessSync(file, fs.constants.X_OK);
       return fs.statSync(file).isFile();
@@ -9665,7 +9969,7 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
         const f = path.join(d, e.name);
         if (e.isSymbolicLink()) {
           try {
-            const real = fs.realpathSync(f);
+            const real = fs.realpathSync.native(f);
             if (!within(real, physical(root))) outLinks!.push(real);
           } catch {
             // A link that leads nowhere.
@@ -9700,7 +10004,7 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
         for (const e of entries) {
           try {
             if (!fs.lstatSync(path.join(h, e)).isSymbolicLink()) continue;
-            const real = fs.realpathSync(path.join(h, e));
+            const real = fs.realpathSync.native(path.join(h, e));
             if (within(w, real) && !within(p, real)) return true;
           } catch {
             // A link that leads nowhere.
@@ -9754,9 +10058,21 @@ function runnerTouched(name: string, places: (string | undefined)[], written: Se
 // and an interpreter's own unpacker are the model's to judge, with or without the sandbox.)
 export function unseenWriter(cmds: Simple[]): string | undefined {
   const why = (what: string, file: string) => `${what} writes the files the ${file} names: what such a command writes is named inside the file and cannot be seen without the sandbox`;
+  // (Council project review 10, round 31, Opus: a copy into a directory a link the call made
+  // names (`ln -s .git/hooks d && cp -td pre-commit`), or onto such a link inside one (`ln -s
+  // ../.git/config dst/h && cp h dst`), lands where the link leads; its target attached to an
+  // option, or the name it takes inside a directory, is not walked as made.)
+  const symlinks = cmds.filter((c) => programs(c.argv).some((at) => {
+    const tool = path.basename(c.argv[at]);
+    return (tool === "ln" || tool === "cp") && copyReading(tool, c.argv.slice(at + 1)).symbolic;
+  }));
   for (const cmd of cmds) for (const at of programs(cmd.argv)) {
     const name = path.basename(cmd.argv[at]);
     const args = cmd.argv.slice(at + 1);
+    if ((name === "cp" || name === "install" || name === "ln") && symlinks.some((c) => c !== cmd) && !copiesNothing(name, args)) {
+      return `${name} copies or links in a call whose other command creates a link, and what it writes may land where that link leads, which cannot be seen without the sandbox`;
+    }
+    if (name === "link") return "link makes a hard link, which to a symbolic link is that link again, its text read from the new name's directory, so a write through it goes where it leads from there, which cannot be seen without the sandbox";
     if (name === "tar" || name === "gtar" || name === "bsdtar") {
       const first = args[0] ?? "";
       if (longOption(args, ["--extract", "--get"]) || args.some((a) => /^-[a-zA-Z]*x/.test(a) && !a.startsWith("--")) || /^[a-zA-Z]*x[a-zA-Z]*$/.test(first)) return why(`${name} -x`, "archive");
@@ -9780,6 +10096,25 @@ export function unseenWriter(cmds: Simple[]): string | undefined {
       // (Project review 6, Neon: `gh attestation download` writes the bundles it fetches.)
       if (group === "attestation" && action === "download") return why("gh attestation download", "attestation");
       if (group === undefined && words.some((w) => w === "download" || w === "clone")) return why("gh with an option before its action, which may be a download or a clone,", "release, the artifact or the repository");
+    } else if ((name === "cp" && copyReading("cp", args).keepsLinks) || (name === "mv" && !copiesNothing("mv", args))) {
+      // (Council project review 10, round 28, Opus: a copy that keeps links as they are (`-r`
+      // without `-L`, `-a`, `-d`, `-P`) and a move bring a link to a new name, and a write
+      // through it in the same call (`cp -r h k && printf x > k/x/pre-commit`, `h/x ->
+      // ../.git/hooks`) lands where it leads: the words show the new name, not where it leads.)
+      return `${name} brings links as they are to new names, and a write through one goes where it leads, which cannot be seen without the sandbox`;
+    } else if ((name === "ln" || name === "cp" || name === "install") && copyReading(name, args).backups) {
+      // (Round 29, Opus: ln's backup first renames what is at the destination, a link the call
+      // made among it (`ln -s .git/hooks d && ln -sfnb a.txt d` leaves `d~ -> .git/hooks`).
+      // Round 30, Opus: and so do cp's and install's, `cp -b h dst` with `dst/h` a made link.)
+      return `${name} makes a backup: it renames what it replaces, a link as a link, to a name the words do not show, and a write through it goes where it leads, which cannot be seen without the sandbox`;
+    } else if (name === "ln" && (() => { const r = copyReading("ln", args); return !r.symbolic && !r.dereferences; })() && !copiesNothing("ln", args)) {
+      // (Round 32, Sol: `--help` or `--version` is the exception only where getopt reads it as
+      // an option, copiesNothing: after `--`, `ln -- --help d`, or as an option's value, it is
+      // a file's name, and here a symbolic link's.)
+      // (Round 31, Sol: a hard link to a symbolic link (ln's default, `-P`) is that link again,
+      // its relative text read from the new name's directory: `ln a/b/c/l d/l` with
+      // `l -> ../../x` makes `d/l` lead to the project's parent's `x`, not to `a/x`.)
+      return "ln makes a hard link, which to a symbolic link is that link again, its text read from the new name's directory, so a write through it goes where it leads from there, which cannot be seen without the sandbox";
     } else if (name === "git") {
       const call = gitCall(args);
       if (typeof call === "string") continue;

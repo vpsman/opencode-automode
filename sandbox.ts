@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { makeScope, readVerdict, SECRET_PATHS } from "./rules.ts";
+import { makeScope, readVerdict, SECRET_PATHS, setPluginGit } from "./rules.ts";
 
 const HOME = os.homedir();
 
@@ -41,6 +41,95 @@ const SSH_VISIBLE = /^(known_hosts(\.old)?|config|authorized_keys|.*\.pub)$/;
 // Device files a command may write to. Terminals are not among them, and no device accepts an
 // ioctl inside the sandbox. /dev/shm gets a private tmpfs instead of the shared one.
 const DEV_WRITABLE = ["/dev/null", "/dev/zero", "/dev/full"];
+
+// Whether git takes the `.git` at `p` as the repository and looks no further (setup.c,
+// setup_git_directory_gently_1), read through a link as git reads it: a regular file (a pointer,
+// which git follows or dies on), or a directory git's is_git_directory accepts. Any other `.git`
+// (an empty directory, one whose objects/ git cannot enter, a fifo, a link to nothing), and git
+// tries the directory that holds it as a bare repository. Where git would die instead, this says
+// not taken: the directory around it is then held as a repository too, which only asks more.
+// (Council project review 10, rounds 11 and 12, Sol; each case checked with git 2.47.)
+export function dotGitTaken(p: string): boolean {
+  try {
+    const st = fs.statSync(p);
+    if (st.isFile()) return true;
+    return st.isDirectory() && isGitDirectory(p);
+  } catch {
+    return false;
+  }
+}
+// is_git_directory: a HEAD validate_headref accepts, and objects/ and refs/ that pass
+// access(X_OK) in the common directory: `commondir`'s bytes, relative to the git directory,
+// resolved link by link before any `..` (get_common_dir_noenv, strbuf_add_real_path; council
+// project review 10, round 13, Sol: joined by path.join, `../lnk/../store` was read as `../store`).
+function isGitDirectory(dir: string): boolean {
+  if (!headAccepted(path.join(dir, "HEAD"))) return false;
+  let common = Buffer.from(dir);
+  const pointer = path.join(dir, "commondir");
+  if (fs.existsSync(pointer)) {
+    let data = fs.readFileSync(pointer);
+    // An empty file git dies on; one of line ends only names the git directory itself.
+    if (!data.length) return false;
+    let end = data.length;
+    while (end && (data[end - 1] === 0x0a || data[end - 1] === 0x0d)) end--;
+    data = data.subarray(0, end);
+    try {
+      common = fs.realpathSync.native(data[0] === 0x2f ? data : Buffer.concat([common, Buffer.from("/"), data]), { encoding: "buffer" });
+    } catch {
+      return false;
+    }
+  }
+  const enters = (name: string) => {
+    try {
+      fs.accessSync(Buffer.concat([common, Buffer.from(`/${name}`)]), fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return enters("objects") && enters("refs");
+}
+// Whether a name in `dir` is not UTF-8: node hands it back with U+FFFD in its place, a path that
+// does not exist, so a walk by that name passes over what is in it (council project review 10,
+// round 13, Opus). Listed again as bytes only when a name holds U+FFFD.
+export function namesLost(dir: string, names: Iterable<string>): boolean {
+  for (const name of names) {
+    if (!name.includes("\uFFFD")) continue;
+    try {
+      return fs.readdirSync(dir, { encoding: "buffer" }).some((b) => !Buffer.from(b.toString("utf8")).equals(b));
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+// What a `.git` file names, read as read_gitfile_gently reads it: `gitdir: ` at the first byte,
+// the rest of the file with only its line ends taken off (a space at the end is part of the path),
+// as bytes. Undefined where git refuses the file, or where the path is not UTF-8 (council project
+// review 10, round 14, Sol: a `^gitdir:\s*` match anywhere, trimmed, named another directory).
+export function gitfileTarget(bytes: Buffer): string | undefined {
+  if (!bytes.subarray(0, 8).equals(Buffer.from("gitdir: "))) return undefined;
+  const rest = lineEndsOff(bytes.subarray(8));
+  const text = rest.toString("utf8");
+  return rest.length && Buffer.from(text).equals(rest) ? text : undefined;
+}
+// A `commondir` file's text as get_common_dir_noenv takes it: line ends off the end, nothing else.
+export function lineEndsOff(bytes: Buffer): Buffer {
+  let end = bytes.length;
+  while (end && (bytes[end - 1] === 0x0a || bytes[end - 1] === 0x0d)) end--;
+  return bytes.subarray(0, end);
+}
+// validate_headref: a link into refs/, `ref:` and git's spaces before `refs/`, or an object
+// name's hex digits first.
+function headAccepted(head: string): boolean {
+  try {
+    if (fs.lstatSync(head).isSymbolicLink()) return fs.readlinkSync(head).startsWith("refs/");
+    const text = fs.readFileSync(head, "latin1").slice(0, 255);
+    return /^ref:[ \t\n\r]*refs\//.test(text) || /^[0-9a-fA-F]{40}/.test(text);
+  } catch {
+    return false;
+  }
+}
 
 // Files of hook managers: git hooks hand control to them, so a command that could edit them
 // could plant a hook. Only these known names; see "Known gaps" in the README.
@@ -151,8 +240,30 @@ export interface GitResult {
 // `ssh` that would run in this process, outside the sandbox. Those entries are left out of its
 // PATH. `setPluginWritable` tells the places (index.ts); the working directory counts until then.
 let pluginWritable: ((p: string) => boolean) | undefined;
-export function setPluginWritable(writable: (p: string) => boolean): void {
+export function setPluginWritable(writable: ((p: string) => boolean) | undefined): void {
   pluginWritable = writable;
+}
+// (Council project review 10, round 25, Opus: one process may set the plugin up for more than one
+// location, each with its project and writable paths. Every live instance's places count, and an
+// instance's go when it is disposed of; the last one set up does not replace the others.)
+const instanceWritable = new Set<(p: string) => boolean>();
+export function addPluginWritable(writable: (p: string) => boolean): () => void {
+  instanceWritable.add(writable);
+  return () => void instanceWritable.delete(writable);
+}
+function writableNow(): (p: string) => boolean {
+  const cwd = process.cwd();
+  if (pluginWritable === undefined && instanceWritable.size === 0) return (p) => cwd !== "/" && !within(HOME, cwd) && within(p, cwd);
+  const instances = [...instanceWritable];
+  return (p) => !!pluginWritable?.(p) || instances.some((w) => w(p));
+}
+// Whether a call can write `p`, as the plugin's own PATH counts it: the project, `allowedPaths`,
+// `sandboxWritable` and every temp directory (council project review 10, round 19, Opus: for the
+// programs the checks take for the user's own, outsideProgram).
+export function pluginCanWrite(p: string): boolean {
+  const temps = [...new Set(["/tmp", "/var/tmp", "/dev/shm", os.tmpdir()].flatMap((d) => [d, realpath(d)]))];
+  const writable = writableNow();
+  return writable(p) || temps.some((t) => within(p, t));
 }
 // (Round 7: the loader's lists too: LD_LIBRARY_PATH, LD_PRELOAD and LD_AUDIT keep only their
 // absolute entries outside the places a call can write; with none left, the variable goes.)
@@ -161,21 +272,21 @@ function pluginLoader(env: NodeJS.ProcessEnv): void {
   for (const name of ["LD_LIBRARY_PATH", "LD_PRELOAD", "LD_AUDIT", "GIT_EXEC_PATH"]) {
     const value = env[name];
     if (value === undefined) continue;
-    const kept = cleanList(name === "GIT_EXEC_PATH" ? [value] : value.split(name === "LD_LIBRARY_PATH" ? ":" : /[:\s]/));
+    // (LD_LIBRARY_PATH: split at `;` too, as the loader splits it; council project review 10,
+    // round 20, Sol.)
+    const kept = cleanList(name === "GIT_EXEC_PATH" ? [value] : value.split(name === "LD_LIBRARY_PATH" ? /[:;]/ : /[:\s]/));
     if (kept.length) env[name] = kept.join(":");
     else delete env[name];
   }
 }
 function cleanList(entries: string[]): string[] {
   const temps = [...new Set(["/tmp", "/var/tmp", "/dev/shm", os.tmpdir()].flatMap((d) => [d, realpath(d)]))];
-  const cwd = process.cwd();
-  const writable = pluginWritable ?? ((p: string) => cwd !== "/" && !within(HOME, cwd) && within(p, cwd));
+  const writable = writableNow();
   return entries.filter((e) => path.isAbsolute(e) && ![e, realpath(e)].some((p) => writable(p) || temps.some((t) => within(p, t))));
 }
 export function pluginPath(list = process.env.PATH ?? ""): string {
   const temps = [...new Set(["/tmp", "/var/tmp", "/dev/shm", os.tmpdir()].flatMap((d) => [d, realpath(d)]))];
-  const cwd = process.cwd();
-  const writable = pluginWritable ?? ((p: string) => cwd !== "/" && !within(HOME, cwd) && within(p, cwd));
+  const writable = writableNow();
   const kept = list
     .split(":")
     .filter((e) => path.isAbsolute(e) && ![e, realpath(e)].some((p) => writable(p) || temps.some((t) => within(p, t))))
@@ -184,16 +295,32 @@ export function pluginPath(list = process.env.PATH ?? ""): string {
   // found at all, and the lookups that need it ask.)
   return kept || "/nonexistent/automode-no-path";
 }
-const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat"];
+// (log.showSignature: council project review 10, round 17, Opus: with it set in a repository's
+// config, the plugin's own `git log` verified each signed commit with the gpg.program that config
+// names.)
+const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "-c", "core.askPass=", "-c", "core.pager=cat", "-c", "log.showSignature=false"];
 export const gitEnv = (): NodeJS.ProcessEnv => {
   // GIT_NO_LAZY_FETCH: a partial clone's missing object is not fetched from its promisor remote,
   // whose `uploadpack` a repository's config names (council project review 1).
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", SSH_ASKPASS_REQUIRE: "never", GIT_PAGER: "cat", GIT_NO_LAZY_FETCH: "1", PATH: pluginPath() };
   for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_EDITOR"]) delete env[name];
+  // (Council project review 10, round 13, Sol: and every other variable that moves git to another
+  // repository, store or configuration, GIT_COMMON_DIR first: set for this process and not for
+  // the shell, the checks read one repository's config and the shell's git another's.
+  // gitElsewhere asks for a shell that has one. GIT_EXEC_PATH is cleaned by pluginLoader, and
+  // GIT_CONFIG_PARAMETERS stays: its entries are the ones repoConfigProblem reads to check.)
+  for (const name of Object.keys(env)) if (GIT_ELSEWHERE.test(name) && name !== "GIT_EXEC_PATH" && name !== "GIT_CONFIG_PARAMETERS") delete env[name];
   pluginLoader(env);
   return env;
 };
 export const gitArgs = (args: string[]) => [...GIT_SAFE, ...args];
+// The rules' own git lookups (rules.ts gitSafeRun) run as the plugin's own do (council project
+// review 10, round 22, Opus).
+setPluginGit({ env: () => gitEnv(), args: gitArgs });
+// A path git prints on a line of its own (`rev-parse --show-toplevel`, `--git-dir`): the line end
+// taken off and nothing else, since a space at either end is part of the path (council project
+// review 10, round 15, Sol: trimmed, `/tmp/w ` was looked for as `/tmp/w`).
+export const gitPath = (out: string) => out.replace(/\n$/, "");
 // git's leading words for a lookup in a git directory the walk found (its config, its remotes).
 // `--git-dir` alone makes git change into the directory `core.worktree` names, and a module
 // whose submodule was removed (`git rm lib` keeps `.git/modules/lib`) names one that is gone:
@@ -348,6 +475,7 @@ function scanRoot(root: string, skip: Set<string>, secrets: boolean): Found {
       return;
     }
     entries += list.length;
+    if (namesLost(dir, list.map((e) => e.name))) found.problems.push(`${dir} holds a name that is not UTF-8, which the scan cannot follow, so what is in it cannot be protected`);
     if (entries > limits.entries || Date.now() - started > limits.ms) {
       stopped = true;
       found.problems.push(`the scan of ${root} stopped after ${entries} entries (limit ${limits.entries} entries, ${limits.ms} ms); what lies beyond is not protected`);
@@ -364,7 +492,9 @@ function scanRoot(root: string, skip: Set<string>, secrets: boolean): Found {
     // directory and its pointer file the walk reaches first.
     // (Council project review 1: `HEAD` and `commondir` are a git directory too, its objects and
     // refs in the directory `commondir` names, as git reads it.)
-    const gitDirHere = names.has("HEAD") && ((names.has("objects") && names.has("refs")) || names.has("commondir")) && !names.has(".git");
+    // (Council project review 10, round 11, Sol: a `.git` that git does not take, an empty
+    // directory, makes git try the directory itself (setup.c): only one it takes hides it.)
+    const gitDirHere = names.has("HEAD") && ((names.has("objects") && names.has("refs")) || names.has("commondir")) && !(names.has(".git") && dotGitTaken(path.join(dir, ".git")));
     if (gitDirHere) {
       addGitDir(here);
       if (!inGit) standalone.add(here);
@@ -401,25 +531,33 @@ function scanRoot(root: string, skip: Set<string>, secrets: boolean): Found {
           if (!skip.has(p)) visit(p, veiled, false, true);
         } else if (e.isFile()) {
           found.pointers.add(p);
-          let text = "";
+          let bytes = Buffer.alloc(0);
           try {
-            text = fs.readFileSync(p, "utf8");
+            bytes = fs.readFileSync(p);
           } catch {
             found.problems.push(`${p} cannot be read`);
           }
-          const m = /^gitdir:\s*(.+)$/m.exec(text);
-          if (m) {
+          const target = gitfileTarget(bytes);
+          // Git refuses a pointer that does not start with `gitdir: `; one whose path is not UTF-8
+          // cannot be followed here.
+          if (target === undefined && bytes.subarray(0, 8).equals(Buffer.from("gitdir: "))) found.problems.push(`${p} names a path that is not UTF-8, which the scan cannot follow`);
+          if (target !== undefined) {
             // Followed as git follows it, link by link (tenth pass: by path.resolve,
             // `<outside>/lnk/../admin` was taken for `<outside>/admin` before `lnk` was followed).
             const named = (text: string, base: string) => located(text.startsWith("/") ? text : `${base}/${text}`);
-            const gitdir = named(m[1].trim(), dir);
+            const gitdir = named(target, dir);
             addGitDir(gitdir, here);
             try {
-              found.gitDirs.add(named(fs.readFileSync(path.join(gitdir, "commondir"), "utf8").trim(), gitdir));
+              const common = fs.readFileSync(path.join(gitdir, "commondir"));
+              if (common.length) found.gitDirs.add(named(lineEndsOff(common).toString("utf8"), gitdir));
             } catch {
               // not a linked worktree
             }
           }
+        } else {
+          // (Council project review 10, round 12, Opus: a fifo or socket `.git`, which git passes
+          // over to try the directory around it, and which a call could swap for a pointer.)
+          found.problems.push(`${p} is neither a directory nor a file, which git passes over`);
         }
         continue;
       }
@@ -674,7 +812,7 @@ function configFilesOf(gitDir: string): string[] | undefined {
   const files = [...(systemGitConfig() === undefined ? [] : [systemGitConfig()!]), ...globalGitConfigs(), path.join(gitDir, "config"), path.join(gitDir, "config.worktree")];
   let common: string;
   try {
-    common = fs.readFileSync(path.join(gitDir, "commondir"), "utf8").trim();
+    common = lineEndsOff(fs.readFileSync(path.join(gitDir, "commondir"))).toString("utf8");
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     return code === "ENOENT" || code === "ENOTDIR" ? files : undefined;
@@ -856,7 +994,7 @@ function ensureDir(target: string, roots: string[]): boolean {
   }
   let cur: string;
   try {
-    cur = fs.realpathSync(existing);
+    cur = fs.realpathSync.native(existing);
     if (!fs.statSync(cur).isDirectory() || !roots.some((r) => within(cur, r))) return false;
     for (const name of missing) {
       cur = path.join(cur, name);
@@ -865,7 +1003,7 @@ function ensureDir(target: string, roots: string[]): boolean {
       if (st.isSymbolicLink()) return false;
       made.set(cur, `${st.dev}:${st.ino}:${st.birthtimeNs}`);
     }
-    return fs.realpathSync(cur) === cur;
+    return fs.realpathSync.native(cur) === cur;
   } catch {
     return false;
   }
@@ -1094,11 +1232,11 @@ function linksBelow(dir: string, hardLinks: boolean, limit = 100_000): { links: 
 // Every call asks while one of these stands, naming it. More asks in setups that link shared
 // folders with links of their own, for a rule small enough to check by reading it.
 const LINKED_DIRS = 64;
-function linkedInto(tops: string[], rwDirs: string[]): { ro: string[]; problems: string[] } {
+function linkedInto(tops: string[], rwDirs: string[], temps = ["/tmp", "/var/tmp", os.tmpdir()].map(realpath)): { ro: string[]; problems: string[] } {
   const ro: string[] = [];
   const problems: string[] = [];
   if (!tops.length) return { ro, problems };
-  const writable = [...rwDirs, ...["/tmp", "/var/tmp", os.tmpdir()].map(realpath)];
+  const writable = [...rwDirs, ...temps];
   const insideRw = (p: string) => writable.some((d) => within(p, d));
   const held = tops.map(realpath);
   const isHeld = (p: string) => held.some((h) => within(p, h));
@@ -1514,6 +1652,8 @@ function gitPaths(found: Found, searchDirs: string[], rwDirs: string[], gitWrita
       if (!lexists(p)) continue;
       const real = protect(p, "the hook manager file");
       if (real !== undefined && isDir(real)) managerDirs.push(real);
+      const links = real === undefined ? 0 : nameCount(real);
+      if (links) problems.push(`the hook manager file ${real} has ${links} hard links: it can be rewritten through another name`, real!);
     }
   }
   return { linkTops: managerDirs, ro: [...new Set(ro)].filter(lexists), pin: [...new Set(pin)], problems: [...all, ...globalProblems], reopen: [...new Set(reopen)], watch: [...new Set(watch)], whole: [...new Set(whole)], judged: [...judged] };
@@ -1688,6 +1828,19 @@ export function opencodeDirs(project: string | undefined, rwDirs: string[]): str
 // opencode's project-level config, from the session directory up through every writable parent.
 // `.opencode` holds plugins opencode loads and runs: it is created (empty, which git does not
 // show) so that it can be made read-only instead of appearing later.
+// The number of names a regular file has, where it has more than one; 0 otherwise. Council
+// project review 10 (Sol, round 7): a read-only mount holds a path, not the file, so a protected
+// file with another name in a writable place is rewritten through that name (tried: the plan of
+// a project whose AGENTS.md was also notes.txt let `echo >> notes.txt` change AGENTS.md).
+function nameCount(p: string): number {
+  try {
+    const st = fs.lstatSync(p);
+    return st.isFile() && st.nlink > 1 ? st.nlink : 0;
+  } catch {
+    return 0;
+  }
+}
+
 function opencodePaths(project: string | undefined, rwDirs: string[]): Protected {
   const ro: string[] = [];
   const problems: string[] = [];
@@ -1700,12 +1853,103 @@ function opencodePaths(project: string | undefined, rwDirs: string[]): Protected
       else if (lexists(p)) ro.push(p);
       else if (name === ".opencode" && dir === dirs[0] && ensureDir(p, rwDirs)) ro.push(p);
       else continue;
+      const links = nameCount(p);
+      if (links) problems.push(`${p} has ${links} hard links: it can be rewritten through another name`);
       if (!isSymlink(p) && isDir(p)) held.push(p);
     }
   }
   // (Council round 3: where the links in `.opencode/`, `.claude/` and `.agents/` lead: the
   // caller walks them with the hook managers' directories, linkedInto.)
   return { ro, pin: [], problems, linkTops: held };
+}
+
+// (Council project review 10, round 44, Opus; Mythos's design: opencode itself runs programs it
+// finds by its own PATH, outside any sandbox and with the whole environment: git, for the
+// snapshot it takes at the start and end of every step, and rg, for its grep and glob tools. A
+// directory of that PATH that a call could write is read-only for calls, and an edit there asks
+// (protectedPaths), so that no call can put a program there. One that cannot be held so makes
+// every call and edit ask: an empty or relative entry (found from where opencode runs a
+// program), one that is itself a directory every call may write, one reached through a link a
+// call could change, one that already holds git or rg, one that cannot be made.)
+// `make`: make a missing directory that can be held (false: count it, with the sandbox off).
+export function opencodePathDirs(rwDirs: string[], list = process.env.PATH, make = true): Protected {
+  const ro: string[] = [];
+  const problems: string[] = [];
+  const writable = (p: string) => rwDirs.some((d) => within(p, d));
+  const runs = "opencode runs git (its snapshots) and rg (its grep and glob tools) from there, outside the sandbox";
+  // (Round 45, Sol and Opus: where the entry leads, followed as the kernel follows it, one name at
+  // a time, links before `..`, each link's target walked in turn: realpath leapt over a link's
+  // whole chain, so a link a call could change inside an outside link's target went unseen, and
+  // gave a missing entry's text back as it was, `..` and links and all.) `via`: a link on the way
+  // that lies where a call may write, which it could point elsewhere; `made`: a missing directory
+  // on the way a call could make, with a `..` after it; `real`: where the entry leads, or will
+  // once what is missing of it is made (undefined: where no call could make it).
+  // (Round 46, Sol: and a directory a `..` leads back out of is on the way too: one a call could
+  // replace with a link, `pivot` in `<project>/pivot/../../bin`, sends the entry elsewhere.)
+  const walk = (p: string): { via?: string; made?: string; left?: string; real?: string } => {
+    let cur = "/";
+    const rest = p.split("/").filter(Boolean);
+    let hops = 0;
+    while (rest.length) {
+      const part = rest.shift()!;
+      if (part === ".") continue;
+      if (part === "..") {
+        if (cur !== "/" && writable(path.dirname(cur))) return { left: cur };
+        cur = path.dirname(cur);
+        continue;
+      }
+      const next = path.join(cur, part);
+      if (isSymlink(next)) {
+        if (writable(cur) || ++hops > 40) return { via: next };
+        let target: string;
+        try {
+          target = fs.readlinkSync(next);
+        } catch {
+          return { via: next };
+        }
+        rest.unshift(...target.split("/").filter(Boolean));
+        if (path.isAbsolute(target)) cur = "/";
+        continue;
+      }
+      if (!lexists(next)) {
+        if (!writable(cur)) return {};
+        if (rest.includes("..")) return { made: next };
+        return { real: path.join(next, ...rest.filter((r) => r !== ".")) };
+      }
+      cur = next;
+    }
+    return { real: cur };
+  };
+  for (const entry of new Set((list ?? "").split(":"))) {
+    const named = entry === "" ? "an empty entry" : entry;
+    if (!path.isAbsolute(entry)) {
+      problems.push(`opencode's own PATH holds ${named}, which is found from the directory a program runs in, where a call may put one: ${runs}`);
+      continue;
+    }
+    const { via, made, left, real } = walk(entry);
+    if (left) {
+      problems.push(`opencode's own PATH holds ${entry}, which leads back out of ${left} with \`..\`, a directory a call could replace with a link: ${runs}`);
+      continue;
+    }
+    if (via) {
+      problems.push(`opencode's own PATH holds ${entry}, reached through ${via}, a link a call could change: ${runs}`);
+      continue;
+    }
+    if (made) {
+      problems.push(`opencode's own PATH holds ${entry}, which leads through ${made}, not there yet, that a call could make: ${runs}`);
+      continue;
+    }
+    if (real === undefined || !writable(real)) continue;
+    if (rwDirs.includes(real)) {
+      problems.push(`opencode's own PATH holds ${entry}, a directory every call may write: ${runs}`);
+      continue;
+    }
+    const held = ["git", "rg"].find((name) => lexists(path.join(real, name)));
+    if (held) problems.push(`opencode's own PATH holds ${entry}, a directory a call may write, and it holds ${held}: ${runs}`);
+    else if (isDir(real) || (!lexists(real) && (!make || ensureDir(real, rwDirs)))) ro.push(real);
+    else problems.push(`opencode's own PATH holds ${entry}, a directory a call may write, and it cannot be made read-only: ${runs}`);
+  }
+  return { ro, pin: [], problems };
 }
 
 // Code caches in the temp directories (council project review 1): Node's compile cache, which
@@ -1810,17 +2054,41 @@ function sockets(keep: Set<string>, found: Found, problems: string[], scan?: Sca
 
 // What stays read-only for every command, to make the edit tool ask; and what could not be
 // protected, which makes every edit ask as it makes a shell command ask (round 3, finding 11).
+// (Council project review 10, round 46, Sol: opencode runs hg itself, outside any sandbox, in a
+// location it found to be a Mercurial repository (2.2.7 and 2.5.1 plugin/vcs/hg.ts: `hg status`
+// and `hg diff`, with the whole environment), and hg runs the hooks and extensions its config
+// names. Nothing here holds a Mercurial repository's config or what it names, so in one every call
+// and edit asks.)
+export function mercurialRepos(roots: string[]): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const root of roots) {
+    for (let dir = realpath(root); !seen.has(dir); dir = path.dirname(dir)) {
+      seen.add(dir);
+      if (lexists(path.join(dir, ".hg"))) problems.push(`${dir} is a Mercurial repository: opencode runs hg there itself, outside the sandbox, and hg runs the hooks and extensions its config names, which this plugin does not guard`);
+      if (dir === "/") break;
+    }
+  }
+  return [...new Set(problems)];
+}
+
 export function protectedPaths(o: Pick<PlanOptions, "projectRoots" | "allowedPaths" | "project">, scan?: Scan): { paths: string[]; problems: string[] } {
   const searchDirs = [...new Set([...o.projectRoots, ...o.allowedPaths].map(realpath))];
   const found = discover(searchDirs, { scan });
-  const git = gitPaths(found, searchDirs, searchDirs, false, searchDirs);
+  // (Council project review 10, round 21, Opus: /dev/shm too. A call gets a private one, so the
+  // plan leaves it out, but the edit tool writes the shared one, where your own git reads it.)
+  const temps = [...new Set(["/tmp", "/var/tmp", "/dev/shm", os.tmpdir()].map(realpath))];
+  // (Council project review 10, Opus: a hooks directory or an included config file in a temp
+  // directory is held for an edit as the plan holds it for a call: temp directories are writable.)
+  const git = gitPaths(found, searchDirs, [...new Set([...searchDirs, ...temps])], false, searchDirs);
   // (Round 8: opencode's directories in the writable parents a call has, temp ones included, as
   // the plan has them.)
-  const opencode = opencodePaths(o.project, [...new Set([...searchDirs, ...["/tmp", "/var/tmp", os.tmpdir()].map(realpath)])]);
+  const opencode = opencodePaths(o.project, [...new Set([...searchDirs, ...temps])]);
+  const pathDirs = opencodePathDirs([...new Set([...searchDirs, ...temps])]);
   // An edit asks where a call would (ninth pass).
-  const links = linksOut((git.whole ?? []).map((dir) => ({ dir })), found.gitDirs, searchDirs, ["/tmp", "/var/tmp", os.tmpdir()].map(realpath), new Set(git.judged));
-  const linked = linkedInto([...(git.linkTops ?? []), ...(opencode.linkTops ?? [])], searchDirs);
-  return { paths: [...git.ro, ...opencode.ro, ...linked.ro], problems: [...found.problems, ...git.problems, ...links, ...opencode.problems, ...linked.problems] };
+  const links = linksOut((git.whole ?? []).map((dir) => ({ dir })), found.gitDirs, searchDirs, temps, new Set(git.judged));
+  const linked = linkedInto([...(git.linkTops ?? []), ...(opencode.linkTops ?? [])], searchDirs, temps);
+  return { paths: [...git.ro, ...opencode.ro, ...linked.ro, ...pathDirs.ro], problems: [...found.problems, ...git.problems, ...links, ...opencode.problems, ...linked.problems, ...pathDirs.problems, ...mercurialRepos([...o.projectRoots, ...(o.project ? [o.project] : [])])] };
 }
 
 // `scan`: the walks of this call's decision, used again here (round 3, finding 40).
@@ -1860,8 +2128,8 @@ export function plan(o: PlanOptions, scan?: Scan): Plan {
     const common = gitRun(["-C", at, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
     if (gitDir.status === 128 && common.status === 128) return "missing";
     if (gitDir.status !== 0 || common.status !== 0) return "unknown";
-    const dir = realpath(gitDir.out.trim());
-    const base = realpath(common.out.trim());
+    const dir = realpath(gitPath(gitDir.out));
+    const base = realpath(gitPath(common.out));
     if (!inRw(dir) && !inRw(base)) return "outside";
     if (!found.gitDirs.has(dir) || !found.gitDirs.has(base)) return "unknown";
     return { dir, base, dirs: [...found.gitDirs].filter((candidate) => candidate === dir || candidate === base || within(candidate, dir)) };
@@ -1949,14 +2217,15 @@ export function plan(o: PlanOptions, scan?: Scan): Plan {
     }
   }
   const opencode = opencodePaths(o.project, rwDirs);
+  const pathDirs = opencodePathDirs(rwDirs);
   // (Of the hook managers' directories, only the project's own: a checkout in a temp directory is
   // not this project's matter, and its links could otherwise make every call here ask. opencode's
   // directories are the session's and its writable parents', temp ones included: round 8.)
   const followed = linkedInto([...(git.linkTops ?? []).filter((t) => own.some((o) => within(t, o))), ...(opencode.linkTops ?? [])], rwDirs);
-  const ro = [...new Set([...git.ro, ...opencode.ro, ...followed.ro, ...closed])];
+  const ro = [...new Set([...git.ro, ...opencode.ro, ...followed.ro, ...closed, ...pathDirs.ro])];
   const caches = codeCaches(rwDirs);
   const tmpfs = ["/dev/shm", ...caches.tmpfs];
-  const problems = [...found.problems, ...lookupProblems, ...git.problems, ...opencode.problems, ...followed.problems, ...caches.problems];
+  const problems = [...found.problems, ...lookupProblems, ...git.problems, ...opencode.problems, ...followed.problems, ...caches.problems, ...pathDirs.problems, ...mercurialRepos([...o.projectRoots, ...(o.project ? [o.project] : [])])];
   // ssh-using commands see known_hosts, config and public keys; private keys stay hidden.
   // Credential files in the project and the allowed paths, at any depth.
   const inProject = [...found.secrets];
@@ -2033,6 +2302,15 @@ const ENV_KNOWN =
 // finding 29). `sandboxKeepEnv` names the ones that are yours to keep.
 const SHELL_OWN = /^(BASH_ENV|ENV|SHELLOPTS|BASHOPTS|POSIXLY_CORRECT|BASH_COMPAT|GLOBIGNORE|GLOBSORT|CDPATH|EXECIGNORE|BASH_LOADABLES_PATH|IFS|PROMPT_COMMAND|PS[0-4]|BASH_XTRACEFD|BASH_ALIASES|BASH_CMDS|histchars|BASH_FUNC_.*)$/;
 export const shellOwn = (name: string) => SHELL_OWN.test(name);
+// Variables that change the name a writer gives what it makes: the backup suffix and backup kind
+// of cp, mv, install and ln (`SIMPLE_BACKUP_SUFFIX=.md` makes `cp -b f AGENTS` write
+// `AGENTS.md`), xz's default options (`XZ_OPT=--suffix=.md`) and bzip2's (`BZIP2=-d` makes a
+// compression a decompression; round 5, Opus). The checks read a backup or a compressed file's
+// name from the command line with the programs' default suffixes and modes, and a command that
+// sets one of these asks (guard.ts); a sandboxed shell is not handed an inherited one either
+// (council project review 10, Sol). gzip 1.13 refuses `-S` and `-d` in GZIP. `sandboxKeepEnv`
+// keeps one by name, as with SHELL_OWN.
+const NAMES_OUTPUT = /^(SIMPLE_BACKUP_SUFFIX|VERSION_CONTROL|XZ_OPT|XZ_DEFAULTS|BZIP2|BZIP)$/;
 // git's own variables that make a git command work in another repository, on another index or
 // object store, or with another configuration than the one in the directory it runs in (round 4,
 // finding 21, seventh pass). The plugin's own git lookups go to the repository in the command's
@@ -2066,8 +2344,9 @@ export function envKept(env: Record<string, string | undefined>, keepEnv: string
     if (value === undefined || name.startsWith("AUTOMODE_")) continue;
     // Proxy settings are needed to reach the network at all; one that carries a password is not kept.
     const proxy = /^(no_proxy|((https?|all|ftp)_proxy))$/i.test(name) && !value.includes("@");
-    // The shell's own variables (SHELL_OWN): a sandboxed shell gets its defaults.
-    const prompt = shellOwn(name);
+    // The shell's own variables (SHELL_OWN), and those that name a writer's output (NAMES_OUTPUT):
+    // a sandboxed shell gets their defaults.
+    const prompt = shellOwn(name) || NAMES_OUTPUT.test(name);
     const ok = keepEnv.includes(name) || name === "SSH_AUTH_SOCK" || proxy || (prompt || (name !== "PWD" && name !== "OLDPWD" && ENV_SECRET_NAME.test(name)) ? false : ENV_KNOWN.test(name) || plainValue(value));
     (ok ? keep : dropped).push(name);
   }

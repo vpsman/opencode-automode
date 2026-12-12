@@ -40,16 +40,25 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
-import { compileRules, compilePattern, within } from "./rules.ts";
-import { closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere } from "./decide.ts";
-import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, plan, realpath, Scan, setPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
+import { compileRules, compilePattern, isRootLike, within } from "./rules.ts";
+import { checkouts, closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, quarantineHg, watchHg, closeHgWatch, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
+import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, mercurialRepos, opencodePathDirs, plan, realpath, Scan, addPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
 import { loadConfig, type Config } from "./config.ts";
-import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath } from "./guard.ts";
+import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath, tempDirs, writableXdgPath } from "./guard.ts";
 import { canonical } from "./canon.ts";
 
 // A command that holds the word `git` as a program's name (broad on purpose: `.git` and
 // `git.txt` are not it).
 const HOLDS_GIT = /(^|[^\w.-])git($|[^\w.-])/;
+// (Council project review 10, round 27, Sol: with the sandbox off nothing outlives a command to
+// carry its AUTOMODE_CALL token, which tells whether the call still runs: a command that empties
+// or replaces its environment (`exec -c`, `env -i`, `env -u`, naming the variable), or hands its
+// work to a process tree of another's (`systemd-run`, `at`, `tmux`, `screen`, `setpriv
+// --reset-env`), may drop it and count as over while it runs, so a write or an edit beside it
+// would not wait for it. Read bluntly from the printed text; over-reading only asks.)
+// (Council project review 10, round 38, Opus: env reads a long option by any prefix that names
+// one, `--ignore-e`, `--un`, `--sp`: any long option that starts as those three do counts.)
+const DROPS_TOKEN = /AUTOMODE_CALL|(^|[^\w.-])exec\b[^;&|\n]*\s-[a-zA-Z]*c|(^|[^\w.-])env\b[^;&|\n]*\s(-[a-zA-Z]*[iuS]|-(?=\s|$)|--[ius])|(^|[^\w.-])(systemd-run|at|batch|tmux|screen|setpriv|daemonize|start-stop-daemon)($|[^\w.-])/;
 // A command that holds `cd` or `pushd` as a word (as broad): the builtins that look a directory
 // up in CDPATH.
 const HOLDS_CD = /(^|[^\w.-])(cd|pushd)($|[^\w.-])/;
@@ -171,10 +180,8 @@ const WRAP_WINDOW_MS = 15_000;
 // background, or moved there, ends its tool call while its process runs. Every shell the plugin
 // sees gets `AUTOMODE_CALL=<token>` in its environment, and the processes that carry it show
 // whether the call still runs: lockwrite's outer process lives as long as the sandboxed command,
-// and an unsandboxed command's processes inherit it. A call that started and has no process left
-// a minute later is over even if its tool call never ended; one that never started, an hour
-// after its decision.
-const STARTED_GRACE_MS = 60_000;
+// and an unsandboxed command's processes inherit it. A started call counts until its tool
+// call ends, even if it loses the marker. An unstarted call expires after an hour.
 const NEVER_STARTED_MS = 3_600_000;
 
 // The AUTOMODE_CALL tokens of every process whose environment this user can read; undefined when
@@ -248,6 +255,7 @@ interface Call {
   // Allowed with a writable `.git` (a git-only call): when it is over, the operation state it
   // left is checked against its subcommands (round 3, finding 33).
   gitCall?: GitCall;
+  hgWatch?: Map<string, number>;
   decided?: boolean;
   // When its process could start: an allow when its permission was applied, an ask when the user
   // approved it. An allow that asks after all (its shell was not sandboxed) counts as an ask.
@@ -257,6 +265,40 @@ interface Call {
   // tool.execute.after.
   ended?: number;
 }
+
+// Council project review 10, round 29, Sol: one opencode server runs an instance of the plugin
+// for each location it serves, and two locations may hold the same files (a directory and one
+// inside it, two worktrees of one repository): what a session of one wrote there runs in a
+// session of the other. One record of what was written serves every instance in the process
+// whose checkouts overlap another's, as it serves every session of one instance.
+// (Round 30, Sol: a location that overlaps several records, a parent seen after two children,
+// joins them all: their contents are merged into one, and every session of each takes it.)
+interface Shared {
+  roots: string[];
+  state: SessionState;
+  adopt: (from: SessionState) => void;
+}
+const RECORDS = new Set<Shared>();
+const shareRecord = (s: SessionState, from: SessionState) => {
+  s.files = from.files;
+  s.touched = from.touched;
+  s.unlisted = from.unlisted;
+  s.worktree = from.worktree;
+  s.record = from.record;
+};
+const mergeRecord = (into: SessionState, from: SessionState) => {
+  for (const [file, origin] of from.files) if (!into.files.has(file)) into.files.set(file, origin);
+  for (const file of from.touched) into.touched.add(file);
+  for (const dir of from.unlisted) if (!into.unlisted.includes(dir)) into.unlisted.push(dir);
+  into.worktree.push(...from.worktree);
+  // (A decision of either side that began before this counts the record as grown.)
+  into.record.writes += from.record.writes + 1;
+};
+const checkoutsOf = (dir: string): string[] => {
+  const found = checkouts(dir);
+  return [...new Set([...found, dir].map(realish))];
+};
+const overlap = (a: string[], b: string[]) => a.some((x) => b.some((y) => within(x, y) || within(y, x)));
 
 export default Plugin.define({
   id: "opencode-automode",
@@ -309,7 +351,28 @@ export default Plugin.define({
       resumeFile: RESUME_FILE,
     });
     // A decision that would run without a prompt becomes a prompt while the settings are invalid.
-    const held = (decision: Decision): Decision => (configProblem && decision.effect === "allow" ? { ...decision, effect: "ask", reason: configProblem } : decision);
+    // (Council project review 10, round 26, Sol: an allowedPaths or sandboxWritable entry was
+    // checked where it led when the settings were read; one that does not exist yet, under /tmp,
+    // may become a link to the home directory, which the rules and the plan would then take as
+    // writable. Where each leads is checked again at every decision.)
+    // (Round 27, Opus: and one that becomes a link to any other place, such as ~/.config, made
+    // that place writable. Where each entry leads when the settings are read is kept, and every
+    // allow waits while one leads anywhere else.)
+    const configuredWritable = [...config.allowedPaths, ...config.sandboxWritable];
+    const ledTo = new Map(configuredWritable.map((p) => [p, realish(p)]));
+    const wideNow = (): string | undefined => {
+      for (const [p, was] of ledTo) {
+        const real = realish(p);
+        if (isRootLike(real)) return `automode settings are invalid, so nothing is auto-allowed: ${p} leads to ${real}, which is /, a top-level directory, or your home or above`;
+        if (real !== was) return `automode settings are invalid, so nothing is auto-allowed: ${p} now leads to ${real}, not to ${was} as when the settings were read`;
+      }
+      return undefined;
+    };
+    const held = (decision: Decision): Decision => {
+      if (decision.effect !== "allow") return decision;
+      const problem = configProblem ?? wideNow();
+      return problem ? { ...decision, effect: "ask", reason: problem } : decision;
+    };
     const paused = new Set<SessionState>();
     const decide = async (s: SessionState, cwd: string, command: string, scan?: Scan): Promise<Decision> => {
       const decision = held(await decideShell(guard, s, cwd, command, undefined, scan));
@@ -322,12 +385,20 @@ export default Plugin.define({
     let guard = makeGuard();
     // Council project review 1, round 4: the places a call can write, which the plugin's own git
     // leaves out of its PATH (sandbox.ts, pluginPath).
-    setPluginWritable((p) => {
-      const top = realpath(project);
-      return within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d));
-    });
+    // (Council project review 10, round 23, Opus: each directory as configured and where it leads,
+    // as for the project. The plan makes where it leads writable, and PATH may name that.)
+    // Keep configured names and their current destinations. Checks that know the
+    // session also cover its other checkouts. Temp directories are implicit for
+    // program lookup, but never a reason to rename a repository outside the project.
+    const writableDirs = (roots: string[] = []) => {
+      const dirs = [project, ...roots, ...configuredWritable];
+      return [...new Set([...dirs, ...dirs.map(realpath)])];
+    };
+    const under = (dirs: string[]) => (p: string) => dirs.some((dir) => within(p, dir));
+    const dropWritable = addPluginWritable((p) => under(writableDirs())(p));
 
     const sessions = new Map<string, SessionState>();
+    let shared: Shared | undefined;
     const session = (id: string) => {
       let s = sessions.get(id);
       // (B8-5: with its id, so that the moment it is measured from outlives a restart.)
@@ -335,18 +406,25 @@ export default Plugin.define({
         s = new SessionState(project, id);
         // Council project review 1: one record of what was written for every session of the
         // project. A subagent's session, or a second one, runs what another session wrote.
-        const first = sessions.values().next().value;
-        if (first) {
-          s.files = first.files;
-          s.touched = first.touched;
-          s.unlisted = first.unlisted;
-          s.worktree = first.worktree;
-          s.record = first.record;
+        let first = sessions.values().next().value;
+        if (!first) {
+          const roots = checkoutsOf(project);
+          const joined = [...RECORDS].filter((r) => overlap(r.roots, roots));
+          first = joined[0]?.state;
+          for (const r of joined.slice(1)) {
+            const old = r.state.record;
+            if (!first || old === first.record) continue;
+            mergeRecord(first, r.state);
+            for (const q of RECORDS) if (q.state.record === old) q.adopt(first);
+          }
+          shared = { roots, state: s, adopt: (from) => { for (const o of sessions.values()) shareRecord(o, from); } };
+          RECORDS.add(shared);
         }
+        if (first) shareRecord(s, first);
         // Round 2: a session an earlier process saw (opencode restarted) may have written
         // anywhere in the project then: the project is marked whole, as for an approved call
         // the checks could not read.
-        if (s.resumed) markEverywhere(s, [...config.allowedPaths, ...config.sandboxWritable]);
+        if (s.resumed) markEverywhere(s, configuredWritable);
         // Round 3: while another session is paused, a new one starts paused: its baseline would
         // be the tree with what the pause is about in it.
         const paused = [...sessions.values()].find((o) => o.tampered)?.tampered;
@@ -355,6 +433,44 @@ export default Plugin.define({
       }
       return s;
     };
+    // (Council project review 10, round 24, Opus: a subagent's session is new to this process
+    // even when the session that started it was seen by an earlier one; and its first call may
+    // come before any of that session's. A session counts as resumed when one it descends from
+    // was seen by an earlier process, as that one counts itself. A lookup that fails counts the
+    // same way.)
+    const lineage = new Map<string, Promise<void>>();
+    const inherit = (id: string): Promise<void> => {
+      let known = lineage.get(id);
+      if (!known) {
+        known = (async () => {
+          const get = (ctx as { session?: { get?: (input: { sessionID: string }) => Promise<{ parentID?: string; fork?: { sessionID?: string } } | undefined> } }).session?.get;
+          if (typeof get !== "function") return;
+          const s = session(id);
+          if (s.resumed) return;
+          const mark = () => markEverywhere(s, configuredWritable);
+          // (Round 25, Opus: a fork carries the conversation it was forked from as well.)
+          const seen = new Set([id]);
+          const queue = [id];
+          while (queue.length) {
+            if (seen.size > 64) return mark();
+            let info: { parentID?: string; fork?: { sessionID?: string } } | undefined;
+            try {
+              info = await get.call((ctx as { session?: unknown }).session, { sessionID: queue.shift()! });
+            } catch {
+              return mark();
+            }
+            for (const up of [info?.parentID, info?.fork?.sessionID]) {
+              if (!up || seen.has(up)) continue;
+              if (sessions.get(up)?.resumed ?? fs.existsSync(momentFile(up))) return mark();
+              seen.add(up);
+              queue.push(up);
+            }
+          }
+        })();
+        lineage.set(id, known);
+      }
+      return known;
+    };
 
     // Decisions by tool call, and allowed calls waiting for their shell to be created.
     const calls = new Map<string, Call>();
@@ -362,6 +478,11 @@ export default Plugin.define({
     // session's once the user approves it (opencode's reply, or the edit completing), as an
     // approved shell call's are. Rejected or failed: dropped.
     const editAsks = new Map<string, () => void>();
+    // (Council project review 10, round 42, Sol: opencode 2.2.7 hands a file tool's permission its
+    // path with every backslash made a slash, and the tool then works on the path as given: on
+    // Linux `a\b` is one name in the project, and `a/b` another. The file tool calls, by their
+    // tool call, that name a path with a backslash in it; each goes when its tool call ends.)
+    const slashed = new Set<string>();
     const editSettled = (key: string, approved: boolean) => {
       const record = editAsks.get(key);
       editAsks.delete(key);
@@ -377,7 +498,7 @@ export default Plugin.define({
     };
 
     // Calls that may still run, in every session of this plugin (sessions in one directory share
-    // it, so this is per checkout). See STARTED_GRACE_MS.
+    // it, so this is per checkout).
     const live = new Set<Call>();
     const nonce = `${process.pid}.${Date.now().toString(36)}`;
     let shells = 0;
@@ -386,6 +507,25 @@ export default Plugin.define({
     const pauseAll = (reason: string, from: SessionState) => {
       for (const other of sessions.values()) other.tampered = { reason, at: Date.now(), named: from.tampered?.named, held: from.tampered?.held };
     };
+    const stop = new AbortController();
+    const releaseHg = (call: Call) => {
+      if (call.hgWatch) closeHgWatch(call.hgWatch);
+      call.hgWatch = undefined;
+    };
+    const checkHg = (call: Call, final = false) => {
+      if (!call.hgWatch) return;
+      try {
+        const owner = session(call.sessionID);
+        const reason = quarantineHg(owner, call.hgWatch);
+        if (reason) {
+          pauseAll(reason, owner);
+          log(config, { sessionID: call.sessionID, action: "mercurial", reason });
+          if (stop.signal.aborted) console.error(`[opencode-automode] shutdown: ${reason}`);
+        }
+      } finally {
+        if (final) releaseHg(call);
+      }
+    };
     // A call that is over: an approved command's window closes, and what it made joins the
     // baseline now rather than at its session's next decision, so that no other session waits.
     const finish = (c: Call) => {
@@ -393,6 +533,7 @@ export default Plugin.define({
       // No process of the call is left: the next decision marks the files its git commands
       // changed in the work tree, and no longer the whole repository (round 4, finding 4).
       for (const change of c.decision.worktree ?? []) change.done = true;
+      checkHg(c, true);
       if (c.gitCall) {
         c.gitCall.done = true;
         // The per-call check once more (its completion hook came while a background process of
@@ -410,7 +551,8 @@ export default Plugin.define({
       // not only an approved one that expected a repository. What a call planted pauses every
       // session now, and not at its own session's next decision: a subagent's session may make
       // none, and a session that starts later would take the tree as it then is for its baseline.
-      // (An ask whose approval is not yet known is checked when it is, or at its next decision.)
+      // (An ask is checked here once it is approved and expected a repository, and otherwise at
+      // its session's next decision.)
       if (!c.expecting && c.decision.effect !== "allow") return;
       try {
         const s = session(c.sessionID);
@@ -421,22 +563,60 @@ export default Plugin.define({
         // the next decision checks again
       }
     };
-    const sweep = () => {
+    let retirement: NodeJS.Timeout | undefined;
+    let delay = 1000;
+    const resetBackoff = () => {
+      clearTimeout(retirement);
+      retirement = undefined;
+      delay = 1000;
+    };
+    const scheduleRetirement = () => {
+      const pending = [...live].some((c) => c.ended !== undefined && c.hgWatch?.size);
+      if (!pending || stop.signal.aborted) {
+        resetBackoff();
+      } else if (!retirement) {
+        retirement = setTimeout(() => {
+          retirement = undefined;
+          delay = Math.min(delay * 2, 15_000);
+          backgroundSweep();
+        }, delay);
+        retirement.unref();
+      }
+    };
+    // A background job can outlive its tool call. Neither a timer error nor a
+    // failed exit check should stop the host from handling subsequent events.
+    const backgroundSweep = (completed?: Call) => {
+      try {
+        sweep(completed);
+      } catch (e) {
+        console.error(`[opencode-automode] background completion check: ${(e as Error).message}`);
+        scheduleRetirement();
+      }
+    };
+    const sweep = (completed?: Call) => {
       let procs: Set<string> | undefined | null = null;
       const running = (c: Call) => {
         if (procs === null) procs = runningTokens();
         return !procs || c.tokens.some((t) => procs!.has(t));
       };
-      for (const c of [...live]) {
-        const alive = c.rejected
-          ? false
-          : c.ended !== undefined
+      try {
+        for (const c of [...live]) {
+          const alive = !c.rejected && (c.ended !== undefined
             ? running(c)
-            : c.started === undefined
-              ? Date.now() - c.at < NEVER_STARTED_MS || running(c)
-              : Date.now() - c.started < STARTED_GRACE_MS || running(c);
-        if (!alive) finish(c);
+            : c.started !== undefined || Date.now() - c.at < NEVER_STARTED_MS || running(c));
+          if (!alive) finish(c);
+        }
+      } finally {
+        scheduleRetirement();
+        // execute.after and the terminal event both check a background job even
+        // if another call failed to retire. A finished job has no watch left.
+        if (completed) checkHg(completed);
       }
+    };
+    const toolEnded = (call: Call) => {
+      call.settled = true;
+      call.ended = Date.now();
+      if (call.hgWatch && delay > 1000) resetBackoff();
     };
     // New-repository windows that are open: an approved command may be creating one.
     const windows = () => [...sessions.values()].flatMap((x) => x.expecting).filter((e) => Date.now() - e.at < EXPECT_MS);
@@ -478,15 +658,53 @@ export default Plugin.define({
       return undefined;
     };
 
+    // (Council project review 10, rounds 35 and 36, Sol: what approving an ask whose writes no
+    // check read records: an ask the decision threw on, an allow turned into an ask after the
+    // decision (it then runs unsandboxed and as issued), an edit whose check threw. The project
+    // and every place a call can write are marked whole, as decide.ts withApproval marks such an
+    // ask; where the marking throws too, the root is marked, so that every program after it goes
+    // to the model.)
+    const markApproved = (id: string) => () => {
+      let s: SessionState | undefined;
+      try {
+        s = session(id);
+        markEverywhere(s, configuredWritable);
+      } catch {
+        if (s && !s.unlisted.includes("/")) s.unlisted.push("/");
+      }
+      if (s) s.record.writes++;
+    };
+
+    // (Round 45, Sol) A variable of opencode's own environment that names a place a call can write
+    // (guard.ts bentEnv): opencode's own git and rg read it.
+    const opencodeEnvBent = (s: SessionState) => {
+      // (Round 46, Sol: and git's counted configuration, which overrides its config files, the
+      // snapshot's own `core.fsmonitor=false` among them: `core.fsmonitor` naming a project file
+      // runs it. Any is enough to ask.)
+      const count = process.env.GIT_CONFIG_COUNT?.trim();
+      if (count && count !== "0") return `GIT_CONFIG_COUNT=${count}`;
+      if (process.env.GIT_CONFIG_PARAMETERS) return `GIT_CONFIG_PARAMETERS=${process.env.GIT_CONFIG_PARAMETERS}`;
+      // On a first edit, let decideFile take the snapshot with its own Scan so it
+      // walks the tree only once. The environment check only needs checkout names.
+      const writable = under([...writableDirs(s.roots ?? checkoutsOf(project)), ...tempDirs()]);
+      return writableXdgPath(writable) ?? bentEnv(writable);
+    };
+
     const toolHook = await ctx.tool.hook("execute.before", async (event) => {
       if (!config.enabled) return;
-      if (event.tool !== "shell" && event.tool !== "bash") return;
+      if (event.tool !== "shell" && event.tool !== "bash") {
+        const given = event.input as { path?: unknown; filePath?: unknown; patchText?: unknown } | undefined;
+        const named = [given?.path, given?.filePath, ...(typeof given?.patchText === "string" ? given.patchText.split("\n").filter((line) => line.trimStart().startsWith("***")) : [])];
+        if (named.some((p) => typeof p === "string" && p.includes("\\"))) slashed.add(callKey(event.messageID, event.id));
+        return;
+      }
       const input = event.input as { command?: unknown; workdir?: unknown; background?: unknown } | undefined;
       if (typeof input?.command !== "string") return;
       const command = input.command;
       // opencode resolves workdir against the session directory without following symlinks.
       const cwd = typeof input.workdir === "string" && input.workdir ? resolveWorkdir(project, input.workdir) : project;
       const started = Date.now();
+      await inherit(event.sessionID);
       const s = session(event.sessionID);
       const call: Call = { command, cwd, sessionID: event.sessionID, decision: { effect: "ask", by: "rules", rule: "ask", reason: "deciding" }, at: started, tokens: [] };
       sweep();
@@ -507,7 +725,8 @@ export default Plugin.define({
       try {
         decision = await decide(s, cwd, command, scan);
       } catch (e) {
-        decision = { effect: "ask", by: "rules", rule: "ask", reason: `automode failed, asking instead: ${(e as Error).message}` };
+        // (Round 35, Sol: an ask the decision threw on: its approval marks, markApproved.)
+        decision = { effect: "ask", by: "rules", rule: "ask", reason: `automode failed, asking instead: ${(e as Error).message}`, approve: markApproved(event.sessionID) };
       }
       // Council project review 1, round 9: an edit or a write recorded between the decision and
       // now (the call is not yet marked decided, so the hold-back does not see it).
@@ -523,7 +742,7 @@ export default Plugin.define({
       // Allowed must mean it can work: what the sandbox would only make fail asks instead.
       // (A command too long for the one environment string the wrapper is handed it in is
       // caught where the shell is made, with the names of the variables it keeps.)
-      const broken = decision.effect === "allow" && sandboxReady ? sandboxBreaks(run, cwd, s, [...config.allowedPaths, ...config.sandboxWritable], config.allowedPaths, scan) : undefined;
+      const broken = decision.effect === "allow" && sandboxReady ? sandboxBreaks(run, cwd, s, configuredWritable, config.allowedPaths, scan) : undefined;
       // B8-9, the opposite case: with the sandbox off, an archive or a patch asks (the names it
       // writes are inside the file; decide.ts, unseenWrites).
       const blind = decision.effect === "allow" && !config.sandbox ? unseenWrites(run) : undefined;
@@ -566,11 +785,41 @@ export default Plugin.define({
       }
       // Unsandboxed (the sandbox switched off), an allowed git call can move anything.
       if (call.decision.effect === "allow" && !config.sandbox) call.mover = HOLDS_GIT.test(run);
+      // (Council project review 10, round 44, Opus; Mythos's design: opencode runs git and rg by
+      // its own PATH outside any sandbox; with the sandbox off nothing holds a directory of that
+      // PATH a call could write, so where there is one no call is allowed. sandbox.ts,
+      // opencodePathDirs, holds them for sandboxed calls.)
+      // (Round 45, Sol: and git and rg read opencode's own environment, where a variable may name a
+      // place a call can write, a library the loader loads (LD_PRELOAD), git's programs or config,
+      // rg's config: nothing holds that, sandbox or not, so no call is allowed.)
+      if (call.decision.effect === "allow") {
+        const named = opencodeEnvBent(s);
+        if (named !== undefined) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but opencode's own environment has ${clip(named, 200)}, which could affect programs or files opencode uses outside the sandbox. Check the setting and writable directories before allowing calls` };
+      }
+      if (call.decision.effect === "allow" && !config.sandbox) {
+        const top = realpath(project);
+        // (Round 45, Opus: opencode's spawns take its PATH as it is: `~/bin` is a directory under
+        // the one git runs in, not the home directory, as bash would read it.)
+        const relative = (process.env.PATH ?? "").split(":").find((e) => !path.isAbsolute(e));
+        // (Round 46, Sol: and each entry as the plan walks it, links and `..` and all, nothing made.)
+        const rw = [...new Set([...writableDirs(s.roots), ...tempDirs()].map(realpath))];
+        const walked = opencodePathDirs(rw, process.env.PATH, false);
+        const bent = relative !== undefined ? relative || "an empty entry" : walked.ro[0] ?? bentPath(under(rw));
+        if (bent !== undefined) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but opencode's own PATH holds ${bent}, a directory a call can write, and with the sandbox off nothing keeps a call from putting a program there that opencode runs itself (git, for its snapshots, and rg), outside any sandbox. Start opencode without it to have calls allowed` };
+        else if (walked.problems.length) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but ${walked.problems[0]}. Start opencode without it to have calls allowed` };
+        // (Round 46, Sol: and a Mercurial repository, whose hooks opencode's own hg runs.)
+        const hg = call.decision.effect === "allow" ? mercurialRepos([project, top]) : [];
+        if (hg.length) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but ${hg[0]}` };
+      }
+      if (call.decision.effect === "allow" && !config.sandbox && DROPS_TOKEN.test(run)) call.decision = { ...call.decision, effect: "ask", reason: "would be allowed, but with the sandbox off it may empty its environment or hand its work to another process tree, which would hide from the plugin that it still runs, and a write or an edit beside it would not wait for it" };
       if (call.decision.effect === "allow") {
         const reason = besides(call, input.background === true);
         if (reason) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but ${reason}` };
       }
       if (call.decision.effect !== "allow") call.mover = false;
+      // (Round 36, Sol: an allow this hook turned into an ask has no recorder of its own; every
+      // ask the decision makes has one, decide.ts withApproval.)
+      if (call.decision.effect === "ask" && !call.decision.approve) call.decision = { ...call.decision, approve: markApproved(event.sessionID) };
       // An approved prompt runs unsandboxed: it could move HEAD under a checked push. Say so.
       if (call.decision.effect === "ask") call.decision = { ...call.decision, reason: call.decision.reason + pushNote(call) };
       call.decided = true;
@@ -579,16 +828,21 @@ export default Plugin.define({
       const key = wrapKey(command, cwd);
       call.at = Date.now();
       toWrap.set(key, [...waiting(key), call]);
-      bound(toWrap, 200);
+      // (Council project review 10, round 40, Opus: a command whose shell had not come yet lost
+      // its place once 200 other commands followed, and its shell then got no marker. Only keys
+      // no call waits under any longer go; a call waits for the window at most.)
+      if (toWrap.size > 200) for (const k of [...toWrap.keys()]) if (!waiting(k).length) toWrap.delete(k);
       // If the user approves it, what it creates is expected, where it said it would create it.
       if (call.decision.effect === "ask" && !s.tampered) call.expects = expectedRepos(command, cwd);
       calls.set(callKey(event.messageID, event.id), call);
       // A call that may still run stays in the table whatever its size: its completion hook must
       // find it, for the check of what it left in the git directories it could write (round 4,
       // finding 21). The oldest calls that are over go first.
+      // (Round 38, Sol: and so does a prompt not yet answered, which the sweep may have retired:
+      // its approval must still find the call.)
       for (const [key, old] of calls) {
         if (calls.size <= 500) break;
-        if (!live.has(old)) calls.delete(key);
+        if (!live.has(old) && !(asks(old) && old.started === undefined && old.ended === undefined && !old.rejected)) calls.delete(key);
       }
       // The log holds the command as issued, and the text that runs in its place when the two differ.
       const { printed, ...logged } = call.decision;
@@ -602,6 +856,12 @@ export default Plugin.define({
     const approved = (call: Call | undefined) => {
       if (!call) return;
       call.started ??= Date.now();
+      // (Council project review 10, round 37, Opus: a prompt left unanswered past
+      // NEVER_STARTED_MS was retired by the sweep; approved, it runs now, and a push or an edit
+      // beside it must see it again: from now it counts as started, kept while it runs.
+      // Round 38, Sol: an approval learned from the completion too, of a call whose background
+      // process may live on: the sweep retires it once no process of it is left.)
+      if (!call.rejected) live.add(call);
       // What the approved command writes is the session's writing, as an allowed command's is
       // (round 4, finding 4): the decision recorded it for this moment. It runs once.
       call.decision.approve?.();
@@ -619,190 +879,203 @@ export default Plugin.define({
 
     const afterHook = await ctx.tool.hook("execute.after", (event) => {
       const call = calls.get(callKey(event.messageID, event.id));
+      slashed.delete(callKey(event.messageID, event.id));
       if (!call) return editSettled(callKey(event.messageID, event.id), event.status === "completed");
-      call.settled = true;
-      call.ended = Date.now();
+      toolEnded(call);
       // A command the plugin asked about only runs to the end when the user approved it. This
       // also covers an approval whose event has not arrived yet.
-      if (event.status === "completed" && call.decision.effect === "ask") approved(call);
+      // (Round 36, Sol: and a call the permission hook turned into an ask, whose decision is
+      // still the allow.)
+      if (event.status === "completed" && (call.decision.effect === "ask" || call.downgraded)) approved(call);
       // The per-call check, before the result goes back (opencode awaits this hook), also for a
       // call whose background process lives on: a plant is renamed, and every session pauses.
       if (call.gitCall) {
         const planted = quarantineGitFiles(session(call.sessionID), sessions.values(), call.gitCall);
         if (planted) pauseAll(planted, session(call.sessionID));
       }
-      // Over once no process of it is left: the window of an approved command closes then.
-      sweep();
+      sweep(call);
     });
 
     const shellHook = await ctx.shell.hook("create.before", (event) => {
-      // No shell the plugin sees inherits bash's own variables that change how a command is read
-      // (BASH_ENV, SHELLOPTS, CDPATH and the like; shellOwn in sandbox.ts): the rules judged the
-      // command as a bash with default settings reads it, whether it then runs in the sandbox,
-      // with the sandbox off, or after a prompt (round 4, finding 29, sixth pass). opencode
-      // builds the child's environment from the event after this hook. `sandboxKeepEnv` names
-      // the ones that are yours to keep.
-      if (config.enabled) for (const name of Object.keys(event.env)) if (shellOwn(name) && !config.sandboxKeepEnv.includes(name)) delete event.env[name];
-      // (Project review 7, from review 6, Neon: a NODE_COMPILE_CACHE the shell's environment sets
-      // and the plugin's does not moves node's code cache where the sandbox does not cover it,
-      // and a later node outside the sandbox runs what a call left there. The shell gets the
-      // plugin's own, which the sandbox covers, or none: node's default in the temp directory.)
-      if (config.enabled && event.env.NODE_COMPILE_CACHE !== process.env.NODE_COMPILE_CACHE) {
-        if (process.env.NODE_COMPILE_CACHE === undefined) delete event.env.NODE_COMPILE_CACHE;
-        else event.env.NODE_COMPILE_CACHE = process.env.NODE_COMPILE_CACHE;
-      }
-      // create.before gets the raw workdir; opencode resolves it against the session directory.
-      const key = wrapKey(event.command, resolveWorkdir(project, event.cwd));
-      // Calls whose shell never came (the tool failed first, or opencode denied it) drop out,
-      // so they cannot take the place of a later identical command.
-      const queue = waiting(key);
-      // Council project review 1, round 8: a call of this command and directory that is no longer
-      // waiting (decided more than the window ago) and not settled may be this shell's: it is left
-      // as it is, and that call's allow asks.
-      for (const c of calls.values()) if (!c.settled && !queue.includes(c) && wrapKey(c.command, c.cwd) === key) c.unsure = true;
-      if (!queue.length) return void toWrap.delete(key);
-      toWrap.set(key, queue);
-      // Marks the processes of this shell, whichever of the waiting calls it belongs to.
-      const token = `${nonce}.${++shells}`;
-      for (const c of queue) c.tokens.push(token);
-      const shell = resolveShell(event.shell);
-      const kind = shell ? path.basename(shell) : "";
-      // Which of the waiting calls this shell belongs to cannot be known. It is sandboxed only
-      // when that makes no difference: every one of them is an allow of the same session, of the
-      // same printed text (identical commands print alike).
-      const call = queue.at(-1)!;
-      const run = call.decision.printed;
-      const allAllowed = queue.every((c) => c.decision.effect === "allow" && !c.unsure && c.decision.printed === run) && run !== undefined && new Set(queue.map((c) => c.sessionID)).size === 1;
-      const modelled = !!shell && WRAPPABLE.has(kind) && wrappable(shell);
-      // The printed text is bash's reading of the command, and dash's can differ: under dash no
-      // allow stands (it is not `modelled`), and the prompt names the reason.
-      if (shell && path.basename(realpath(shell)) === "dash") for (const c of queue) c.dash = true;
-      // A shell that inherits one of git's own variables that point it at another repository or
-      // another configuration (`GIT_DIR`, `GIT_CONFIG_COUNT`, ...; gitElsewhere in sandbox.ts):
-      // a git command in it was judged for the repository in its directory, and would work
-      // somewhere else. The variable is the user's own setting, so it stays; the shell is left
-      // as it is and a call that holds a git command asks, saying which variable (round 4,
-      // finding 21, seventh pass). `sandboxKeepEnv` naming it changes nothing here: the checks
-      // cannot judge git as that variable makes it work.
-      // The other way round too (eighth pass): a variable that names the configuration git
-      // reads, set for this process and not for the shell (opencode hands a shell its session's
-      // environment), makes the checks' git read one file and the shell's git another.
-      const elsewhere = config.enabled ? gitElsewhere(event.env) : undefined;
-      if (elsewhere && queue.some((c) => HOLDS_GIT.test(c.decision.printed ?? c.command))) {
-        for (const c of queue) {
-          c.unsure = true;
-          c.gitEnv = elsewhere;
-          c.gitEnvLacks = event.env[elsewhere] === undefined;
+      // Whether the shell runs as judged: in the sandbox, or (the sandbox off) as the printed text.
+      let placed = false;
+      const place = () => {
+        // No shell the plugin sees inherits bash's own variables that change how a command is read
+        // (BASH_ENV, SHELLOPTS, CDPATH and the like; shellOwn in sandbox.ts): the rules judged the
+        // command as a bash with default settings reads it, whether it then runs in the sandbox,
+        // with the sandbox off, or after a prompt (round 4, finding 29, sixth pass). opencode
+        // builds the child's environment from the event after this hook. `sandboxKeepEnv` names
+        // the ones that are yours to keep.
+        if (config.enabled) for (const name of Object.keys(event.env)) if (shellOwn(name) && !config.sandboxKeepEnv.includes(name)) delete event.env[name];
+        // (Project review 7, from review 6, Neon: a NODE_COMPILE_CACHE the shell's environment sets
+        // and the plugin's does not moves node's code cache where the sandbox does not cover it,
+        // and a later node outside the sandbox runs what a call left there. The shell gets the
+        // plugin's own, which the sandbox covers, or none: node's default in the temp directory.)
+        if (config.enabled && event.env.NODE_COMPILE_CACHE !== process.env.NODE_COMPILE_CACHE) {
+          if (process.env.NODE_COMPILE_CACHE === undefined) delete event.env.NODE_COMPILE_CACHE;
+          else event.env.NODE_COMPILE_CACHE = process.env.NODE_COMPILE_CACHE;
         }
-        event.env.AUTOMODE_CALL = token;
-        return;
-      }
-      // CDPATH as the shell has it (ninth pass). Where `sandboxKeepEnv` names it the shell keeps
-      // its own, which is its session's and need not be this process's: the checks followed a
-      // `cd src` to `./src` by this process's CDPATH (guard.ts, shellCdpath), and the shell
-      // would look `src` up somewhere else, or the other way round. A call that holds a `cd`
-      // is then not run as decided: the shell is left as it is and the call asks, saying why,
-      // as for a variable of git's that differs. (Not named there, the variable was taken out
-      // above, and the two agree.)
-      const cdpath = event.env.CDPATH || undefined;
-      if (config.enabled && config.sandboxKeepEnv.includes("CDPATH") && cdpath !== shellCdpath() && queue.some((c) => HOLDS_CD.test(c.decision.printed ?? c.command))) {
-        for (const c of queue) {
-          c.unsure = true;
-          c.cdpath = cdpath ?? "";
-        }
-        event.env.AUTOMODE_CALL = token;
-        return;
-      }
-      // PATH as the shell has it (B10's reading): the checks judge a program's name by opencode's
-      // own PATH (guard.ts, bentPath); a shell whose PATH holds an entry the session can write
-      // that opencode's does not may find another program under an allowed name.
-      const shellPath = event.env.PATH;
-      if (config.enabled && shellPath !== process.env.PATH && queue.some((c) => c.decision.effect === "allow")) {
-        const top = realpath(project);
-        const inProject = (p: string) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d));
-        const bent = bentPath(inProject, shellPath ?? "");
-        if (bent !== undefined && bentPath(inProject) === undefined) {
+        // create.before gets the raw workdir; opencode resolves it against the session directory.
+        const key = wrapKey(event.command, resolveWorkdir(project, event.cwd));
+        // Calls whose shell never came (the tool failed first, or opencode denied it) drop out,
+        // so they cannot take the place of a later identical command.
+        const queue = waiting(key);
+        // Council project review 1, round 8: a call of this command and directory that is no longer
+        // waiting (decided more than the window ago) and not settled may be this shell's: it is left
+        // as it is, and that call's allow asks.
+        for (const c of calls.values()) if (!c.settled && !queue.includes(c) && wrapKey(c.command, c.cwd) === key) c.unsure = true;
+        if (!queue.length) return void toWrap.delete(key);
+        toWrap.set(key, queue);
+        // Marks the processes of this shell, whichever of the waiting calls it belongs to.
+        const token = `${nonce}.${++shells}`;
+        for (const c of queue) c.tokens.push(token);
+        const shell = resolveShell(event.shell);
+        const kind = shell ? path.basename(shell) : "";
+        // Which of the waiting calls this shell belongs to cannot be known. It is sandboxed only
+        // when that makes no difference: every one of them is an allow of the same session, of the
+        // same printed text (identical commands print alike).
+        const call = queue.at(-1)!;
+        const run = call.decision.printed;
+        const allAllowed = queue.every((c) => c.decision.effect === "allow" && !c.unsure && c.decision.printed === run) && run !== undefined && new Set(queue.map((c) => c.sessionID)).size === 1;
+        const modelled = !!shell && WRAPPABLE.has(kind) && wrappable(shell);
+        // The printed text is bash's reading of the command, and dash's can differ: under dash no
+        // allow stands (it is not `modelled`), and the prompt names the reason.
+        if (shell && path.basename(realpath(shell)) === "dash") for (const c of queue) c.dash = true;
+        // A shell that inherits one of git's own variables that point it at another repository or
+        // another configuration (`GIT_DIR`, `GIT_CONFIG_COUNT`, ...; gitElsewhere in sandbox.ts):
+        // a git command in it was judged for the repository in its directory, and would work
+        // somewhere else. The variable is the user's own setting, so it stays; the shell is left
+        // as it is and a call that holds a git command asks, saying which variable (round 4,
+        // finding 21, seventh pass). `sandboxKeepEnv` naming it changes nothing here: the checks
+        // cannot judge git as that variable makes it work.
+        // The other way round too (eighth pass): a variable that names the configuration git
+        // reads, set for this process and not for the shell (opencode hands a shell its session's
+        // environment), makes the checks' git read one file and the shell's git another.
+        const elsewhere = config.enabled ? gitElsewhere(event.env) : undefined;
+        if (elsewhere && queue.some((c) => HOLDS_GIT.test(c.decision.printed ?? c.command))) {
           for (const c of queue) {
             c.unsure = true;
-            c.bentPath = bent;
+            c.gitEnv = elsewhere;
+            c.gitEnvLacks = event.env[elsewhere] === undefined;
           }
           event.env.AUTOMODE_CALL = token;
           return;
         }
-      }
-      // Council project review 1, round 2: what else the checks read from opencode's own
-      // environment. A folded `"$(cat <<EOF ...)"` is the command as written only where the
-      // shell's PATH finds the real cat; and the safe list holds by the variables that name a
-      // program or a file it loads (PROGRAM_ENV), as by PATH above: one the shell has that names
-      // a place the session can write, where opencode's own names none, is not what was judged.
-      if (config.enabled && queue.some((c) => c.decision.effect === "allow")) {
-        const top = realpath(project);
-        const inProject = (p: string) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d));
-        const catOdd = shellPath !== process.env.PATH && queue.some((c) => c.decision.folded) && (pathFinds("cat", undefined, inProject, () => false, shellPath ?? "") !== undefined || !pathHas("cat", shellPath ?? ""));
-        const shellBent = bentEnv(inProject, event.env);
-        // (Round 10: and a locale whose charset can read a `\` as part of a character.)
-        const locale = ["LC_ALL", "LC_CTYPE", "LANG"].find((n) => event.env[n] !== undefined && !localeOk(event.env[n]!));
-        const name = catOdd ? "PATH" : shellBent !== undefined && bentEnv(inProject) === undefined ? shellBent.slice(0, shellBent.indexOf("=")) : locale;
-        if (name) {
+        // CDPATH as the shell has it (ninth pass). Where `sandboxKeepEnv` names it the shell keeps
+        // its own, which is its session's and need not be this process's: the checks followed a
+        // `cd src` to `./src` by this process's CDPATH (guard.ts, shellCdpath), and the shell
+        // would look `src` up somewhere else, or the other way round. A call that holds a `cd`
+        // is then not run as decided: the shell is left as it is and the call asks, saying why,
+        // as for a variable of git's that differs. (Not named there, the variable was taken out
+        // above, and the two agree.)
+        const cdpath = event.env.CDPATH || undefined;
+        if (config.enabled && config.sandboxKeepEnv.includes("CDPATH") && cdpath !== shellCdpath() && queue.some((c) => HOLDS_CD.test(c.decision.printed ?? c.command))) {
           for (const c of queue) {
             c.unsure = true;
-            c.envDiffers = name;
+            c.cdpath = cdpath ?? "";
           }
           event.env.AUTOMODE_CALL = token;
           return;
         }
-      }
-      if (!config.sandbox && allAllowed && modelled) {
-        // No wrapper to hand the text to: the shell is given the printed text as its command.
-        // opencode builds the shell's arguments from the event after this hook.
-        event.command = run!;
-        event.env.AUTOMODE_CALL = token;
-        for (const c of queue) c.rewritten = true;
-        return;
-      }
-      if (!allAllowed || !modelled || !queue.every((c) => c.sandbox)) {
-        // Left as it is. It may be the shell of any of them, so none may run on an allow.
-        for (const c of queue) c.unsure = true;
-        event.env.AUTOMODE_CALL = token;
-        return;
-      }
-      // The plan made last is the freshest.
-      const sandbox = call.sandbox!;
-      if (!call.exposeSsh && !config.sandboxKeepSockets.length) delete event.env.SSH_AUTH_SOCK;
-      // Only variables that plainly hold no credential pass. They are removed here, and lockwrite
-      // drops everything not on the list as well, whatever environment it was started with.
-      const { keep, dropped } = envKept(event.env, config.sandboxKeepEnv);
-      // The wrapper is handed the command and the names it may keep as one environment string
-      // each. One that the kernel would refuse fails the exec (E2BIG): the shell is left as it
-      // is, and the call asks, saying why (round 4, finding 24, sixth pass).
-      const tooLong = envStringProblem("AUTOMODE_COMMAND", run!) ?? envStringProblem("AUTOMODE_ENV_KEEP", joined(keep));
-      if (tooLong) {
-        for (const c of queue) {
-          c.unsure = true;
-          c.tooLong = tooLong;
+        // PATH as the shell has it (B10's reading): the checks judge a program's name by opencode's
+        // own PATH (guard.ts, bentPath); a shell whose PATH holds an entry the session can write
+        // that opencode's does not may find another program under an allowed name.
+        const shellPath = event.env.PATH;
+        if (config.enabled && shellPath !== process.env.PATH && queue.some((c) => c.decision.effect === "allow")) {
+          const inProject = under(writableDirs());
+          const bent = bentPath(inProject, shellPath ?? "");
+          if (bent !== undefined && bentPath(inProject) === undefined) {
+            for (const c of queue) {
+              c.unsure = true;
+              c.bentPath = bent;
+            }
+            event.env.AUTOMODE_CALL = token;
+            return;
+          }
         }
+        // Council project review 1, round 2: what else the checks read from opencode's own
+        // environment. A folded `"$(cat <<EOF ...)"` is the command as written only where the
+        // shell's PATH finds the real cat; and the safe list holds by the variables that name a
+        // program or a file it loads (PROGRAM_ENV), as by PATH above: one the shell has that names
+        // a place the session can write, where opencode's own names none, is not what was judged.
+        if (config.enabled && queue.some((c) => c.decision.effect === "allow")) {
+          const inProject = under(writableDirs());
+          const catOdd = shellPath !== process.env.PATH && queue.some((c) => c.decision.folded) && (pathFinds("cat", undefined, inProject, () => false, shellPath ?? "") !== undefined || !pathHas("cat", shellPath ?? ""));
+          const shellBent = bentEnv(inProject, event.env);
+          // (Round 10: and a locale whose charset can read a `\` as part of a character.)
+          const locale = ["LC_ALL", "LC_CTYPE", "LANG"].find((n) => event.env[n] !== undefined && !localeOk(event.env[n]!));
+          const name = catOdd ? "PATH" : shellBent !== undefined && bentEnv(inProject) === undefined ? shellBent.slice(0, shellBent.indexOf("=")) : locale;
+          if (name) {
+            for (const c of queue) {
+              c.unsure = true;
+              c.envDiffers = name;
+            }
+            event.env.AUTOMODE_CALL = token;
+            return;
+          }
+        }
+        if (!config.sandbox && allAllowed && modelled) {
+          // No wrapper to hand the text to: the shell is given the printed text as its command.
+          // opencode builds the shell's arguments from the event after this hook.
+          event.command = run!;
+          event.env.AUTOMODE_CALL = token;
+          for (const c of queue) c.rewritten = true;
+          placed = true;
+          return;
+        }
+        if (!allAllowed || !modelled || !queue.every((c) => c.sandbox)) {
+          // Left as it is. It may be the shell of any of them, so none may run on an allow.
+          for (const c of queue) c.unsure = true;
+          event.env.AUTOMODE_CALL = token;
+          return;
+        }
+        // The plan made last is the freshest.
+        const sandbox = call.sandbox!;
+        if (!call.exposeSsh && !config.sandboxKeepSockets.length) delete event.env.SSH_AUTH_SOCK;
+        // Only variables that plainly hold no credential pass. They are removed here, and lockwrite
+        // drops everything not on the list as well, whatever environment it was started with.
+        const { keep, dropped } = envKept(event.env, config.sandboxKeepEnv);
+        // The wrapper is handed the command and the names it may keep as one environment string
+        // each. One that the kernel would refuse fails the exec (E2BIG): the shell is left as it
+        // is, and the call asks, saying why (round 4, finding 24, sixth pass).
+        const tooLong = envStringProblem("AUTOMODE_COMMAND", run!) ?? envStringProblem("AUTOMODE_ENV_KEEP", joined(keep));
+        if (tooLong) {
+          for (const c of queue) {
+            c.unsure = true;
+            c.tooLong = tooLong;
+          }
+          event.env.AUTOMODE_CALL = token;
+          return;
+        }
+        for (const name of dropped) delete event.env[name];
+        if (dropped.length) log(config, { command: clip(call.command, 200), envDropped: dropped });
+        event.env.AUTOMODE_ENV_KEEP = joined(keep);
+        // lockwrite drops every AUTOMODE_* variable from the command's environment; its own process
+        // keeps this one for as long as the command runs.
         event.env.AUTOMODE_CALL = token;
-        return;
-      }
-      for (const name of dropped) delete event.env[name];
-      if (dropped.length) log(config, { command: clip(call.command, 200), envDropped: dropped });
-      event.env.AUTOMODE_ENV_KEEP = joined(keep);
-      // lockwrite drops every AUTOMODE_* variable from the command's environment; its own process
-      // keeps this one for as long as the command runs.
-      event.env.AUTOMODE_CALL = token;
-      event.env.AUTOMODE_SHELL = shell!;
-      // What was judged is what runs: lockwrite runs this text in place of its `-c` argument.
-      event.env.AUTOMODE_COMMAND = run!;
-      event.env.AUTOMODE_RW = joined(sandbox.rw);
-      event.env.AUTOMODE_RO = joined(sandbox.ro);
-      event.env.AUTOMODE_REOPEN = joined(sandbox.reopen);
-      event.env.AUTOMODE_HIDE = joined(sandbox.hide);
-      event.env.AUTOMODE_PIN = joined(sandbox.pin);
-      event.env.AUTOMODE_TMPFS = joined(sandbox.tmpfs);
-      const coverFile = cover();
-      if (coverFile) event.env.AUTOMODE_COVER = coverFile;
-      event.shell = path.join(WRAPPER_DIR, kind);
-      for (const c of queue) c.wrapped = true;
+        event.env.AUTOMODE_SHELL = shell!;
+        // What was judged is what runs: lockwrite runs this text in place of its `-c` argument.
+        event.env.AUTOMODE_COMMAND = run!;
+        event.env.AUTOMODE_RW = joined(sandbox.rw);
+        event.env.AUTOMODE_RO = joined(sandbox.ro);
+        event.env.AUTOMODE_REOPEN = joined(sandbox.reopen);
+        event.env.AUTOMODE_HIDE = joined(sandbox.hide);
+        event.env.AUTOMODE_PIN = joined(sandbox.pin);
+        event.env.AUTOMODE_TMPFS = joined(sandbox.tmpfs);
+        const coverFile = cover();
+        if (coverFile) event.env.AUTOMODE_COVER = coverFile;
+        event.shell = path.join(WRAPPER_DIR, kind);
+        for (const c of queue) c.wrapped = true;
+        placed = true;
+      };
+      place();
+      // (Council project review 10, round 43, Sol: a shell left as it is runs only after the
+      // permission prompt its call is asked at, and opencode asks none for a call in which it
+      // finds no command: a `cd` into a directory, a declaration, an assignment or a lone
+      // redirection, `cd src > .git/config`, ran without one (opencode 2.2.7 and 2.5.1, shell
+      // parse and permissions). It is handed a first line that opencode reads as a command, so the
+      // call is always asked about; the line does nothing.)
+      if (config.enabled && !placed) event.command = `true automode\n${event.command}`;
     });
 
     const apply = (event: { effect: string; message?: string }, decision: Decision) => {
@@ -814,6 +1087,22 @@ export default Plugin.define({
       if (!config.enabled) return;
       const base = { sessionID: event.sessionID, action: event.action, before: event.effect };
       try {
+        await inherit(event.sessionID);
+        // (Council project review 10, round 47, Opus: opencode looks a new session's project up by
+        // running hg, outside any sandbox, where it finds a `.hg` (2.2.7 and 2.5.1 project.ts,
+        // hgDiscover), and runs it for its status and diff: in a Mercurial repository, what is
+        // not a shell call, an edit or a read asks too (those ask by the plan's problem), and a
+        // subagent asks while an allowed call that writes may still be making one.)
+        if (event.effect === "allow" && event.action !== "shell" && event.action !== "edit" && event.action !== "read") {
+          const hg = mercurialRepos([project, realpath(project)]);
+          const writer = event.action === "subagent" ? [...live].find((c) => c.decided && c.decision.effect === "allow" && !c.downgraded && c.decision.writes) : undefined;
+          if (hg.length || writer) {
+            const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: hg.length ? hg[0] : `a new session makes opencode look for its project's repository, running hg where it finds a .hg, and another allowed call that writes may still be running (${clip(writer!.command, 80)})` };
+            apply(event, decision);
+            log(config, { ...base, ...decision });
+            return;
+          }
+        }
         if (event.action === "shell") {
           const call = event.source ? calls.get(callKey(event.source.messageID, event.source.id)) : undefined;
           if (!call) {
@@ -891,6 +1180,14 @@ export default Plugin.define({
             // The reason, so that the log says why an allowed command was asked about after all.
             log(config, { ...base, command: clip(call.command), sandboxMiss: true, reason: decision.reason });
           }
+          if (decision.effect === "allow" && !call.hgWatch) {
+            try {
+              call.hgWatch = watchHg(session(call.sessionID), configuredWritable);
+            } catch (e) {
+              decision.effect = "ask";
+              decision.reason = `cannot check for a new Mercurial repository after this call: ${(e as Error).message}`;
+            }
+          }
           // The record of what is in the git directories the call may write, before it starts.
           // Without it nothing could be compared when the call is over: it asks instead.
           if (decision.effect === "allow" && call.sandbox && !call.gitCall) {
@@ -901,9 +1198,15 @@ export default Plugin.define({
               decision.reason = `would be allowed (${decision.reason || "rules"}), but a git directory it could write cannot be looked into, so what it leaves there could not be checked: ${(e as Error).message}`;
             }
           }
-          if (decision.effect === "allow") call.started ??= Date.now();
-          else if (call.decision.effect === "allow") {
+          if (decision.effect === "allow") {
+            call.started ??= Date.now();
+            live.add(call);
+          } else if (call.decision.effect === "allow") {
+            releaseHg(call);
             call.downgraded = true;
+            // (Round 36, Sol: approved, it runs unsandboxed and as issued, by a shell the checks
+            // did not judge (a PATH that finds another program): markApproved.)
+            call.decision = { ...call.decision, approve: markApproved(call.sessionID) };
             decision.reason += pushNote(call);
           }
           apply(event, decision);
@@ -915,11 +1218,26 @@ export default Plugin.define({
         const editAsked = (from: number, first?: Decision) => {
           if (event.action !== "edit" || !event.source) return;
           editAsks.set(callKey(event.source.messageID, event.source.id), () => {
-            first?.approve?.();
-            for (const resource of event.resources.slice(first ? from + 1 : from)) decideFile(guard, session(event.sessionID), project, fileOf(resource))?.approve?.();
+            try {
+              first?.approve?.();
+              for (const resource of event.resources.slice(first ? from + 1 : from)) decideFile(guard, session(event.sessionID), project, fileOf(resource))?.approve?.();
+            } catch {
+              // (Round 36: a check that throws at the approval: markApproved.)
+              markApproved(event.sessionID)();
+            }
           });
-          bound(editAsks, 200);
+          // (Council project review 10, round 40, Opus: not bounded. A bound dropped the oldest
+          // edit still waiting for its answer once 200 later ones asked, and its approval then
+          // recorded nothing. An entry goes when its edit is answered or its tool call ends.)
         };
+        if ((event.action === "edit" || event.action === "read") && event.source && slashed.has(callKey(event.source.messageID, event.source.id))) {
+          const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: "its path holds a backslash, which opencode (2.2.7) checks as a slash while the tool uses the name as given: the file checked may not be the one it touches" };
+          apply(event, decision);
+          log(config, { ...base, ...decision });
+          // Approved, it may have written anywhere the name leads: as an approved shell call.
+          if (event.action === "edit") editAsks.set(callKey(event.source.messageID, event.source.id), markApproved(event.sessionID));
+          return;
+        }
         if (event.action === "edit") {
           // An edit could build a repository where an approved command may be creating one.
           sweep();
@@ -939,6 +1257,35 @@ export default Plugin.define({
           const runner = [...live].find((c) => c.decided && c.decision.effect === "allow" && c.decision.runsCode);
           if (runner) {
             const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: `another allowed call that runs programs of the project may still be running (${clip(runner.command, 80)}), and this edit could change what that runs after it was judged` };
+            apply(event, decision);
+            log(config, { ...base, ...decision });
+            editAsked(0);
+            return;
+          }
+          // (Council project review 10, round 26, Opus: an allowed call that writes may still be
+          // running, and the edit tool writes outside the sandbox: a link that call makes on the
+          // edit's path after the edit was judged, `ln -s ~/.bashrc d` before an edit of `d`, or `d
+          // -> .git/hooks` before one of `d/pre-commit`, would send the edit where no check looked.
+          // The edit asks while a call that could write on its path may still be running.)
+          // (Round 27, Sol: and where each leads, as the plan's writable roots are resolved: an edit
+          // named through a link to the project, or a project opened through one.)
+          const dirs = event.resources.flatMap((r) => [path.dirname(fileOf(r)), realish(path.dirname(fileOf(r)))]);
+          const writer = [...live].find((c) => c.decided && c.decision.effect === "allow" && !c.downgraded && c.decision.writes && reaches(c, dirs));
+          if (writer) {
+            const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: `another allowed call that writes may still be running (${clip(writer.command, 80)}), and a link it makes on this edit's path would send the edit somewhere no check looked at` };
+            apply(event, decision);
+            log(config, { ...base, ...decision });
+            editAsked(0);
+            return;
+          }
+          // (Council project review 10, round 45, Sol: opencode runs git, for its snapshots, and rg
+          // with its own environment, outside any sandbox. Where a variable of it names a place a
+          // call can write (LD_PRELOAD, GIT_CONFIG_GLOBAL, RIPGREP_CONFIG_PATH...), an edit there
+          // changes what they load: every edit asks, as every call does. Before the file verdicts,
+          // which record an allowed edit's write as made.)
+          const named = opencodeEnvBent(session(event.sessionID));
+          if (named !== undefined) {
+            const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: `opencode's own environment has ${clip(named, 200)}, which could affect programs or files opencode uses outside the sandbox. Check the setting and writable directories before allowing edits` };
             apply(event, decision);
             log(config, { ...base, ...decision });
             editAsked(0);
@@ -965,32 +1312,76 @@ export default Plugin.define({
           event.effect = "ask";
           event.message = reason;
         }
+        // (Round 36, Sol: what this ask's approval records: an edit's, by its tool call, and a
+        // shell call's that was allowed, as a downgraded one's: markApproved.)
+        if (event.effect === "ask" && event.source) {
+          const key = callKey(event.source.messageID, event.source.id);
+          const shell = event.action === "shell" ? calls.get(key) : undefined;
+          if (shell && shell.decision.effect === "allow") {
+            releaseHg(shell);
+            shell.downgraded = true;
+            shell.decision = { ...shell.decision, approve: markApproved(shell.sessionID) };
+          } else if (event.action === "edit") {
+            editAsks.set(key, markApproved(event.sessionID));
+          }
+        }
         log(config, { ...base, error: (e as Error).message });
       }
     });
 
     // Mirror "Always allow" replies for shell requests into the plugin's allow rules.
-    const stop = new AbortController();
     const pending = new Map<string, string[]>();
     // Prompts for shell tool calls: request id -> the call.
     const prompts = new Map<string, string>();
+    // (Council project review 10, round 39, Opus: a prompt still waiting for its answer is kept
+    // past the bound, as the call table keeps its call: its reply must find the call, or an
+    // approval would be learned only at the call's completion.)
+    const boundPrompts = () => {
+      for (const [id, key] of prompts) {
+        if (prompts.size <= 200) break;
+        const c = calls.get(key);
+        if ((c && asks(c) && c.started === undefined && c.ended === undefined && !c.rejected) || editAsks.has(key)) continue;
+        prompts.delete(id);
+      }
+    };
     void (async () => {
       try {
-        for await (const raw of ctx.event.subscribe({ types: ["permission.asked", "permission.replied"], signal: stop.signal })) {
-          const event = raw as { type: string; data?: Record<string, unknown> };
+        for await (const raw of ctx.event.subscribe({ types: ["permission.asked", "permission.replied", "shell.exited", "session.tool.success", "session.tool.failed"], signal: stop.signal })) {
+          const event = raw as { type: string; location?: { directory?: unknown }; data?: Record<string, unknown> };
+          // (Council project review 10, round 28, Sol: opencode (2.5.1) hands a plugin's
+          // subscription every location's events, so an instance saw another project's prompts
+          // and replies, and saved that project's "Always allow" here. Only this project's count;
+          // one that names no location is no prompt of a session here.)
+          const at = event.location?.directory;
+          if (typeof at !== "string" || (at !== project && realish(at) !== projectKey)) continue;
+          if (event.type === "shell.exited") {
+            backgroundSweep();
+            continue;
+          }
           const data = event.data ?? {};
+          // A terminal tool event can still arrive when execute.after was skipped.
+          // Only complete the matching auto-allowed shell, never infer an approval.
+          if (event.type === "session.tool.success" || event.type === "session.tool.failed") {
+            if (typeof data.assistantMessageID !== "string" || typeof data.id !== "string") continue;
+            const call = calls.get(callKey(data.assistantMessageID, data.id));
+            if (call?.hgWatch && call.ended === undefined && call.sessionID === data.sessionID) {
+              toolEnded(call);
+              backgroundSweep(call);
+            }
+            continue;
+          }
           if (event.type === "permission.asked" && data.action === "shell" && typeof data.id === "string") {
             const save = Array.isArray(data.save) ? (data.save as unknown[]).filter((x): x is string => typeof x === "string") : [];
             if (save.length) pending.set(data.id, save);
             bound(pending, 200);
             const source = data.source as { type?: unknown; messageID?: unknown; id?: unknown } | undefined;
             if (source?.type === "tool" && typeof source.messageID === "string" && typeof source.id === "string") prompts.set(data.id, callKey(source.messageID, source.id));
-            bound(prompts, 200);
+            boundPrompts();
           } else if (event.type === "permission.asked" && data.action === "edit" && typeof data.id === "string") {
             // B10-9: an edit's prompt, by its tool call.
             const source = data.source as { type?: unknown; messageID?: unknown; id?: unknown } | undefined;
             if (source?.type === "tool" && typeof source.messageID === "string" && typeof source.id === "string") prompts.set(data.id, callKey(source.messageID, source.id));
-            bound(prompts, 200);
+            boundPrompts();
           } else if (event.type === "permission.replied" && typeof data.requestID === "string") {
             const asked = prompts.get(data.requestID);
             prompts.delete(data.requestID);
@@ -1022,6 +1413,15 @@ export default Plugin.define({
 
     return async () => {
       stop.abort();
+      resetBackoff();
+      for (const c of live) {
+        try {
+          checkHg(c, true);
+        } catch (e) {
+          console.error(`[opencode-automode] shutdown check failed: ${String(e)}`);
+        }
+      }
+      if (shared) RECORDS.delete(shared);
       for (const s of sessions.values()) closeGitSnapshot(s);
       sessions.clear();
       calls.clear();
@@ -1031,6 +1431,7 @@ export default Plugin.define({
       await shellHook.dispose();
       await afterHook.dispose();
       await toolHook.dispose();
+      dropWritable();
     };
   },
 });

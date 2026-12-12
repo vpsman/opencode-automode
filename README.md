@@ -81,7 +81,7 @@ For each shell tool call:
      a file's second name: the backup `sed -i<suffix>`, `cp`/`mv`/`ln`/`install -S` and
      `patch -z`/`-B`/`-Y` make (one name built from all three), and what a compressor writes
      in place (`gunzip AGENTS.md.gz` and `gunzip AGENTS.md` make `AGENTS.md`; `gzip AGENTS.md`
-     replaces it); a backup name the command line does not show asks: the files a diff
+     replaces it, and `zstd x` writes `x.zst`, each suffix its format may add counted); a backup name the command line does not show asks: the files a diff
      names, and, where the suffix can be the end of a protected name (`cp -rS t`, not
      `cp -r -S .bak`), the files inside a recursive copy, a glob that cannot be listed or a
      word built at run time. A path
@@ -156,7 +156,10 @@ For each shell tool call:
    - **git**: any global option outside a short list (`-C`, a few harmless `-c` keys,
      `--no-pager`, ...) asks, as does any abbreviation of `--upload-pack`, `--receive-pack`,
      `--exec` or `--open-files-in-pager`, `git grep -O`, `git submodule foreach`,
-     `git bisect run`, `git rebase -x`/`-i`, and a shortened spelling of an option the rules
+     `git bisect run`, `git rebase -x`/`-i`, a merge strategy git does not build in
+     (`-s`/`--strategy` of merge, rebase, pull, cherry-pick and revert, which git runs as
+     `git merge-<name>`) or a strategy option (`-X`) outside ort's and recursive's, and a
+     shortened spelling of an option the rules
      look for (`--har` for `--hard`, `--forc`, `--del`). Destructive git asks in every
      spelling git accepts: short options in clusters (`checkout -qf`, `branch -df`),
      `switch -f`, `--discard-changes` and `-C`, `checkout -B`, a `checkout` operand that
@@ -312,7 +315,10 @@ For each shell tool call:
      `mkdir` and a compressor's copy of a file already in the project (`gzip -k f`) are not
      counted, since what they make is empty or comes from a file the record already judges.
      A session an earlier opencode process
-     saw, or a call the model allowed, counts as having written anywhere in the project. A call
+     saw, a call the model allowed, or an approved call or edit that asked because the plugin
+     failed deciding it, or a call the rules allowed that asked after all (its shell could not be
+     sandboxed, its environment differs, it may drop the plugin's marker, ...), counts as having
+     written anywhere in the project. A call
      that writes, or an edit, asks while another allowed call that runs programs of the project
      (anything off the safe list below, a git command that runs hooks, a `sed`, `awk` or `jq`
      given a program file) may still be running, in the same message, in the background or in
@@ -353,6 +359,36 @@ For each shell tool call:
      program but bash's own words goes to the model, `ls`, `cat` and `git status` too
      (more than four in five of the everyday commands). The checks read opencode's own `PATH`; a
      call whose shell has such an entry where opencode's `PATH` has none asks, and says why.
+     opencode itself runs `git` (its snapshot, at every step) and `rg` (its grep and glob tools)
+     by its own `PATH`, outside the sandbox, so such a directory of opencode's own `PATH` is
+     read-only for every call (one that is missing is made first), and an edit there asks: a
+     sandboxed `npm install` cannot write `node_modules/.bin` then. One that cannot be held so
+     (an empty or relative entry, the project or a temp directory itself, one reached through a
+     link a call could change, one that already holds `git` or `rg`) makes every call and edit
+     ask, and with the sandbox off any such entry makes every call ask. An entry is placed where
+     it leads once a call makes what is missing of it.
+
+     **opencode's environment.** Every shell call and edit asks if a setting points to a
+     writable program, library or configuration file that opencode or its helpers use.
+     Examples include `LD_PRELOAD`, `GIT_CONFIG_GLOBAL`, `OPENCODE_RIPGREP_PATH`,
+     `OPENCODE_PTY_BIN`, `OPENCODE_PARCEL_WATCHER_PATH` and `OPENCODE_CONFIG`. The plugin
+     also checks opencode's directories under `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and
+     `XDG_DATA_HOME`, including their defaults. Giving calls all of `~/.cache` through
+     `sandboxWritable` includes the default opencode cache. Name just the build cache you need.
+     Opening a dotfiles project containing the opencode config also triggers these prompts.
+     For desktop links it checks the XDG application directories and `mimeapps.list` files,
+     including the search lists in `XDG_DATA_DIRS` and `XDG_CONFIG_DIRS`. It checks each
+     colon-separated `BROWSER` command and asks about escapes and formats beyond a single
+     `%s` argument. For example, `firefox %u` asks while `firefox %s` works.
+     Git's counted configuration (`GIT_CONFIG_COUNT` other than zero or
+     `GIT_CONFIG_PARAMETERS`) also makes every shell call and edit ask.
+
+     **Mercurial.** opencode runs `hg` itself to find a new session's project. In a Mercurial
+     repository, shell calls, edits and subagents ask because `hg` can run hooks outside the
+     sandbox. Writes naming `.hg` ask anywhere. A subagent also asks while an auto-allowed
+     writer may still be running. A new `.hg` at the session directory, a checkout root or
+     above either pauses auto-allow. See Known gaps for when the plugin moves it aside.
+
      A write outside the project (to `/tmp`, or a directory `allowedPaths` names) counts for
      the project's own runners too: links in the project or above it (`scripts -> /tmp/x`,
      `../.cargo/config.toml -> ../dots/x`), and the configs runners read upward, let it reach
@@ -445,7 +481,8 @@ For each shell tool call:
      bun link `node_modules` files from their stores) is the same file under both names, and a
      write through the project's name reaches it (see Known gaps).
    - **Git directories** found under the project, `allowedPaths` and temp dirs (main, linked
-     worktrees, submodules, bare repos; at any depth, `node_modules` included) are read-only
+     worktrees, submodules, bare repos, one beside a `.git` git passes over; at any depth,
+     `node_modules` included) are read-only
      all the way down, mounts beneath them included, as are `.git` pointer files, every
      repository's `core.hooksPath` (a relative one, global or not, in every worktree that
      leads to the repository, and under the git directory itself, where a push into the
@@ -462,7 +499,8 @@ For each shell tool call:
      link to a directory that itself holds a link, to a directory that is or holds one a call
      can write, through another link a call could replace, out of a directory a call could
      replace with a `..`, to a place not there yet, or to a file with a hard link makes every
-     call ask, and so does a file with a hard link in those directories themselves. That
+     call ask, and so does a file with a hard link in those directories themselves, or one of
+     these files, or a hook manager's file, that has another name. That
      includes `.opencode/node_modules` installed by bun or pnpm, which link the files from their
      store, as the project's own `node_modules` usually does: remove that `node_modules` and
      install again as copies (`bun install --backend=copyfile`, or pnpm with
@@ -515,7 +553,8 @@ For each shell tool call:
      `sandboxKeepEnv` says; the same holds when a session's shell has another value than
      opencode for `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM`,
      `GIT_CEILING_DIRECTORIES`, `GIT_DISCOVERY_ACROSS_FILESYSTEM` or
-     `GIT_NO_REPLACE_OBJECTS`.
+     `GIT_NO_REPLACE_OBJECTS`. The plugin's own git lookups leave the first kind out, so a
+     shell without them is judged for the repository it runs in.
    - **Hidden**: your whole runtime directory (systemd user manager, D-Bus session bus,
      gpg-agent, other tools' sockets), the system D-Bus, Docker, containerd, podman, libvirt,
      LXD and X11 socket directories, any other socket under `/run` or the temp dirs that you
@@ -549,6 +588,9 @@ For each shell tool call:
      `CDPATH`, `GLOBIGNORE`, `POSIXLY_CORRECT`, `IFS`, `PROMPT_COMMAND`, `PS0` to `PS4`,
      functions exported as `BASH_FUNC_*`, ...) are taken out of every shell the plugin sees
      while it is enabled: with the sandbox on or off, and for a command you approved too.
+     Variables that rename what a writer makes (`SIMPLE_BACKUP_SUFFIX`, `VERSION_CONTROL`,
+     `XZ_OPT`, `XZ_DEFAULTS`) are taken out of sandboxed shells, so a backup or a compressed
+     file gets the default name the checks read.
      `sandboxKeepEnv` keeps any of them by name. Private keys in `~/.ssh` are never visible.
      The ssh agent (wherever its socket lives), `known_hosts` and `config` are visible only to
      a tool call that is a single plain `git fetch/pull/push/ls-remote` at the top of one of
@@ -585,9 +627,10 @@ For each shell tool call:
    set opencode's shell to bash), the sandbox self-test failed at startup, a protection
    cannot be put in place (a `core.hooksPath` behind a symlink or one git expands in a way
    the plugin does not follow, such as `~user/...`, or one set under a condition; a `.git`
-   that is a link; a symbolic or hard link in a read-only git directory, as above; a git
-   directory too large to look through for links), or the scan of the writable
-   directories hit its limit or met a directory it cannot list. So does an allowed command
+   that is a link, or neither a directory nor a file; a symbolic or hard link in a
+   read-only git directory, as above; a git directory too large to look through for
+   links), or the scan of the writable directories hit its limit, met a directory it
+   cannot list or a name that is not UTF-8. So does an allowed command
    that could only fail in the sandbox: `gh`, `docker` and the bus clients (`systemctl`,
    `loginctl`, `busctl`, `hostnamectl`, `timedatectl`, `localectl`, `resolvectl`,
    `machinectl`, `dbus-send`, `gdbus`), whose login, daemon socket or bus the sandbox
@@ -631,7 +674,11 @@ For each shell tool call:
    runs as printed when you approve it. These are the cases where an approved command is not
    run as is. The plugin also keeps track of
    which calls may still be running, until no process of theirs is left (a call run in the
-   background ends its tool call while its process runs). While a push that
+   background ends its tool call while its process runs), and every call until its tool call
+   ends as well. It knows a process by a variable in its environment: a command run in the
+   background that empties its environment or hands its work to another process tree (`exec
+   -c`, `env -i`, `systemd-run`, a script that does so itself) is no longer seen once its tool
+   call ends. While a push that
    `allowFeatureBranchPush` checked may be running, every call that gets a writable `.git`
    asks (a git reader that can run an external diff or textconv included), and a push asks
    while such a call, or any call that asked, may be running; a push run in the background
@@ -715,8 +762,9 @@ symbolic link,
 one it cannot follow or one set under a condition, or a symbolic or hard link in a git
 directory, as the sandbox section says),
 as a shell command would ask; and when it lies where an approved command may still be
-creating a repository. For `read` it asks for credential files. It never turns an ask into an
-allow.
+creating a repository. For `read` it asks for credential files. An edit or a read whose path
+holds a backslash asks: opencode 2.2.7 checks it with the backslash made a slash, and the tool
+uses the name as given. It never turns an ask into an allow.
 
 **Scheduled checks.** opencode schedules can run an `if`/`until` shell check repeatedly; opencode
 asks once, when the schedule is created, and then runs the check without any sandbox and with
@@ -725,26 +773,30 @@ schedule, and at most lets it ask, never auto-allows.
 
 **Invalid settings.** If `automode.json` (or the plugin's options) cannot be parsed, holds
 `null` (the file; empty plugin options are no options), has a value of the wrong type, a setting the plugin does not know, a relative path, or
-an `allowedPaths`/`sandboxWritable` entry that is `/`, a top-level directory or your home,
+an `allowedPaths`/`sandboxWritable` entry that is `/`, a top-level directory or your home
+(or a link that leads to one, when the settings are read or at any later decision), or such an
+entry that later leads anywhere other than where it led when the settings were read,
 nothing is auto-allowed until you fix it: every command that would have run asks, and the prompt says what is wrong. Falling back to
 defaults would silently drop `enabled: false` and your own ask and deny rules.
 
 ## Settings
 
-`~/.config/opencode/automode.json` (see `automode.example.json`):
+`~/.config/opencode/automode.json` (see `automode.example.json`). It is read once, when opencode
+starts the plugin: a change, a new deny rule or a file made invalid takes effect after a restart
+of opencode.
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `enabled` | `true` | Off: the plugin changes nothing and opencode's own rules apply. |
 | `useClassifier` | `true` | Off: what the rules leave open asks instead of going to Kev. |
 | `classifier` | the unix socket above, `askAbove` 0.2, `timeoutMs` 5000 | Kev server (`endpoint`: `unix:/path` or an http URL), threshold (above 0, at most 1) and reply timeout. |
-| `rules` | empty | Your own `allow`/`ask`/`deny`/`classify` patterns: a glob over one simple command (`*` any text, trailing ` *` optional) or `re:` + regex. A pattern sees the command's words, not where it redirects: an ask rule for a file does not match `echo x > file`. `deny`/`ask`/`classify` patterns also match a program named by its path (`/usr/bin/npm install` for `npm install *`); `allow` patterns match only as written. Rules in the plugin's options are added to the file's. |
+| `rules` | empty | Your own `allow`/`ask`/`deny`/`classify` patterns: a glob over one simple command (`*` any text, trailing ` *` optional) or `re:` + regex. A pattern sees the command's words, not where it redirects: an ask rule for a file does not match `echo x > file`. `deny`/`ask`/`classify` patterns also match a program named by its path (`/usr/bin/npm install` for `npm install *`); `allow` patterns match only as written, and a space in them only between words: `cat *` does not allow a program named `cat helper`. Rules in the plugin's options are added to the file's. |
 | `allowedPaths` | none | Extra directories counted as the project (writable, writes there allowed). Absolute or `~/...`. Each is walked in full before every allowed call (see "The scan has a budget"). |
 | `scanLimits` | `entries` 4000000, `ms` 10000 | How far the walk of each writable directory may go before the call asks: directory entries (10,000 to 100,000,000) and milliseconds (100 to 120,000). |
 | `sshHosts` | none | `ssh` to these targets runs when it is the whole tool call (a plain `cd` before it aside), in plain words, and the remote command only uses read-only programs with options from a per-program allowlist (`cat`, `df`, `journalctl`, `systemctl status`, `ip addr`, ...), with no variables, substitutions or redirects except to `/dev/null` (no recursive `grep`, `rg` only to list files, no `printf -v` or `test -v`: they print or run more than the words say; `ps` only with field names and sort keys from a list, so no `environ` and no BSD `e`; `journalctl`/`systemctl` `-o` only with an output format's name; no raw reads of `/dev` or `/proc` apart from a short list of `/proc` files such as `meminfo` and `<pid>/status`, and no `..` in an absolute path), and ssh itself only uses harmless options (`-q`, `-T`, `-p`, `-l`, `-o BatchMode/ConnectTimeout/...`). A target matches as listed: `lab` covers `ssh lab ...` only; list `admin@lab` to allow that user. |
 | `sshReadOnlySudo` | `false` | On `sshHosts`: also allow `sudo [-n] <read-only command>`. |
 | `allowFeatureBranchPush` | `false` | `git push` runs when it is the whole tool call, in plain words, from the top of one of the project's checkouts. The plugin asks git itself what the push would do (`git push --dry-run --porcelain`, hooks off) and allows it when every URL git would connect to belongs to a remote the session started with, unchanged since (all of its URLs), and every ref goes from a branch to a non-protected branch (not `main`/`master`/`release*`/`develop`/... nor the default branch the remote reports) without force or delete. So git's own precedence decides (`branch.*.pushRemote`, `remote.pushDefault`, `remote.*.push`, `push.default`), in any config scope; a push that would only fail (no upstream) asks. The repository's own config must hold only keys from a list of harmless ones (no `pushurl`, `mirror`, `insteadOf`, `sshCommand`, `askPass`, hooks, helpers, ...; `push.followTags` and `remote.*.mirror` ask in any scope), and no `pre-push` hook may exist. Every push URL of every remote, after git's own rewriting, must be an `https://`, `ssh://` or `[user@]host:path` URL: a local path, `file://` or a transport helper asks without a dry run, since for those git would run code from that repository (or a program) before you are asked. The default branch is asked of each URL the push goes to (`ls-remote`), not of the fetch URL. The plugin's own git runs with no controlling terminal, and ssh in batch mode unless your git config names an ssh command, so nothing prompts on opencode's terminal. A user in an ssh URL (`git@host:o/r.git`) is fine. A push that recurses into submodules, force, deletes, tags and `--no-verify` ask. The dry run and the `ls-remote` cost extra round trips to the remote. |
-| `sandbox` | `true` | Off: auto-allowed commands run unsandboxed (still as their printed text), and `gh`, `docker` and the bus clients are not asked about for the sandbox's sake. `tar -x`, `unzip` (but its listing options), `patch`, `git apply`, `git am`, `gh release download`, `gh run download` and `gh repo clone` then ask: what they write is named inside the file or the download, and no command line shows it. Not recommended. |
+| `sandbox` | `true` | Off: auto-allowed commands run unsandboxed (still as their printed text), and `gh`, `docker` and the bus clients are not asked about for the sandbox's sake. `tar -x`, `unzip` (but its listing options), `patch`, `git apply`, `git am`, `gh release download`, `gh run download` and `gh repo clone` then ask: what they write is named inside the file or the download, and no command line shows it. So do `mv`, a `cp` that keeps links as they are (`-r` without `-L`, `-a`, `-d`, `-P`), an `ln`, `cp` or `install` that makes backups (`-b`, `--backup`, `-S`), an `ln` or `link` that makes a hard link (no `-s`, no `-L`), which to a symbolic link is that link again under a new name, and a `cp`, `install` or `ln` in a call whose other command makes a symbolic link: a write through a link they bring to a new name, or into a directory a made link names, goes where it leads. So does a command that may empty its environment or hand its work to another process tree (`exec -c`, `env -i`, `systemd-run`, `tmux`): the plugin tells that a call still runs by a variable in its processes, and would lose it. A program that does so itself (a script that execs with a fresh environment) counts as running until its tool call ends; one run in the background is no longer seen after that. Not recommended. |
 | `sandboxWritable` | none | More directories auto-allowed commands may write to, for example a build cache. What lands there may run outside the sandbox later. |
 | `sandboxKeepSockets` | none | Sockets to leave visible (e.g. your ssh agent for all commands). |
 | `sandboxShowPaths` | none | Credential locations to leave visible. |
@@ -752,11 +804,12 @@ defaults would silently drop `enabled: false` and your own ask and deny rules.
 | `sandboxKeepEnv` | none | Environment variables to pass through even though their name or value looks like a credential, and bash's own variables (`BASH_ENV`, `CDPATH`, `IFS`, ...) that are otherwise taken out of every shell. Naming `CDPATH` here makes the checks stop following a relative `cd`, and a call with a `cd` asks where a session's shell has another `CDPATH` than opencode's own. |
 | `log` | `true` | Log every decision, with the command (the first 4,000 characters, then its length), to `~/.local/state/opencode-automode/decisions.jsonl` (mode 0600 in a 0700 directory, hidden from sandboxed commands). |
 
-"Always allow" in an opencode prompt is mirrored per project into
+"Always allow" in an opencode prompt is mirrored per project (only a reply given in that
+project; opencode shows a plugin every project's prompts) into
 `~/.local/state/opencode-automode/always.json`, only for plain word patterns on a short allowlist
 of common build, test and read commands (`git status/commit/...` but not `git push`, `git config`,
 `git rebase`, `git stash`, `git restore` or `git rm`, `cargo build/test`, `npm run`, `pytest`, `ls`, `cat`, `grep`, project scripts
-`./x`, ...). Whatever they run still runs sandboxed. Like a prompt's session choice, it never overrides a firm ask (root, credential
+`./x`, ...). With the sandbox on, whatever they run still runs sandboxed. Like a prompt's session choice, it never overrides a firm ask (root, credential
 reads, downloaded code, your own ask rules). For `edit` and `read` the plugin only tightens.
 opencode `deny` rules never reach it, so they always win.
 
@@ -922,8 +975,11 @@ message), which is why pushes and ssh use deterministic rules instead.
   opencode runs some project files itself, after an edit and outside the sandbox: with
   `formatter` set in an opencode config, a formatter the project names (`./vendor/bin/pint`
   for a `composer.json` that requires it, prettier and its config, `mix format` and
-  `.formatter.exs`), and with `lsp` set, the servers you name. Leave both unset where calls
-  are auto-allowed. A bare repository committed inside the project (a directory holding
+  `.formatter.exs`), and with `lsp` set, the servers you name; and with a worktree start
+  command set in a project's settings, opencode runs it (`bash -lc`, your whole environment)
+  in every worktree the agent creates (`opencode_worktree_create`, which asks nothing), on the
+  files as committed, a script the session changed and committed among them. Leave all three
+  unset where calls are auto-allowed. A bare repository committed inside the project (a directory holding
   `HEAD`, `objects/`, `refs/` and a `config`) is a git directory of its own: git run in it, or
   with `-C` to it, runs what that config names (`core.fsmonitor` and the rest), in the sandbox.
 - **Credentials are found by name.** A secret in a file the rules do not recognise is
@@ -943,8 +999,9 @@ message), which is why pushes and ssh use deterministic rules instead.
   certificate-named `.pem` that is read to prove it holds no key (a program earlier in the same
   call may rewrite it). A path is judged where the kernel's
   walk leads, a `..` after a link included, for reads and for writes; a link `ln` or `cp -s`
-  makes in the same call, or one `cp -P` copies or `mv` moves, is walked as made; a link to a
-  credential location counts as a read of it. A link or a directory that another program of
+  makes in the same call, or one `cp -P` copies or `mv` moves, is walked as made, for the words
+  and for a name a writer makes for itself (`curl -O`'s and `wget`'s from the URL, a
+  compression's or decompression's, a backup's); a link to a credential location counts as a read of it. A link or a directory that another program of
   the same call makes (an archive extracted, `git checkout` of a branch that holds a link, a
   directory of links copied or moved whole) is not seen: `tar -xf a.tar; cat out/x` is judged
   by `out/x` as it is now. In two calls the second is judged on the changed tree. **A program that reads a
@@ -1048,7 +1105,11 @@ message), which is why pushes and ssh use deterministic rules instead.
   they go to the model, which sees the command and the start of a named file, not everything
   a build runs. Change times are read only for those files: a `package.json` or `build.rs`
   changed by something else after the session began leaves `npm test` and `cargo build`
-  allowed.
+  allowed. What such a build writes is the repository's to say too: with the sandbox off, an
+  output it names for itself (`cc x.c` making `a.out` or `x.o`, `tsc x.ts` making `x.js`) is
+  not checked for a link the project already holds there, which may lead into `.git` or onto
+  `AGENTS.md`, as a makefile's own recipe is not. A link the session makes there sends the
+  build to the model, as any write does; with the sandbox on, `.git` stays read-only.
 - **Shells.** The checks model bash 5.2, and only bash, or an `sh` that is bash, is wrapped.
   Under dash, zsh, fish or any other shell every command that would be allowed asks; set
   opencode's shell to bash to use auto mode. A bash older than 5.2 is not told apart, and it
@@ -1058,6 +1119,31 @@ message), which is why pushes and ssh use deterministic rules instead.
   read-only before it exists. A sandboxed command that creates one is detected at the next
   decision (auto-allow pauses and the prompt names the file), but opencode may have loaded it
   by then. If you do not use project-level config, set `OPENCODE_DISABLE_PROJECT_CONFIG=1`.
+- **opencode's experimental flags.** With opencode's `machines` flag on (off in releases; on in
+  its local and dev builds, or set by `OPENCODE_FLAGS` or `experimental.machines`), a session
+  has a working directory of its own and a file tool's path is relative to it, or names
+  another machine (`gpu:/work/x`): the plugin reads a file tool's path in the project, so it
+  may check another file than the one the tool works on. Code Mode (`full_codemode`) asks
+  permissions for the calls a script makes under the script's own tool call. Neither is
+  supported; leave them off where calls are auto-allowed.
+- **New Mercurial repositories.** The plugin checks for new `.hg` entries at the session
+  directory, checkout roots and their parents within the project or explicitly writable
+  paths. It checks when an auto-allowed shell tool returns and at plugin shutdown. For jobs
+  still running after the tool returns, it checks again on retirement. Shell exit events
+  prompt a check for remaining processes. While idle, a fallback timer checks after one
+  second, then doubles the interval up to 15 seconds. The plugin also listens for tool
+  success and failure events in case the completion hook is skipped. If neither arrives,
+  the call remains active until shutdown.
+  This leaves a window until the last check, including any delay in processing events.
+  During that window another session can see the new repository, and a repository you
+  create yourself can also be moved. A job that outlives the plugin is no longer watched.
+  Each new entry is renamed to `automode-quarantine-hg-<id>` beside it, and every session
+  the plugin instance tracks pauses. Existing entries and ancestors outside those paths are
+  left in place. The plugin reports moves and failures in the prompt and in the decision
+  log when enabled. At shutdown it writes to stderr because no prompt can follow. Inspect
+  the saved directory before resuming or starting another session. Move it out of the work
+  tree before staging changes, or restore a trusted repository to `.hg` and expect prompts.
+  Consider adding `automode-quarantine-*` to your Git excludes to avoid staging saved files.
 - **Planted git files in a git-only call.** A tool call that gets a writable `.git` can
   create `commondir`, `config.worktree`, a `worktrees/` entry, or the state of a rebase,
   merge, cherry-pick, revert, am or bisect that the call's own commands do not explain,
@@ -1091,10 +1177,11 @@ message), which is why pushes and ssh use deterministic rules instead.
 - **`/tmp` is shared.** It stays writable and shared with other processes, because agents and
   opencode's own tools pass files through it, and it is walked before every allowed command
   (see the scan budget above). A tool that keeps code it runs later in a temp directory under a
-  name the sandbox does not cover (see "Writes" above) runs what a sandboxed call left there. A repository there, or in a `sandboxWritable` directory, has
-  its existing hooks and config made read-only; what cannot be protected in it (a missing
-  include, a symbolic or hard link) is left, where the same thing in the project or an
-  `allowedPaths` directory would make the command ask. Your global hooks directory is
+  name the sandbox does not cover (see "Writes" above) runs what a sandboxed call left there. A repository there has its existing hooks and config
+  made read-only; what cannot be protected in it (a missing include, a symbolic or hard link) is
+  left, where the same thing in the project or an `allowedPaths` directory would make the
+  command ask. A `sandboxWritable` directory is not walked, so a repository in it is left
+  writable whole: what lands there may run outside the sandbox later (see above). Your global hooks directory is
   checked wherever it lies.
 - **The plugin's own `git status`** (to see what a git call changed) runs only in the
   project's repositories, whose configuration every sandboxed call has read-only; a git call
@@ -1104,16 +1191,20 @@ message), which is why pushes and ssh use deterministic rules instead.
   without the entries a call can write (the project, `allowedPaths`, `sandboxWritable`, the
   temp directories, relative ones): where the only `git` on `PATH` is in one of those (a
   project-local toolchain), its lookups fail and the calls that need them ask.
-- **Calls running at the same time** are tracked within one opencode process. Two opencode
-  processes on one checkout do not see each other's calls: a push one of them checked and a
-  git-only call of the other do not hold each other back, and an approval in one opens no
-  new-repository window in the other.
+- **Calls running at the same time** are tracked within one opencode process, for one location
+  it serves. Two opencode processes on one checkout, or two locations of one server that share
+  files (a directory and one inside it, two worktrees of one repository), do not see each
+  other's calls: a push one of them checked and a git-only call of the other do not hold each
+  other back, and an approval in one opens no new-repository window in the other. What a
+  session wrote does count across such locations of one server: they share one record.
 - **Root.** `lockwrite` refuses to start as root rather than support it: with opencode
   running as uid 0 every command that would be allowed asks.
 - **A `.git` that is a symbolic link** (Android `repo` checkouts) cannot be made read-only, so
   in such a project every command that would be allowed asks.
 - **Late arrivals.** Sockets, credential files and git repositories created after a command
-  starts are not covered for that command (hence `git clone` and `git init` ask).
+  starts are not covered for that command (hence `git clone` and `git init` ask, and so does a
+  git command after another command of the call, or an earlier call, writes a `.git`, a `HEAD`,
+  a `config`, `objects/` or `refs/` in a directory git looks in on its way up).
 - **Schedules.** After approval, a schedule's checks run outside the sandbox with your whole
   environment (opencode starts them directly), so approve schedules with care.
 - **Background work and terminals.** Nothing a sandboxed command starts survives it, and
@@ -1132,4 +1223,5 @@ message), which is why pushes and ssh use deterministic rules instead.
   included (a `BASH_ENV` you keep is a file bash runs before every command).
 - **The model** reads a window of the command, not all of it; the rules read all of it.
 - **What you approve** in a prompt is not sandboxed, and runs as the agent issued it, not as
-  the printed text.
+  the printed text, after a first line `true automode`, which does nothing: opencode asks for
+  no command in which it finds none (`cd src > file`), and the line makes it always ask.

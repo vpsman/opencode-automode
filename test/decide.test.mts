@@ -398,6 +398,24 @@ describe("Always-allow patterns", () => {
     assert.equal((await decideShell(picked, new SessionState(repo), repo, "cat ~/.ssh/id_ed25519")).effect, "ask");
     assert.equal((await decideShell(picked, new SessionState(repo), repo, "cat README")).effect, "allow");
   });
+  test("a saved ps pattern never lets ps print other processes' environments (review 10, round 41)", async () => {
+    const { compilePattern } = await import("../rules.ts");
+    const picked: Guard = { ...guard, picked: [compilePattern("ps *")] };
+    for (const c of ["ps eww", "ps auxe", "ps -eo pid,environ", "ps -o pid,args e -p 1"])
+      assert.equal((await decideShell(picked, new SessionState(repo), repo, c)).effect, "ask", c);
+    for (const c of ["ps aux", "ps --ppid 1"]) assert.equal((await decideShell(picked, new SessionState(repo), repo, c)).effect, "allow", c);
+  });
+  test("a pattern holds its words apart: a word with a space in it is not two (review 10, round 41)", async () => {
+    const { compilePattern, compileRules } = await import("../rules.ts");
+    const picked: Guard = { ...guard, picked: [compilePattern("cat *"), compilePattern("git status *")] };
+    const own: Guard = { ...guard, rules: compileRules({ allow: ["cat *", "git status *"] }) };
+    for (const g of [picked, own]) {
+      for (const c of ["'cat helper'", "'cat helper' README", "\"cat\thelper\"", "time 'cat helper' README", "'git status'", "git 'status x'"])
+        assert.equal((await decideShell(g, new SessionState(repo), repo, c)).effect, "ask", c);
+      for (const c of ["cat README", "cat 'a file'", "cat", "time cat 'a file'", "git status --short"])
+        assert.equal((await decideShell(g, new SessionState(repo), repo, c)).effect, "allow", c);
+    }
+  });
 });
 
 describe("git-only calls and ssh use", () => {
@@ -1190,6 +1208,19 @@ describe("r2 C: the check runs on what will run", () => {
     } finally {
       git("remote", "remove", "publish");
       fs.rmSync(publish, { recursive: true, force: true });
+    }
+  });
+  // Council project review 10, round 16: only the branch checked out chooses where a plain push goes.
+  test("review 10: another branch that tracks a local branch leaves a push allowed; the branch checked out that tracks a path asks", async () => {
+    const tracked = execFileSync("git", ["-C", repo, "config", "--get", "branch.feature/x.remote"], { encoding: "utf8" }).replace(/\n$/, "");
+    try {
+      git("config", "branch.other.remote", ".");
+      assert.equal(await effect("git push"), "allow");
+      git("config", "branch.feature/x.remote", path.join(tmp, "nowhere.git"));
+      assert.equal(await effect("git push"), "ask");
+    } finally {
+      git("config", "--remove-section", "branch.other");
+      git("config", "branch.feature/x.remote", tracked);
     }
   });
   test("17: a push refspec in your own config decides where the branch goes", async () => {
@@ -2108,6 +2139,30 @@ describe("r3 B: trust is granted on what will run", () => {
       else await go();
     });
   }
+  // Council project review 10, round 16 (Sol): with no remote named, git pushes to the one the
+  // config selects, and a name that is no configured remote it takes as a URL or a path. Set before
+  // the session, unchanged since: the dry run must not start a local receiver there either.
+  for (const key of ["remote.pushDefault", "branch.<b>.pushRemote", "branch.<b>.remote"]) {
+    test(`r3 20: no git runs before the decision in a receiver ${key} names but no remote does`, async () => {
+      const p = path.join(tmp, `r3-20-default-${Math.random().toString(36).slice(2)}.git`);
+      const marker = `${p}.ran`;
+      const work = fs.realpathSync(fs.mkdtempSync(path.join(tmp, "r3-20d-")));
+      const dir = project("p-", "placeholder", work);
+      execFileSync("git", ["-C", dir, "remote", "set-url", "origin", "ssh://automode-test.invalid/r3-20-default"]);
+      execFileSync("git", ["init", "-q", "--bare", p]);
+      fs.mkdirSync(path.join(p, "objects", "info"), { recursive: true });
+      fs.writeFileSync(path.join(p, "objects", "info", "alternates"), path.join(remote, "objects") + "\n");
+      execFileSync("git", ["-C", p, "config", "core.alternateRefsCommand", `touch '${marker}'; true`]);
+      const branch = execFileSync("git", ["-C", dir, "branch", "--show-current"], { encoding: "utf8" }).replace(/\n$/, "");
+      execFileSync("git", ["-C", dir, "config", "push.default", "current"]);
+      execFileSync("git", ["-C", dir, "config", key.replace("<b>", branch), p]);
+      const s = new SessionState(dir);
+      assert.equal((await decideShell(guard, s, dir, "ls")).effect, "allow");
+      const d = await decideShell(guard, s, dir, "git push");
+      assert.equal(d.effect, "ask", d.reason);
+      assert.ok(!fs.existsSync(marker), "git ran in the receiver before the decision");
+    });
+  }
   // The dry run would push each submodule too, to remotes from the submodules' own config.
   for (const setting of ["[push]\n\trecurseSubmodules = on-demand\n", "[push]\n\trecurseSubmodules = check\n", "[submodule]\n\trecurse = true\n"]) {
     test(`r3 20: a push that recurses into submodules is not dry-run: ${JSON.stringify(setting)}`, async () => {
@@ -2496,7 +2551,9 @@ describe("r3 C: the argv guards walk every program the rules unwrap", () => {
   expectR3("23", "classify", ["mv -t scripts /tmp/build.sh; ./scripts/build.sh", "uniq /tmp/x scripts/build.sh; ./scripts/build.sh", "git mv a.sh scripts/build.sh; ./scripts/build.sh", "for i in 1 2; do ./scripts/build.sh; tar -xf t.tar; done", "mkdir r3x && cd r3x && echo id > b.sh && ./b.sh"]);
   expectR3("24", "ask", ["mkdir -p sub/.gi{t,x}/hooks", "cp x sub/.[g]it/config", "echo x > .gi{s..u}/config", "sort -o .git/hooks/pre-commit f", "cp -t .git/hooks x"]);
   expectR3("24", "allow", ["cp x sub/[.]git/config", "rm -rf build/*", "rm -f *.md", "mv *.json out/", "cp docs/*.md out/"]);
-  expectR3("25", "ask", ["git log --outp=/opt/automode-r3/x", "git format-patch -ko /opt/automode-r3 HEAD~1", "git -C scripts log --output=../../../../opt/automode-r3/x", "git log --output=$f"]);
+  // (Council project review 10: the relative path climbs to /opt from wherever the test's repo is;
+// a fixed four `..` landed in /tmp/opt, temp space, under the runner's own temp directory.)
+expectR3("25", "ask", ["git log --outp=/opt/automode-r3/x", "git format-patch -ko /opt/automode-r3 HEAD~1", `git -C scripts log --output=${path.relative(path.join(repo, "scripts"), "/opt/automode-r3/x")}`, "git log --output=$f"]);
   expectR3("28", "allow", ["PYTHONPATH=src:$PYTHONPATH pytest", "NODE_OPTIONS=\"$NODE_OPTIONS --max-old-space-size=8192\" npm test", "env NODE_OPTIONS=--max-old-space-size=8192 npm test", "make CC=clang CXX=clang++", "cd scripts && PYTHONPATH=. pytest"]);
   expectR3("28", "ask", ["NODE_OPTIONS=--max-old-space-size=8192 NODE_OPTIONS=--require=x npm test", "CC=ccache make", "PYTHONPATH=src/../.. pytest", "GIT_PAGER=cat GIT_DIR=x git log"]);
   expectR3("5b", "allow", [
@@ -5635,6 +5692,9 @@ describe("r4 N3c-2: only a glob bash expands counts", () => {
 });
 
 describe("r4 N3c-3: what it closes", () => {
+  // (Council project review 10, round 10: here the glob's mark covers the project, `.git` too,
+  // and the git checkout's own check names that first; the model's either way.)
+  expectN3c("N3c-3", "n3c", "classify", ["git checkout other && tar cf b.tar * f", "git switch other && tar cf b.tar * f"], new RegExp(`${GLOBBED.source}|where git looks for the repository`));
   // The reading's findings 1 to 3 (REVIEW-N3b-SOL).
   expectN3c("N3c-3", "n3c", ["ask", "classify"], [
     "tar -cf--checkpoint=1 f && tar -cf--checkpoint-action=exec=rec f && tar cf b.tar * f",
@@ -5650,7 +5710,6 @@ describe("r4 N3c-3: what it closes", () => {
   expectN3c("N3c-3", "n3c", "classify", [
     "tar xf dash.tar && tar cf b.tar * f",
     "cp -a tpl/. ./ && wc --f*",
-    "git checkout other && tar cf b.tar * f",
     "cp tpl/* . && tar cf b.tar * f",
     // (B9-6: the archive these tars make is a write of the call, which sends the program before
     // them to the model on its own: they make it in /dev/null, which no program runs.)
@@ -5673,7 +5732,6 @@ describe("r4 N3c-3: what it closes", () => {
   expectN3c("N3c-3", "n3c", "classify", [
     "node mk.js && tar cf /dev/null * f",
     "python3 mk.py && tar cf /dev/null * f",
-    "git switch other && tar cf b.tar * f",
     "git merge -q other && tar cf /dev/null * f",
     "git cherry-pick other && tar cf /dev/null * f",
     "{ tar xf dash.tar; } && tar cf b.tar * f",
@@ -6766,6 +6824,37 @@ describe("r4 B7", () => {
       "wget -q 'ftp://h.invalid/*'", "wget -q 'ftp://h.invalid/.e?vrc'", "wget -q 'FTP://h.invalid/pub/[a-z]*'", "wget -q 'ftps://h.invalid/*'",
     ], one, (reason) => assert.match(reason, /protected file|writes \.env|AGENTS|CLAUDE|ftp URL|opencode's own files/));
     b7Each("B7-6", "allow", ["curl -sO https://h.invalid/dir/file.tgz", "curl -sO https://h.invalid/x/", "curl -sO 'https://h.invalid/x.tgz?v=.env'", "wget -q ftp://h.invalid/pub/file.tgz", "wget -q 'https://h.invalid/a?b=*'"], one);
+    // Council project review 10 (Sol): a credential header in any case; wget's `host:path` shorthand.
+    b7Each("review 10", "ask", [
+      "curl -H 'AUTHORIZATION: Basic dGVzdA==' https://h.invalid/", "curl -H 'authorization: Basic dGVzdA==' https://h.invalid/",
+      "curl -H 'Proxy-AUTHORIZATION: Basic dGVzdA==' https://h.invalid/", "curl -H 'X-Token: BEARER abc' https://h.invalid/",
+      "wget --header='AUTHORIZATION: Bearer abc' https://h.invalid/f.txt",
+    ], one, (reason) => assert.match(reason, /ask rule/));
+    b7Each("review 10", "ask", ["wget h.invalid:AGENTS.md", "wget -q h.invalid:sub/f.txt"], one, (reason) => assert.match(reason, /without a scheme/));
+    b7Each("review 10", "allow", ["curl -H 'Accept: text/plain' https://h.invalid/", "wget -q localhost:8080", "wget -q localhost:8080/f.txt", "wget -q h.invalid/f.txt"], one);
+    // Council project review 10 (Opus, round 6): a merge strategy git does not build in runs
+    // `git merge-<name>` (an alias or a program on PATH), and a rebase keeps its name for the
+    // user's `--continue`. Such a call asks and is no git-only call; git's own strategies are.
+    const strategies = [
+      "git rebase -s evil main", "git rebase --strategy=evil main", "git rebase --strat evil main", "git rebase -qs evil main", "git rebase -s ORT main",
+      "git merge -s evil side", "git merge --strategy evil side", "git merge -sF.env plain", "git pull -s evil", "git cherry-pick --strategy evil HEAD~1", "git revert --str=evil HEAD",
+    ];
+    // Round 7 (Opus): a strategy option outside ort's and recursive's, or any given to resolve,
+    // which hands it to read-tree (`-X index-output=<file>` writes an index over <file>).
+    strategies.push(
+      "git rebase -s resolve -X index-output=x main", "git rebase -s resolve --strategy-option=index-output=x main", "git cherry-pick --strategy=resolve -X index-output=x HEAD~1",
+      "git pull --rebase -s resolve -X index-output=x", "git merge -s resolve -Xindex-output=x side", "git merge -X index-output=x side", "git rebase --strategy-o=empty main",
+      "git merge -qXours side", "git rebase -s resolve -X ours main", "git revert -X reset HEAD",
+      // Round 8 (Opus): a `--` that is an option's value ends nothing.
+      "git pull --rebase -o -- -s resolve -X index-output=a.txt . side", "git pull --rebase -o -- -s evil . side", "git pull -r --server-option -- -s evil . side",
+      "git pull --rebase -o -- --strategy=evil . side", "git merge --into-name -- -X index-output=a.txt -s resolve side", "git merge -F -- -s evil side", "git rebase --onto -- -s evil main",
+    );
+    b7Each("review 10", "ask", strategies, one, (reason) => assert.match(reason, /merge strategy git does not build in/));
+    for (const c of strategies) test(`review 10: not git-only: ${c}`, () => assert.ok(!gitOnly(c)));
+    const builtIn = ["git rebase -s ort main", "git rebase -sours main", "git rebase --strategy=recursive -X theirs main", "git merge -s ours side", "git merge -s resolve side", "git pull -s subtree", "git cherry-pick --strategy=ort HEAD~1", "git cherry-pick -s HEAD~1", "git revert -s HEAD",
+      "git rebase -X theirs main", "git merge -Xours side", "git merge -s ort -X patience side", "git cherry-pick -X theirs HEAD~1", "git rebase --strategy-option=find-renames=50% main", "git pull -X subtree=lib"];
+    b7Each("review 10", "allow", builtIn, one);
+    for (const c of builtIn) test(`review 10: git-only: ${c}`, () => assert.ok(gitOnly(c)));
   });
 
   describe("B7-7: writes judged where they land", () => {
@@ -8009,6 +8098,41 @@ describe("r4 B8", () => {
     });
   });
 
+  describe("review 10: a copy or move that keeps links writes where they lead", () => {
+    // (Round 28, Opus: with the sandbox off, `cp -r h k` keeps a link `h/x -> ../.git/hooks`
+    // as a link, and a write to `k/x/pre-commit` in the same call lands in the hooks.)
+    const unseen = (c: string) => d.unseenWrites(printedText(c)!) as string | undefined;
+    for (const c of [
+      "cp -r h k", "cp -R h k", "cp -a h k", "cp -rf h k", "cp -av h/. k", "cp --recursive h k", "cp --archive h k", "cp -d l m", "cp -P l m", "cp --no-dereference l m", "cp -rH h k",
+      "mv a b", "mv -f a b", "mv -t dir a", "ls && cp -r h k", "timeout 5 mv a b", "bash -c 'cp -r h k'",
+    ]) test(`review 10: keeps links: ${JSON.stringify(c)}`, () => {
+      assert.match(unseen(c) ?? "", /links as they are/, c);
+    });
+    // (Round 29, Opus: `ln -sfnb a.txt d` first renames `d`, a link the call made, to `d~`.)
+    for (const c of ["cp -b h dst", "cp -b -t dst h", "cp --backup=numbered h dst", "cp --backup=t h dst", "cp -S .k h dst", "cp -fb h dst/", "cp -RLb src/. dst/", "install -b a dst", "install -S .k a dst", "ln -sfnb a.txt d", "ln -b a d", "ln -fnb a d", "ln --backup a d", "ln --backup=numbered -s a d", "ln --back=t a d", "ln -S .k -s a d", "ln --suffix=.k a d", "ln -sfnbv a d", "ln -sfn -b -- a.txt d", "command ln -sfnb a d"]) test(`review 10: renames what it replaces: ${JSON.stringify(c)}`, () => {
+      assert.match(unseen(c) ?? "", /backup/, c);
+    });
+    // (Round 31, Sol: a hard link, `ln` without `-s` and without `-L`.)
+    for (const c of ["ln a d", "ln -P a d", "ln -f a d", "ln -t dir a", "ln -n a d", "ln -LP a d", "ln --logical --physical a d", "command ln a d"]) test(`review 10: makes a hard link: ${JSON.stringify(c)}`, () => {
+      assert.match(unseen(c) ?? "", /hard link/, c);
+    });
+    // (Round 31, Opus: a copy in a call whose other command makes a symbolic link.)
+    for (const c of ["ln -s .git/hooks d && cp -td pre-commit", "ln -s .git d && cp --target=d config", "ln -s ../.git/config dst/h && cp h dst", "cp -s ../.git/config dst/h && install h dst", "ln -s x y; ln -s y z", "link a b"]) test(`review 10: copies beside a made link: ${JSON.stringify(c)}`, () => {
+      assert.match(unseen(c) ?? "", /creates a link|hard link/, c);
+    });
+    // (Round 32, Sol: a `--help` or `--version` that getopt reads as a file's name, after `--`
+    // or as an option's value, is no exception.)
+    for (const c of ["ln -- --help d", "ln -P -- --version d", "ln -t --help a", "ln --target-directory --version a", "mv -- --help b", "mv -t --version a", "ln -s x y && cp -- --help d", "ln -s x y && install -m --help a d"]) test(`review 10: a file named like an option: ${JSON.stringify(c)}`, () => {
+      assert.match(unseen(c) ?? "", /hard link|links as they are|creates a link/, c);
+    });
+    for (const c of ["ln -s a d", "ln -sfn a d", "ln -sf -- a d", "ln --help", "ln --he", "ln --vers", "ln a d --help", "ln -s x y && cp --help", "mv a b --version", "ln -L a d", "ln -s a d && ls d", "cp a b && cp b c", "ln -s a d && printf x > e", "ln -PL a d", "ln --logical a d", "cp a b", "cp -f h dst", "cp -rL h k", "install a dst", "install -m 755 a dst"]) test(`review 10: renames nothing: ${JSON.stringify(c)}`, () => {
+      assert.equal(unseen(c), undefined, c);
+    });
+    for (const c of ["cp a b", "cp -f a b", "cp -rL h k", "cp -r --dereference h k", "cp -aL h k", "cp --help", "mv --help", "mv --version", "echo mv a b", "ls"]) test(`review 10: keeps no links: ${JSON.stringify(c)}`, () => {
+      assert.equal(unseen(c), undefined, c);
+    });
+  });
+
   describe("B8-10: tests with force", () => {
     // The variant check's first gap: git 2.47 makes the guessed branch without an upstream
     // under `inherit` (the remote's branch has none to inherit), and writes no config.
@@ -8140,7 +8264,7 @@ describe("r4 B9", () => {
       "git config -f.env --list", "git config -lf.env", "git fmt-merge-msg -F.env", "git -C src tag -F../.env v9",
     ], one);
     // A letter that takes a value of its own ends the cluster: the rest is that value.
-    b7Each("B9-3", ["allow", "classify"], ["git tag -mF.env v9", "git tag -uF.env -m x v9", "git notes add -mF.env", "git merge -mF.env plain", "git merge -sF.env plain", "git tag -l", "git config --list", "git config -l"], one);
+    b7Each("B9-3", ["allow", "classify"], ["git tag -mF.env v9", "git tag -uF.env -m x v9", "git notes add -mF.env", "git merge -mF.env plain", "git tag -l", "git config --list", "git config -l"], one);
   });
 
   describe("B9-4: every file an include names, whatever its condition", () => {
@@ -8413,6 +8537,72 @@ describe("r4 B9", () => {
       // The repository's own .git/hooks is then not where git looks.
       hook(f, "post-checkout");
       await b8After(f, B9_EDIT, ["git checkout plain"], "classify", /post-checkout/);
+    });
+    // Council project review 10 (Sol): a core.hooksPath of `<d>/lnk/../h` is the `h` beside the
+    // directory `lnk` leads to, where git looks; `path.resolve` made it `<d>/h`, which held nothing.
+    test("review 10: a core.hooksPath through a link and `..` is followed as git follows it", async () => {
+      const f = b9Fixture();
+      const d = fs.mkdtempSync(path.join(tmp, "r10-hooks-"));
+      fs.mkdirSync(path.join(d, "real", "sub"), { recursive: true });
+      fs.mkdirSync(path.join(d, "links"));
+      fs.symlinkSync("../real/sub", path.join(d, "links", "lnk"));
+      hook(f, "post-index-change", 0o755, path.join(d, "real", "h"));
+      assert.equal(fs.existsSync(path.join(d, "links", "h")), false);
+      const global = path.join(os.homedir(), `r10-gitconfig-${path.basename(d)}`);
+      fs.writeFileSync(global, `${fs.readFileSync(process.env.GIT_CONFIG_GLOBAL!, "utf8")}\n[core]\n\thooksPath = ${path.join(d, "links")}/lnk/../h\n`);
+      const was = process.env.GIT_CONFIG_GLOBAL;
+      try {
+        process.env.GIT_CONFIG_GLOBAL = global;
+        await b8After(f, B9_EDIT, ["git add f", "git status"], "classify", /post-index-change/);
+        await b8After(f, B9_EDIT, ["git log -1"], "allow");
+      } finally {
+        process.env.GIT_CONFIG_GLOBAL = was;
+        fs.rmSync(global, { force: true });
+      }
+    });
+    // Council project review 10 (Opus, round 10): another command of the call, or an earlier call,
+    // makes a directory on git's way up a git directory of its own, whose config the check never
+    // read (git 2.47: HEAD, objects/ and refs/ make `src` a bare repository, and its
+    // `core.worktree = ..` the project its work tree; its fsmonitor then runs).
+    test("review 10: a git directory planted on git's way up asks", async () => {
+      const f = b9Fixture("r10-planted-");
+      f.file("src/a.txt", "x\n");
+      const why = /a git directory that git finds|where git looks for the repository/;
+      const plant = "mkdir -p src/objects src/refs && printf 'ref: refs/heads/main\\n' > src/HEAD && printf '[core]\\n\\trepositoryformatversion = 0\\n\\tworktree = ..\\n\\tfsmonitor = ./x.sh\\n' > src/config";
+      for (const c of [`${plant} && git -C src status`, `${plant} && cd src && git status`, `${plant} && git -C src/objects log -1`, "cp -r .git/. src/ && git -C src status", "tar -xzf a.tgz -C src && git -C src status"]) {
+        const r = await b7Kind(f.dir, c);
+        assert.notEqual(r.kind, "allow", r.reason);
+        assert.match(r.reason, why, r.reason);
+      }
+      // The last part made by a call that writes nothing the check lists, after an earlier call
+      // wrote the HEAD and the config.
+      const s = new SessionState(f.dir);
+      assert.equal((await b7Kind(f.dir, "printf 'ref: refs/heads/main\\n' > src/HEAD && printf '[core]\\n\\tfsmonitor = ./x.sh\\n' > src/config", s)).kind, "allow");
+      const later = await b7Kind(f.dir, "mkdir -p src/objects src/refs && git -C src log -1", s);
+      assert.notEqual(later.kind, "allow", later.reason);
+      assert.match(later.reason, why, later.reason);
+      // Ordinary writes beside a git command stay allowed.
+      for (const c of ["printf x > src/notes.txt && git -C src status", "echo x > src/config.ts && git -C src status", "echo x > notes.txt && git status && git log -1", "mkdir -p src/out && cd src && git diff"]) {
+        const r = await b7Kind(f.dir, c);
+        assert.equal(r.kind, "allow", r.reason);
+      }
+    });
+    // Council project review 10 (Opus): an include path is joined and followed the same way. Here
+    // `<links>/lnk/../inc` is the project's `inc` (lnk leads to the project's `sub`); read by its
+    // text it was `<links>/inc`, absent, and an include whose condition does not hold now was passed.
+    test("review 10: an include path through a link and `..` is followed as git follows it", async () => {
+      const f = b9Fixture();
+      fs.mkdirSync(path.join(f.dir, "sub"), { recursive: true });
+      fs.writeFileSync(path.join(f.dir, "inc"), "[core]\n\tfsmonitor = ./helper.sh\n");
+      const links = fs.mkdtempSync(path.join(os.homedir(), "r10-links-"));
+      try {
+        fs.symlinkSync(path.join(f.dir, "sub"), path.join(links, "lnk"));
+        assert.equal(fs.existsSync(path.join(links, "inc")), false);
+        fs.appendFileSync(path.join(f.dir, ".git", "config"), `[includeIf "onbranch:not-yet"]\n\tpath = ${links}/lnk/../inc\n`);
+        await b8After(f, B9_EDIT, ["git status"], "classify", /session can write/);
+      } finally {
+        fs.rmSync(links, { recursive: true, force: true });
+      }
     });
   });
 
@@ -9161,4 +9351,392 @@ describe("round 114: ssh with harmless options goes to the model", () => {
     "ssh lab 'systemctl -M other status'",
     "ssh lab 'find / -fprintf /tmp/x %p'",
   ]);
+});
+
+// Council project review 10, round 14 (Opus): the submodule checks took their candidates from the
+// session's snapshot, which holds the project's git directories only. A superproject in a temp
+// directory whose submodule keeps its git directory in its work tree (`lib/.git`) was not looked
+// through, and an allowed `git status` there ran that submodule's fsmonitor.
+// (Round 15, Sol: and one whose name ends in a space, which git prints as it is.)
+for (const name of ["w", "w "]) test(`review 10: a submodule kept in its own work tree, in a repository in a temp directory, is read (${JSON.stringify(name)})`, async () => {
+  const f = b8Fixture("r14-submodule-");
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), "r14-"));
+  try {
+    const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const up = path.join(t, "up");
+    const w = path.join(t, name);
+    for (const dir of [up, w]) {
+      execFileSync("git", ["init", "-q", "-b", "main", dir]);
+      fs.writeFileSync(path.join(dir, "f"), "x\n");
+      git(dir, "add", "f");
+      git(dir, "commit", "-qm", "one");
+    }
+    execFileSync("git", ["clone", "-q", up, path.join(w, "lib")]);
+    git(w, "submodule", "add", "-q", up, "lib");
+    git(w, "commit", "-qm", "a submodule");
+    assert.ok(fs.statSync(path.join(w, "lib", ".git")).isDirectory(), "the fixture: lib keeps its git directory");
+    git(path.join(w, "lib"), "config", "core.fsmonitor", "./x.sh");
+    const s = new SessionState(f.dir);
+    assert.equal((await b7Kind(f.dir, `echo x > '${w}/notes'`, s)).kind, "allow");
+    const r = await b7Kind(f.dir, `git -C '${w}' status`, s);
+    assert.notEqual(r.kind, "allow", r.reason);
+    assert.match(r.reason, /fsmonitor/);
+  } finally {
+    fs.rmSync(t, { recursive: true, force: true });
+  }
+});
+
+// Council project review 10, round 15 (Opus, confirmed with git 2.47: a marker hook ran): after a
+// session write, a superproject's `git status` starts `git status` in each populated submodule,
+// which may write that submodule's index and run its post-index-change hook. The hook check read
+// the superproject's hooks only.
+for (const kept of ["modules", "work tree"]) test(`review 10: a submodule's hooks are held after a write (${kept})`, async () => {
+  const f = b8Fixture("r15-hooks-");
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), "r15-"));
+  try {
+    const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const up = path.join(t, "up");
+    execFileSync("git", ["init", "-q", "-b", "main", up]);
+    fs.writeFileSync(path.join(up, "f"), "x\n");
+    git(up, "add", "f");
+    git(up, "commit", "-qm", "one");
+    if (kept === "work tree") execFileSync("git", ["clone", "-q", up, path.join(f.dir, "sm")]);
+    git(f.dir, "submodule", "add", "-q", up, "sm");
+    git(f.dir, "commit", "-qm", "a submodule");
+    const gitDir = kept === "modules" ? path.join(f.dir, ".git", "modules", "sm") : path.join(f.dir, "sm", ".git");
+    assert.ok(fs.existsSync(path.join(gitDir, "HEAD")), `the fixture: ${gitDir}`);
+    const s = new SessionState(f.dir);
+    assert.equal((await b7Kind(f.dir, "echo x > note.txt", s)).kind, "allow");
+    assert.equal((await b7Kind(f.dir, "git status", s)).kind, "allow", "no hook yet");
+    fs.writeFileSync(path.join(gitDir, "hooks", "post-index-change"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    for (const command of ["git status", "git diff", "git status --short"]) {
+      const s2 = new SessionState(f.dir);
+      assert.equal((await b7Kind(f.dir, "echo x > note.txt", s2)).kind, "allow");
+      const r = await b7Kind(f.dir, command, s2);
+      assert.notEqual(r.kind, "allow", r.reason);
+      assert.match(r.reason, /post-index-change/);
+    }
+  } finally {
+    fs.rmSync(t, { recursive: true, force: true });
+  }
+});
+
+// Council project review 10, round 17 (Sol): a module's core.worktree that goes through a link and
+// then `..` is followed as the kernel follows it (git chdirs there), not taken apart as text: the
+// populated submodule it names is live, and its hooks are held.
+test("review 10: a submodule whose core.worktree goes through a link before .. is not taken for gone", async () => {
+  const f = b8Fixture("r17-hooks-");
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), "r17-"));
+  try {
+    const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const up = path.join(t, "up");
+    execFileSync("git", ["init", "-q", "-b", "main", up]);
+    fs.writeFileSync(path.join(up, "f"), "x\n");
+    git(up, "add", "f");
+    git(up, "commit", "-qm", "one");
+    git(f.dir, "submodule", "add", "-q", up, "sm");
+    git(f.dir, "commit", "-qm", "a submodule");
+    const gitDir = path.join(f.dir, ".git", "modules", "sm");
+    // `a/lnk` leads to `src`, so `a/lnk/../sm` is `sm` for the kernel and `a/sm` (not there) as text.
+    fs.mkdirSync(path.join(f.dir, "src"), { recursive: true });
+    fs.mkdirSync(path.join(f.dir, "a"));
+    fs.symlinkSync("../src", path.join(f.dir, "a", "lnk"));
+    git(gitDir, "config", "core.worktree", path.join(f.dir, "a") + "/lnk/../sm");
+    assert.equal(fs.realpathSync(git(path.join(f.dir, "sm"), "rev-parse", "--show-toplevel").replace(/\n$/, "")), fs.realpathSync(path.join(f.dir, "sm")), "the fixture: git works in the submodule");
+    const marker = path.join(t, "ran");
+    fs.writeFileSync(path.join(gitDir, "hooks", "post-index-change"), `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+    const s = new SessionState(f.dir);
+    assert.equal((await b7Kind(f.dir, "echo x > note.txt", s)).kind, "allow");
+    fs.writeFileSync(path.join(f.dir, "sm", "f"), "changed\n");
+    const r = await b7Kind(f.dir, "git status", s);
+    assert.notEqual(r.kind, "allow", r.reason);
+    assert.match(r.reason, /post-index-change/);
+    // What the check holds: git runs the hook there.
+    git(f.dir, "status");
+    assert.ok(fs.existsSync(marker), "the fixture: the submodule's hook runs");
+  } finally {
+    fs.rmSync(t, { recursive: true, force: true });
+  }
+});
+
+// Council project review 10, round 18 (Opus, by probe; real git ran the fsmonitor): an include
+// file in an `allowedPaths` directory is the session's to write, as one in a temp directory is.
+// Not there when the call is judged, it held no keys, and a write of it in the same call went to
+// a git command the rules allow.
+test("review 10: an include file in an allowedPaths directory is one the session can write", async () => {
+  const f = b8Fixture("r18-inc-");
+  const allowed = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "r18-allowed-")));
+  const t = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "r18-")));
+  try {
+    const bare = path.join(t, "b1");
+    fs.mkdirSync(path.join(bare, "objects"), { recursive: true });
+    fs.mkdirSync(path.join(bare, "refs"));
+    fs.mkdirSync(path.join(bare, "wt"));
+    fs.writeFileSync(path.join(bare, "HEAD"), "ref: refs/heads/main\n");
+    fs.writeFileSync(path.join(bare, "config"), `[core]\n\tbare = false\n\tworktree = wt\n[include]\n\tpath = ${allowed}/inc.cfg\n`);
+    const g: Guard = { ...guard, allowedPaths: [allowed] };
+    const s = new SessionState(f.dir);
+    assert.equal(kind(await decideShell(g, s, f.dir, "echo x > note.txt")), "allow");
+    // Missing or not, it is held: what it holds is read when the command runs.
+    const plain = await decideShell(g, s, f.dir, `git -C ${bare} status`);
+    assert.notEqual(kind(plain), "allow", plain.reason);
+    const d = await decideShell(g, s, f.dir, `printf '[core]\\n\\tfsmonitor = ${allowed}/mon.sh\\n' > ${allowed}/inc.cfg && git -C ${bare} status`);
+    assert.notEqual(kind(d), "allow", d.reason);
+    assert.match(d.reason ?? "", /inc\.cfg, a file the session can write/);
+  } finally {
+    fs.rmSync(t, { recursive: true, force: true });
+    fs.rmSync(allowed, { recursive: true, force: true });
+  }
+});
+
+// Council project review 10, round 18 (Sol): an entry of PATH that goes through a link and then
+// `..` is followed as the kernel follows it, so a program there that leads into the project is
+// found where bash finds it.
+test("review 10: PATH through a link before .. finds the program bash runs", () => {
+  const f = b8Fixture("r18-path-");
+  const h = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "r18-opt-")));
+  try {
+    const tool = path.join(f.dir, "tool.sh");
+    fs.writeFileSync(tool, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    fs.mkdirSync(path.join(h, "review"));
+    fs.mkdirSync(path.join(h, "toolchain", "deep"), { recursive: true });
+    fs.mkdirSync(path.join(h, "toolchain", "bin"));
+    fs.symlinkSync(path.join(h, "toolchain", "deep"), path.join(h, "review", "pivot"));
+    fs.symlinkSync(tool, path.join(h, "toolchain", "bin", "ls"));
+    const entry = `${h}/review/pivot/../bin`;
+    assert.equal(fs.realpathSync.native(`${entry}/ls`), tool, "the fixture: the kernel's reading");
+    const inProject = (p: string) => p === f.dir || p.startsWith(`${f.dir}/`);
+    const found = (guardModule as any).pathFinds("ls", [f.dir], inProject, () => false, `${entry}:/usr/bin:/bin`);
+    assert.match(found?.why ?? "", /a file the session can write/);
+    assert.equal((guardModule as any).pathHas("ls", `${entry}`), true);
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+// Council project review 10, round 19 (Sol): bash takes a leading `~/` of a PATH entry for the home
+// directory, as bentPath does; the lookup took it for a directory under the one the command runs in.
+test("review 10: PATH through ~/ finds the program bash runs", () => {
+  const f = b8Fixture("r19-path-");
+  const bin = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "r19-bin-")));
+  try {
+    const tool = path.join(f.dir, "tool.sh");
+    fs.writeFileSync(tool, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    fs.symlinkSync(tool, path.join(bin, "ls"));
+    const inProject = (p: string) => p === f.dir || p.startsWith(`${f.dir}/`);
+    const entry = `~/${path.basename(bin)}`;
+    for (const list of [`${entry}:/usr/bin:/bin`, `~/${path.basename(bin)}/../${path.basename(bin)}:/usr/bin:/bin`]) {
+      const found = (guardModule as any).pathFinds("ls", [f.dir], inProject, () => false, list);
+      assert.match(found?.why ?? "", /a file the session can write/, list);
+    }
+    assert.equal((guardModule as any).pathHas("ls", entry), true);
+    const other = (guardModule as any).pathFinds("ls", [f.dir], inProject, () => false, "~nobody/bin:/usr/bin:/bin");
+    assert.match(other?.why ?? "", /cannot place/);
+  } finally {
+    fs.rmSync(bin, { recursive: true, force: true });
+  }
+});
+
+// Council project review 10, round 19 (Opus, by probe): a filter program your own git
+// configuration names in an `allowedPaths` directory is one the session can write, as one in the
+// project is: after a write there git status runs what the session wrote, and deciding a stash
+// read the work tree in the plugin's own process, which ran it.
+test("review 10: a filter program in an allowedPaths directory is not taken for the user's own", async () => {
+  const f = b8Fixture("r19-filter-");
+  const allowed = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "r19-allowed-")));
+  const globalFile = process.env.GIT_CONFIG_GLOBAL!;
+  const before = fs.existsSync(globalFile) ? fs.readFileSync(globalFile, "utf8") : undefined;
+  const inside = (p: string) => [f.dir, allowed].some((d) => p === d || p.startsWith(`${d}/`));
+  sandbox.setPluginWritable(inside);
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-C", f.dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
+    fs.writeFileSync(path.join(f.dir, ".gitattributes"), "*.txt filter=probe\n");
+    fs.writeFileSync(path.join(f.dir, "a.txt"), "a\n");
+    git("add", ".gitattributes", "a.txt");
+    git("commit", "-qm", "filtered");
+    fs.mkdirSync(path.join(allowed, "bin"));
+    const program = path.join(allowed, "bin", "probe-clean");
+    fs.copyFileSync(execFileSync("sh", ["-c", "command -v touch"], { encoding: "utf8" }).trim(), program);
+    fs.chmodSync(program, 0o755);
+    fs.writeFileSync(globalFile, `${before ?? ""}[filter "probe"]\n\tclean = ${program} marker\n`);
+    const g: Guard = { ...guard, allowedPaths: [allowed] };
+    // (a) After a write of the program, git status reads the work tree through it.
+    const s = new SessionState(f.dir);
+    assert.equal(kind(await decideShell(g, s, f.dir, `printf x > ${program}`)), "allow");
+    for (const command of ["git status", "git diff"]) {
+      const d = await decideShell(g, s, f.dir, command);
+      assert.notEqual(kind(d), "allow", `${command}: ${d.reason}`);
+    }
+    // (b) Deciding a call that reads the work tree runs no program of a place a call can write.
+    const marker = path.join(f.dir, "marker");
+    const a = path.join(f.dir, "a.txt");
+    const later = new Date(Date.now() + 5000);
+    fs.utimesSync(a, later, later);
+    for (const command of ["git stash", "git checkout -- a.txt", "git restore a.txt"]) {
+      await decideShell(g, new SessionState(f.dir), f.dir, command);
+      assert.equal(fs.existsSync(marker), false, `${command}: the program ran in the plugin's process`);
+    }
+  } finally {
+    sandbox.setPluginWritable(undefined);
+    if (before === undefined) fs.rmSync(globalFile, { force: true });
+    else fs.writeFileSync(globalFile, before);
+    fs.rmSync(allowed, { recursive: true, force: true });
+  }
+});
+
+// Council project review 10, round 20 (Sol): a program your own git configuration names is looked
+// for as git looks for it (locate_in_PATH: entry and name joined as text) and followed as the
+// kernel follows it (realpath(3), not Node's, which takes `..` away by the text first).
+test("review 10: outsideProgram follows a link before .. where git and the kernel do", async () => {
+  const d = await import("../decide.ts");
+  const f = b8Fixture("r20-prog-");
+  const h = fs.realpathSync.native(fs.mkdtempSync(path.join(os.homedir(), "r20-opt-")));
+  const was = process.env.PATH;
+  try {
+    const tool = path.join(f.dir, "tool.sh");
+    fs.writeFileSync(tool, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    fs.mkdirSync(path.join(h, "review", "bin"), { recursive: true });
+    fs.mkdirSync(path.join(h, "toolchain", "deep"), { recursive: true });
+    fs.mkdirSync(path.join(h, "toolchain", "bin"));
+    fs.symlinkSync(path.join(h, "toolchain", "deep"), path.join(h, "review", "pivot"));
+    // What the text reads: a program of the user's own. What the kernel reads: the project's.
+    fs.copyFileSync("/bin/true", path.join(h, "review", "bin", "review-clean"));
+    fs.chmodSync(path.join(h, "review", "bin", "review-clean"), 0o755);
+    fs.symlinkSync(tool, path.join(h, "toolchain", "bin", "review-clean"));
+    const entry = `${h}/review/pivot/../bin`;
+    assert.equal(fs.realpathSync.native(`${entry}/review-clean`), tool, "the fixture: the kernel's reading");
+    const inside = (p: string) => p === f.dir || p.startsWith(`${f.dir}/`);
+    process.env.PATH = `${entry}:/usr/bin:/bin`;
+    assert.equal(d.outsideProgram("review-clean", f.dir, inside), false, "found by PATH");
+    assert.equal(d.outsideProgram(`${entry}/review-clean`, f.dir, inside), false, "named by its path");
+  } finally {
+    process.env.PATH = was;
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+// Council project review 10, round 21 (Sol): shred writes its files as tee and truncate do, so a
+// build after it in the same call runs after a session write in the project.
+test("review 10: a write by shred counts for the commands after it in the call", async () => {
+  const f = b8Fixture("r21-shred-");
+  fs.writeFileSync(path.join(f.dir, "Makefile"), "all:\n\t@true\n");
+  fs.writeFileSync(path.join(f.dir, "notes.txt"), "notes\n");
+  assert.equal((await b7Kind(f.dir, "make")).kind, "allow", "the fixture: a build in a session that wrote nothing");
+  for (const command of ["shred notes.txt && make", "shred -n 1 -z notes.txt && make", "shred -- notes.txt; make", "shred --iterations=1 notes.txt && make", "shred --it 1 notes.txt && make", "shred --remove=unlink -fn3 notes.txt && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.notEqual(r.kind, "allow", r.reason);
+  }
+});
+
+// Council project review 10, round 22 (Opus): the rules' own git lookups (whether git ignores a
+// directory a searcher passes over) ran with the whole PATH, so a `git` a sandboxed call left in a
+// writable entry of it ran in the plugin's process while `rg` was decided. They run as the
+// plugin's own git does, with PATH's writable entries left out.
+test("review 10: deciding a searcher starts no git from a PATH entry a call can write", async () => {
+  const f = b8Fixture("r22-rg-");
+  const marker = path.join(f.dir, "planted-git-ran");
+  const bin = path.join(f.dir, "node_modules", ".bin");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(f.dir, "node_modules", "x.js"), "x\n");
+  fs.writeFileSync(path.join(f.dir, ".gitignore"), "node_modules/\n");
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\ntouch '${marker}'\nexit 1\n`, { mode: 0o755 });
+  const was = process.env.PATH;
+  sandbox.setPluginWritable((p) => p === f.dir || p.startsWith(`${f.dir}/`));
+  try {
+    process.env.PATH = `${bin}:${was}`;
+    for (const command of ["rg TODO", "rg -n TODO src", "fd a.js"]) await decideShell(guard, new SessionState(f.dir), f.dir, command);
+    assert.equal(fs.existsSync(marker), false, "the planted git ran in the plugin's process");
+  } finally {
+    process.env.PATH = was;
+    sandbox.setPluginWritable(undefined);
+  }
+});
+
+// Council project review 10, round 22 (Sol): the file an option names for its output
+// (`journalctl --cursor-file`), and go.mod as `go mod edit -fmt` writes it back, count for the
+// commands after them in the call.
+test("review 10: an option's output file and go mod edit -fmt count for the commands after them", async () => {
+  const f = b8Fixture("r22-writes-");
+  fs.writeFileSync(path.join(f.dir, "Makefile"), "all:\n\t@true\n");
+  fs.writeFileSync(path.join(f.dir, "go.mod"), "module example.com/x\n\ngo 1.22\n");
+  assert.equal((await b7Kind(f.dir, "make")).kind, "allow", "the fixture: a build in a session that wrote nothing");
+  for (const command of ["journalctl --no-pager -n 1 --cursor-file=cursor.txt && make", "journalctl --no-pager --cursor-fil cursor.txt; make", "go mod edit -fmt && make", "go mod edit -fmt -print go.mod && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.notEqual(r.kind, "allow", r.reason);
+  }
+});
+
+// Council project review 10, round 23 (Sol): a virtual environment is files (pyvenv.cfg, the
+// activation scripts), so a build after one in the same call runs after a write.
+test("review 10: creating a virtual environment counts for the commands after it", async () => {
+  const f = b8Fixture("r23-venv-");
+  fs.writeFileSync(path.join(f.dir, "Makefile"), "all:\n\t@true\n");
+  assert.equal((await b7Kind(f.dir, "make")).kind, "allow", "the fixture: a build in a session that wrote nothing");
+  { const v = await b7Kind(f.dir, "python3 -m venv --without-pip .venv"); assert.equal(v.kind, "allow", v.reason); }
+  for (const command of ["python3 -m venv --without-pip e && make", "python3 -m venv e1 e2; make", "uv venv && make", "uv venv --python 3.12 env && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.notEqual(r.kind, "allow", r.reason);
+  }
+});
+
+test("review 10: a write whose content, place or version the words choose counts for the commands after it", async () => {
+  const f = b8Fixture("r24-chosen-");
+  fs.writeFileSync(path.join(f.dir, "Makefile"), "all:\n\t@true\n");
+  assert.equal((await b7Kind(f.dir, "make")).kind, "allow", "the fixture: a build in a session that wrote nothing");
+  // Alone, each stays as it was.
+  for (const command of ["go mod init review", "uv pip compile r.in -o r.txt", "cargo update --precise 1.0.0 -p x"]) {
+    const v = await b7Kind(f.dir, command);
+    assert.equal(v.kind, "allow", `${command}: ${v.reason}`);
+  }
+  for (const command of [
+    "go mod init review && make", "go -C . mod init review && make", "go mod init -modfile=alt.mod review && make", "go mod vendor -o v && make",
+    "isort -a 'import os' a.py && make", "isort --add-import 'import os' a.py && make", "isort --add-imp 'import os' a.py && make", "isort --add_import='import os' a.py && make", "isort -qa 'import os' . && make", "isort -aimport_os a.py && make", "python3 -m isort -a 'import os' a.py && make",
+    "ruff check --fix --config 'lint.isort.required-imports=[\"import os\"]' . && make", "ruff check -o report.txt . && make", "eslint -o report.txt . && make",
+    "cargo update -p x --precise 1.0.0 && make", "cargo update --precise=1.0.0 -p x && make", "cargo remove x && make", "cargo rm x && make",
+    "uv lock -P 'x==1.0' && make", "uv lock --upgrade-package=x==1.0 && make", "uv export -o r.txt && make", "uv export --output-file=r.txt && make", "uv pip compile r.in -o r.txt && make", "uv pip compile r.in -or.txt && make",
+    "npm pack --pack-destination out && make",
+  ]) {
+    const r = await b7Kind(f.dir, command);
+    assert.notEqual(r.kind, "allow", `${command}: ${r.reason}`);
+  }
+  // What is derived from the files the record judges, under names the tool derives, is not counted
+  // (README): a formatter's rewrite, a tidy, a plain update or lock.
+  for (const command of ["go mod tidy && make", "go fmt ./... && make", "cargo update && make", "cargo fmt && make", "uv lock && make", "isort . && make", "ruff format && make", "black . && make", "npm pack && make", "cargo remove --dry-run x && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.equal(r.kind, "allow", `${command}: ${r.reason}`);
+  }
+});
+
+test("review 10: tsc --init's tsconfig.json counts for the commands after it, a build's own output does not", async () => {
+  const f = b8Fixture("r25-tscinit-");
+  fs.writeFileSync(path.join(f.dir, "Makefile"), "all:\n\t@true\n");
+  assert.equal((await b7Kind(f.dir, "make")).kind, "allow", "the fixture: a build in a session that wrote nothing");
+  for (const command of ["tsc --init", "tsc --init --target es2020"]) {
+    const v = await b7Kind(f.dir, command);
+    assert.equal(v.kind, "allow", `${command}: ${v.reason}`);
+  }
+  for (const command of ["tsc --init --target es2020 && make", "tsc -init && make", "tsc --INIT --strict && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.notEqual(r.kind, "allow", `${command}: ${r.reason}`);
+  }
+  // A build, test or lint tool's own output, wherever its options put it: the known gap (README,
+  // "Builds and tests run the project's code").
+  for (const command of ["go build -o out .", "tsc a.ts --outFile out.js && make", "mypy --junit-xml report.xml a.py && make", "go test -coverprofile=c.out ./... && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.equal(r.kind, "allow", `${command}: ${r.reason}`);
+  }
+});
+
+test("review 10: a chosen version or output file counts in a cluster of short options too", async () => {
+  const f = b8Fixture("r25-cluster-");
+  fs.writeFileSync(path.join(f.dir, "Makefile"), "all:\n\t@true\n");
+  assert.equal((await b7Kind(f.dir, "make")).kind, "allow", "the fixture: a build in a session that wrote nothing");
+  for (const command of ["uv lock -qP 'x==1.0' && make", "uv lock -vvP x==1.0 && make", "uv lock -UPx==1.0 && make", "ruff check -qo r.txt . && make", "ruff check -qor.txt . && make", "uv export -qo r.txt && make", "uv pip compile r.in -qo r.txt && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.notEqual(r.kind, "allow", `${command}: ${r.reason}`);
+  }
+  for (const command of ["uv lock -q && make", "ruff check -q . && make"]) {
+    const r = await b7Kind(f.dir, command);
+    assert.equal(r.kind, "allow", `${command}: ${r.reason}`);
+  }
 });
