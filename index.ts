@@ -140,7 +140,8 @@ function saveAlways(project: string, additions: string[]): string[] {
   return data[project];
 }
 
-function log(config: Config, entry: Record<string, unknown>) {
+// The full printed text is internal. Only log the clipped command and, when different, what runs.
+function log(config: Config, { printed: _, ...entry }: Record<string, unknown>) {
   if (!config.log) return;
   try {
     privateWrite(LOG_FILE, JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n", true);
@@ -802,11 +803,12 @@ export default Plugin.define({
       const command = input.command;
       // opencode resolves workdir against the session directory without following symlinks.
       const cwd = typeof input.workdir === "string" && input.workdir ? resolveWorkdir(project, input.workdir) : project;
-      const started = Date.now();
+      const started = performance.now();
+      const at = Date.now();
       await inherit(event.sessionID);
       if (stop.signal.aborted) return;
       const s = session(event.sessionID);
-      const call: Call = { command, cwd, sessionID: event.sessionID, decision: { effect: "ask", by: "rules", rule: "ask", reason: "deciding" }, at: started, tokens: [] };
+      const call: Call = { command, cwd, sessionID: event.sessionID, decision: { effect: "ask", by: "rules", rule: "ask", reason: "deciding" }, at, tokens: [] };
       sweep();
       // A push holds its mark from here, through the dry run, until it is over. The mark is
       // read from the text that would run (the printed one), as the decision is: `git pu\⏎sh`
@@ -945,9 +947,8 @@ export default Plugin.define({
         if (calls.size <= 500) break;
         if (!live.has(old) && !unanswered(old)) calls.delete(key);
       }
-      // The log holds the command as issued, and the text that runs in its place when the two differ.
-      const { printed, ...logged } = call.decision;
-      log(config, { sessionID: event.sessionID, tool: event.tool, command: clip(command), cwd, ...logged, ...(call.decision.effect === "allow" && printed !== undefined && printed !== command ? { runs: clip(printed) } : {}), totalMs: Date.now() - started });
+      const { printed } = call.decision;
+      log(config, { sessionID: event.sessionID, tool: event.tool, command: clip(command), cwd, ...call.decision, ...(call.decision.effect === "allow" && printed !== undefined && printed !== command ? { runs: clip(printed) } : {}), totalMs: Math.round(performance.now() - started) });
     })));
 
     // The user approved the prompt for this call: from now until the call is over, a repository

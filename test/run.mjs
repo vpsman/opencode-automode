@@ -183,7 +183,7 @@ if (files.length === 1) {
   let complete = true;
   const failed = [];
   const queue = [...files];
-  const started = Date.now();
+  const started = performance.now();
   await Promise.all(
     Array.from({ length: jobs }, async () => {
       for (let file = queue.shift(); !interrupted && file !== undefined; file = queue.shift()) {
@@ -210,7 +210,7 @@ if (files.length === 1) {
     if (complete) {
       for (const [key, n] of Object.entries(counts)) process.stdout.write(`ℹ ${key} ${n}\n`);
     } else process.stdout.write("Test totals unavailable (at least one file had no complete spec or TAP summary).\n");
-    process.stdout.write(`ℹ duration_ms ${Date.now() - started}\n`);
+    process.stdout.write(`ℹ duration_ms ${Math.round(performance.now() - started)}\n`);
     if (failed.length) process.stdout.write(`✖ files that failed:\n${failed.map((f) => `✖ ${f}`).join("\n")}\n`);
   }
 }

@@ -17,8 +17,9 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
 
-const rules = await import(process.env.RULES_FILE ? path.resolve(process.env.RULES_FILE) : "../rules.ts");
+const rules = await import(process.env.RULES_FILE ? pathToFileURL(process.env.RULES_FILE).href : "../rules.ts");
 
 // A scratch project: a credential file, a project script and a source directory. A path is a file
 // of the project when it is under it and exists.

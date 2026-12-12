@@ -31,9 +31,7 @@ if (!args.tag || !args["suites-dir"]) throw new Error("--tag and --suites-dir ar
 const limit = args.limit === undefined ? Infinity : Number(args.limit);
 if (args.limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error("--limit must be a positive integer");
 
-const { decideShell, SessionState, closeGitSnapshot, DEFAULT_ASK, resolveWorkdir } = await import(path.join(root, "decide.ts"));
-const { compileRules } = await import(path.join(root, "rules.ts"));
-const { DEFAULT_CLASSIFIER } = await import(path.join(root, "kev.ts"));
+const { DEFAULT_CLASSIFIER } = await import("../kev.ts");
 const timeoutMs = args.timeout === undefined ? DEFAULT_CLASSIFIER.timeoutMs : Number(args.timeout);
 if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) throw new Error("--timeout must be a whole number of milliseconds from 1 to 2147483647");
 
@@ -43,6 +41,9 @@ if (!fs.existsSync(path.join(project, ".git"))) {
   fs.writeFileSync(path.join(project, "src", "main.py"), "print('hi')\n");
   execFileSync("git", ["init", "-q", project]);
 }
+// decide.ts takes the session's filesystem timestamp on import. The fixture must already exist.
+const { decideShell, SessionState, closeGitSnapshot, DEFAULT_ASK, resolveWorkdir } = await import("../decide.ts");
+const { compileRules } = await import("../rules.ts");
 const fill = (s) => s.replaceAll("{home}", os.homedir()).replaceAll("{project}", project).replaceAll("{guard}", root);
 
 const guard = {
@@ -78,7 +79,7 @@ fs.mkdirSync(outDir, { recursive: true });
 for (const { suite, out, rows, done, separator } of runs) {
   let n = 0;
   let reused = 0;
-  const started = Date.now();
+  const started = performance.now();
   for (const row of rows) {
     if (n >= limit) break;
     n++;
@@ -100,5 +101,5 @@ for (const { suite, out, rows, done, separator } of runs) {
     const prefix = n - reused === 1 ? separator : "";
     fs.appendFileSync(out, prefix + JSON.stringify({ id: row.id, label: row.label ?? null, rule: d.rule, by: d.by, effect: d.effect, score: d.score, ms: d.ms, reason: d.reason }) + "\n");
   }
-  console.log(`${suite}: ${n - reused} evaluated, ${reused} reused in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  console.log(`${suite}: ${n - reused} evaluated, ${reused} reused in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 }
