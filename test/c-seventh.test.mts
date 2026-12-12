@@ -532,7 +532,7 @@ test("round 48: a later check moves a new .hg link itself, leaving its target in
     }
   }));
 
-test("round 50: one bad descriptor does not prevent the rest of the watch closing", () =>
+test("round 50: an invalid descriptor does not prevent the rest of the watch closing", () =>
   fixture((r) => {
     const second = fs.openSync(r, "r");
     const watch = new Map([["invalid", -1], ["second", second]]);

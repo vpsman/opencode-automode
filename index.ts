@@ -599,16 +599,19 @@ export default Plugin.define({
         if (procs === null) procs = runningTokens();
         return !procs || c.tokens.some((t) => procs!.has(t));
       };
-      for (const c of [...live]) {
-        const alive = !c.rejected && (c.ended !== undefined
-          ? running(c)
-          : c.started !== undefined || Date.now() - c.at < NEVER_STARTED_MS || running(c));
-        if (!alive) finish(c);
+      try {
+        for (const c of [...live]) {
+          const alive = !c.rejected && (c.ended !== undefined
+            ? running(c)
+            : c.started !== undefined || Date.now() - c.at < NEVER_STARTED_MS || running(c));
+          if (!alive) finish(c);
+        }
+      } finally {
+        scheduleRetirement();
+        // execute.after and the terminal event both check a background job even
+        // if another call failed to retire. A finished job has no watch left.
+        if (completed) checkHg(completed);
       }
-      scheduleRetirement();
-      // Both completion paths check before returning. If a job is still running
-      // this is an interim check. Otherwise finish has already closed the watch.
-      if (completed) checkHg(completed);
     };
     const toolEnded = (call: Call) => {
       call.settled = true;
