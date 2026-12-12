@@ -43,8 +43,9 @@ function removeTree(dir) {
 
 let cleanupStatus = 0;
 // A throwaway home (and, beside it, a temp directory of its own under $TMPDIR) for one process.
-function world() {
+function world(created) {
   const home = fs.mkdtempSync(path.join(base, "h-"));
+  created.push(home);
   const dirs = { config: path.join(home, ".config"), state: path.join(home, ".local", "state"), data: path.join(home, ".local", "share"), cache: path.join(home, ".cache"), run: path.join(home, "run") };
   for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   // What a real home has that the tests look for: ssh keys and config, and a global git identity.
@@ -55,22 +56,13 @@ function world() {
   fs.writeFileSync(path.join(home, ".gitconfig"), "[user]\n\tname = test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n");
   // (A short name: the tests make unix sockets under it, whose paths may not pass 107 bytes.)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "r"));
+  created.push(tmp);
   const env = { ...process.env, HOME: home, TMPDIR: tmp, XDG_CONFIG_HOME: dirs.config, XDG_STATE_HOME: dirs.state, XDG_DATA_HOME: dirs.data, XDG_CACHE_HOME: dirs.cache, XDG_RUNTIME_DIR: dirs.run, GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"), GIT_CONFIG_NOSYSTEM: "1" };
   for (const name of Object.keys(env)) if (/^(SSH_|GIT_(DIR|WORK_TREE|SSH)|OPENCODE|AUTOMODE_(?!TEST_))/.test(name)) delete env[name];
   // Under `npm test` npm hands down its prefix and where the user's and machine's npmrc files are; the
   // decision for an `npx` reads the user's one (decide.ts, npxReading), so they go as well.
   for (const name of Object.keys(env)) if (/^npm_config_(userconfig|globalconfig|prefix)$/i.test(name)) delete env[name];
-  const done = () => {
-    for (const dir of [home, tmp]) {
-      try {
-        removeTree(dir);
-      } catch (e) {
-        console.error(`Could not remove ${dir}:`, e);
-        cleanupStatus = 1;
-      }
-    }
-  };
-  return { env, done };
+  return env;
 }
 
 // Options for node's test runner (`--test-name-pattern=…`) go to every file's run.
@@ -138,24 +130,43 @@ process.on("SIGINT", interrupt);
 process.on("SIGTERM", interrupt);
 
 // Give each file a fresh world even when only one worker is available.
-function run(file, live) {
-  return new Promise((resolve) => {
-    const { env, done } = world();
+async function run(file, live) {
+  const created = [];
+  let child;
+  let out = "";
+  let err = "";
+  try {
+    const env = world(created);
     // Keep an option with a missing value from consuming the filename and starting automatic test discovery.
-    const child = spawn(process.execPath, ["--test", "--test-concurrency=1", ...options, "--", file], { cwd: root, env, stdio: live ? "inherit" : ["ignore", "pipe", "pipe"] });
+    child = spawn(process.execPath, ["--test", "--test-concurrency=1", ...options, "--", file], { cwd: root, env, stdio: live ? "inherit" : ["ignore", "pipe", "pipe"] });
     active.add(child);
-    let out = "";
-    let err = "";
-    if (!live) {
-      child.stdout.setEncoding("utf8").on("data", (s) => (out += s));
-      child.stderr.setEncoding("utf8").on("data", (s) => (err += s));
-    }
-    child.on("close", (code, signal) => {
-      active.delete(child);
-      done();
-      resolve({ status: code ?? 1, signal, out, err });
+    // A failed spawn can have no pipes. Wait for close even after an error so cleanup
+    // never races a worker that is still running or draining its output.
+    let failed = false;
+    child.on("error", (error) => {
+      failed = true;
+      console.error(`Worker error for ${file}:`, error);
     });
-  });
+    if (!live) {
+      child.stdout?.setEncoding("utf8").on("data", (s) => (out += s));
+      child.stderr?.setEncoding("utf8").on("data", (s) => (err += s));
+    }
+    const [code, signal] = await new Promise((resolve) => child.once("close", (...args) => resolve(args)));
+    return { status: failed ? 1 : code ?? 1, signal, out, err };
+  } catch (error) {
+    console.error(`Could not start ${file}:`, error);
+    return { status: 1, out, err };
+  } finally {
+    active.delete(child);
+    for (const dir of created) {
+      try {
+        removeTree(dir);
+      } catch (e) {
+        console.error(`Could not remove ${dir}:`, e);
+        cleanupStatus = 1;
+      }
+    }
+  }
 }
 
 let status = 0;

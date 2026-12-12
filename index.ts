@@ -414,6 +414,7 @@ export default Plugin.define({
 
     const sessions = new Map<string, SessionState>();
     let shared: Shared | undefined;
+    let retiredPause: SessionState["tampered"];
     const session = (id: string) => {
       let s = sessions.get(id);
       // (B8-5: with its id, so that the moment it is measured from outlives a restart.)
@@ -421,8 +422,8 @@ export default Plugin.define({
         s = new SessionState(project, id, config.scanLimits);
         // Council project review 1: one record of what was written for every session of the
         // project. A subagent's session, or a second one, runs what another session wrote.
-        let first = sessions.values().next().value;
-        if (!first) {
+        let first = shared?.state;
+        if (!shared) {
           const roots = checkoutsOf(project);
           const joined = [...RECORDS].filter((r) => overlap(r.roots, roots));
           first = joined[0]?.state;
@@ -432,7 +433,13 @@ export default Plugin.define({
             mergeRecord(first, r.state);
             for (const q of RECORDS) if (q.state.record === old) q.adopt(first);
           }
-          shared = { roots, state: s, adopt: (from) => { for (const o of sessions.values()) shareRecord(o, from); } };
+          shared = {
+            roots, state: s,
+            adopt(from) {
+              if (!sessions.size) shareRecord(this.state, from);
+              for (const o of sessions.values()) shareRecord(o, from);
+            },
+          };
           RECORDS.add(shared);
         }
         if (first) shareRecord(s, first);
@@ -442,8 +449,13 @@ export default Plugin.define({
         if (s.resumed) markEverywhere(s, configuredWritable);
         // Round 3: while another session is paused, a new one starts paused: its baseline would
         // be the tree with what the pause is about in it.
-        const paused = [...sessions.values()].find((o) => o.tampered)?.tampered;
+        let paused = retiredPause;
+        for (const other of sessions.values()) {
+          if (other.tampered && (!paused || other.tampered.at > paused.at)) paused = other.tampered;
+        }
+        if (!sessions.size) shared.state = s;
         if (paused) s.tampered = { ...paused };
+        retiredPause = undefined;
         sessions.set(id, s);
       }
       return s;
@@ -494,16 +506,24 @@ export default Plugin.define({
     // B10-9: an edit the plugin asked about, by its tool call: what records its writes as the
     // session's once the user approves it (opencode's reply, or the edit completing), as an
     // approved shell call's are. Rejected or failed: dropped.
-    const editAsks = new Map<string, () => void>();
+    const editAsks = new Map<string, { sessionID: string; record: () => void }>();
     // (Council project review 10, round 42, Sol: opencode 2.2.7 hands a file tool's permission its
     // path with every backslash made a slash, and the tool then works on the path as given: on
     // Linux `a\b` is one name in the project, and `a/b` another. The file tool calls, by their
     // tool call, that name a path with a backslash in it; each goes when its tool call ends.)
     const slashed = new Set<string>();
+    const rememberEdit = (key: string, sessionID: string, record: () => void) => {
+      editAsks.set(key, { sessionID, record });
+    };
     const editSettled = (key: string, approved: boolean) => {
-      const record = editAsks.get(key);
+      const edit = editAsks.get(key);
+      if (!edit) return;
       editAsks.delete(key);
-      if (approved) record?.();
+      try {
+        if (approved) edit.record();
+      } finally {
+        retire(edit.sessionID);
+      }
     };
     const unseen = new Map<string, { at: number; decision: Decision }>();
     const toWrap = new Map<string, Call[]>();
@@ -517,6 +537,55 @@ export default Plugin.define({
     // Calls that may still run, in every session of this plugin (sessions in one directory share
     // it, so this is per checkout).
     const live = new Set<Call>();
+    // A deletion can arrive during an asynchronous hook or before a shell has
+    // finished. Keep the snapshot while hooks or live calls still need it.
+    const unanswered = (call: Call) => asks(call) && call.started === undefined && call.ended === undefined && !call.rejected;
+    const deleted = new Set<string>();
+    const busy = new Map<string, number>();
+    const retire = (id: string) => {
+      if (!deleted.has(id) || busy.has(id) || [...live].some((c) => c.sessionID === id)) return;
+      const s = sessions.get(id);
+      if (s?.snapshot) {
+        closeGitSnapshot(s);
+        s.snapshot = undefined;
+      }
+      // A late approval still needs its owner and the shared write record,
+      // even after an unanswered shell expires from the live set.
+      let waiting = false;
+      for (const [key, call] of calls) {
+        if (call.sessionID !== id) continue;
+        if (unanswered(call)) {
+          waiting = true;
+          continue;
+        }
+        call.settled = true;
+        calls.delete(key);
+      }
+      for (const key of unseen.keys()) if (key.startsWith(id + "\u0000")) unseen.delete(key);
+      if (waiting || [...editAsks.values()].some((edit) => edit.sessionID === id)) return;
+      deleted.delete(id);
+      lineage.delete(id);
+      if (!s) return;
+      paused.delete(s);
+      if (s.tampered && (!retiredPause || s.tampered.at > retiredPause.at)) retiredPause = s.tampered;
+      sessions.delete(id);
+      // The write record belongs to the project even between sessions.
+      if (shared?.state === s) shared.state = sessions.values().next().value ?? s;
+    };
+    const during = async (id: string, hook: () => Promise<void>) => {
+      busy.set(id, (busy.get(id) ?? 0) + 1);
+      try {
+        await hook();
+      } finally {
+        const left = busy.get(id)! - 1;
+        if (left) busy.set(id, left);
+        else busy.delete(id);
+        if (deleted.has(id)) {
+          retire(id);
+          scheduleRetirement();
+        }
+      }
+    };
     const nonce = `${process.pid}.${Date.now().toString(36)}`;
     let shells = 0;
     // A plant the per-call check renamed pauses every session, each naming what that pause names
@@ -588,7 +657,7 @@ export default Plugin.define({
       delay = 1000;
     };
     const scheduleRetirement = () => {
-      const pending = [...live].some((c) => c.ended !== undefined && c.hgWatch?.size);
+      const pending = [...live].some((c) => (c.ended !== undefined && c.hgWatch?.size) || deleted.has(c.sessionID));
       if (!pending || stop.signal.aborted) {
         resetBackoff();
       } else if (!retirement) {
@@ -624,6 +693,7 @@ export default Plugin.define({
           if (!alive) finish(c);
         }
       } finally {
+        for (const id of deleted) retire(id);
         scheduleRetirement();
         // execute.after and the terminal event both check a background job even
         // if another call failed to retire. A finished job has no watch left.
@@ -721,7 +791,7 @@ export default Plugin.define({
       }
     }
 
-    await register(() => ctx.tool.hook("execute.before", async (event) => {
+    await register(() => ctx.tool.hook("execute.before", (event) => during(event.sessionID, async () => {
       if (stop.signal.aborted) return;
       if (event.tool !== "shell" && event.tool !== "bash") {
         const given = event.input as { path?: unknown; filePath?: unknown; patchText?: unknown } | undefined;
@@ -875,12 +945,12 @@ export default Plugin.define({
       // its approval must still find the call.)
       for (const [key, old] of calls) {
         if (calls.size <= 500) break;
-        if (!live.has(old) && !(asks(old) && old.started === undefined && old.ended === undefined && !old.rejected)) calls.delete(key);
+        if (!live.has(old) && !unanswered(old)) calls.delete(key);
       }
       // The log holds the command as issued, and the text that runs in its place when the two differ.
       const { printed, ...logged } = call.decision;
       log(config, { sessionID: event.sessionID, tool: event.tool, command: clip(command), cwd, ...logged, ...(call.decision.effect === "allow" && printed !== undefined && printed !== command ? { runs: clip(printed) } : {}), totalMs: Date.now() - started });
-    }));
+    })));
 
     // The user approved the prompt for this call: from now until the call is over, a repository
     // may appear where the command named one.
@@ -897,7 +967,13 @@ export default Plugin.define({
       if (!call.rejected) live.add(call);
       // What the approved command writes is the session's writing, as an allowed command's is
       // (round 4, finding 4): the decision recorded it for this moment. It runs once.
-      call.decision.approve?.();
+      try {
+        call.decision.approve?.();
+      } catch {
+        // A late approval can need a new snapshot. If it cannot be opened,
+        // record the whole project and keep handling subsequent events.
+        markApproved(call.sessionID)();
+      }
       if (!call.expects || call.expecting) return;
       sweep();
       const expecting: Expected = { dirs: call.expects, at: Date.now() };
@@ -910,7 +986,7 @@ export default Plugin.define({
       if (call.ended !== undefined && !live.has(call)) finish(call);
     };
 
-    await register(() => ctx.tool.hook("execute.after", (event) => {
+    await register(() => ctx.tool.hook("execute.after", (event) => during(event.sessionID, async () => {
       if (stop.signal.aborted) return;
       const call = calls.get(callKey(event.messageID, event.id));
       slashed.delete(callKey(event.messageID, event.id));
@@ -928,7 +1004,7 @@ export default Plugin.define({
         if (planted) pauseAll(planted, session(call.sessionID));
       }
       sweep(call);
-    }));
+    })));
 
     await register(() => ctx.shell.hook("create.before", (event) => {
       if (stop.signal.aborted) return;
@@ -1118,7 +1194,7 @@ export default Plugin.define({
       if (decision.effect !== "allow") event.message = `automode: ${decision.reason}`;
     };
 
-    await register(() => ctx.permission.hook("evaluate", async (event) => {
+    await register(() => ctx.permission.hook("evaluate", (event) => during(event.sessionID, async () => {
       if (stop.signal.aborted) return;
       const base = { sessionID: event.sessionID, action: event.action, before: event.effect };
       try {
@@ -1255,7 +1331,7 @@ export default Plugin.define({
         const fileOf = (resource: string) => (path.isAbsolute(resource) ? resource : path.resolve(project, resource));
         const editAsked = (from: number, first?: Decision) => {
           if (event.action !== "edit" || !event.source) return;
-          editAsks.set(callKey(event.source.messageID, event.source.id), () => {
+          rememberEdit(callKey(event.source.messageID, event.source.id), event.sessionID, () => {
             try {
               first?.approve?.();
               for (const resource of event.resources.slice(first ? from + 1 : from)) decideFile(guard, session(event.sessionID), project, fileOf(resource))?.approve?.();
@@ -1273,7 +1349,7 @@ export default Plugin.define({
           apply(event, decision);
           log(config, { ...base, ...decision });
           // Approved, it may have written anywhere the name leads: as an approved shell call.
-          if (event.action === "edit") editAsks.set(callKey(event.source.messageID, event.source.id), markApproved(event.sessionID));
+          if (event.action === "edit") rememberEdit(callKey(event.source.messageID, event.source.id), event.sessionID, markApproved(event.sessionID));
           return;
         }
         if (event.action === "edit") {
@@ -1361,12 +1437,12 @@ export default Plugin.define({
             shell.downgraded = true;
             shell.decision = { ...shell.decision, approve: markApproved(shell.sessionID) };
           } else if (event.action === "edit") {
-            editAsks.set(key, markApproved(event.sessionID));
+            rememberEdit(key, event.sessionID, markApproved(event.sessionID));
           }
         }
         log(config, { ...base, error: (e as Error).message });
       }
-    }));
+    })));
 
     // Mirror "Always allow" replies for shell requests into the plugin's allow rules.
     const pending = new Map<string, string[]>();
@@ -1379,32 +1455,43 @@ export default Plugin.define({
       for (const [id, key] of prompts) {
         if (prompts.size <= 200) break;
         const c = calls.get(key);
-        if ((c && asks(c) && c.started === undefined && c.ended === undefined && !c.rejected) || editAsks.has(key)) continue;
+        if ((c && unanswered(c)) || editAsks.has(key)) continue;
         prompts.delete(id);
       }
     };
     void (async () => {
       try {
-        for await (const raw of ctx.event.subscribe({ types: ["permission.asked", "permission.replied", "shell.exited", "session.tool.success", "session.tool.failed"], signal: stop.signal })) {
+        for await (const raw of ctx.event.subscribe({ types: ["permission.asked", "permission.replied", "shell.exited", "session.deleted", "session.tool.success", "session.tool.failed"], signal: stop.signal })) {
           if (stop.signal.aborted) return;
-          const event = raw as { type: string; location?: { directory?: unknown }; data?: Record<string, unknown> };
+          const event = raw as { type: string; location?: { directory?: unknown } | null; data?: Record<string, unknown> };
           // (Council project review 10, round 28, Sol: opencode (2.5.1) hands a plugin's
           // subscription every location's events, so an instance saw another project's prompts
           // and replies, and saved that project's "Always allow" here. Only this project's count;
           // one that names no location is no prompt of a session here.)
           const at = event.location?.directory;
-          if (typeof at !== "string" || (at !== project && realish(at) !== projectKey)) continue;
+          // OpenCode 2.5.1 publishes deletions without a location. Only a
+          // session ID already known to this instance can retire anything.
+          const unlocatedDeletion = event.type === "session.deleted" && event.location == null;
+          if (!unlocatedDeletion && (typeof at !== "string" || (at !== project && realish(at) !== projectKey))) continue;
           if (event.type === "shell.exited") {
             backgroundSweep();
             continue;
           }
           const data = event.data ?? {};
+          if (event.type === "session.deleted") {
+            const id = data.sessionID;
+            if (typeof id === "string" && (sessions.has(id) || busy.has(id) || lineage.has(id))) {
+              deleted.add(id);
+              backgroundSweep();
+            }
+            continue;
+          }
           // A terminal tool event can still arrive when execute.after was skipped.
-          // Only complete the matching auto-allowed shell, never infer an approval.
+          // Only complete a shell known to have started, never infer an approval.
           if (event.type === "session.tool.success" || event.type === "session.tool.failed") {
             if (typeof data.assistantMessageID !== "string" || typeof data.id !== "string") continue;
             const call = calls.get(callKey(data.assistantMessageID, data.id));
-            if (call?.hgWatch && call.ended === undefined && call.sessionID === data.sessionID) {
+            if (call?.started !== undefined && call.ended === undefined && call.sessionID === data.sessionID) {
               toolEnded(call);
               backgroundSweep(call);
             }
@@ -1429,7 +1516,10 @@ export default Plugin.define({
             if (asked && (data.reply === "once" || data.reply === "always")) approved(calls.get(asked));
             else if (asked && data.reply === "reject") {
               const rejected = calls.get(asked);
-              if (rejected) rejected.rejected = true;
+              if (rejected) {
+                rejected.rejected = true;
+                if (deleted.has(rejected.sessionID)) backgroundSweep();
+              }
             }
             const save = pending.get(data.requestID);
             pending.delete(data.requestID);

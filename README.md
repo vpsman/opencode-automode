@@ -861,7 +861,8 @@ several files at once, each with a home and a temp directory of its own (see
 [CONTRIBUTING.md](CONTRIBUTING.md)). No model is needed: tests that involve one start a local
 stub server.
 
-- `test/run.test.mts` checks per-file isolation, totals and cleanup on interruption. `test/fetch.test.mts`
+- `test/run.test.mts` checks per-file isolation, totals and cleanup after interruptions or worker
+  setup and launch failures. `test/fetch.test.mts`
   exercises installer failures and retries with local stand-ins for the downloads.
 - `test/council-*.test.mts` covers regression cases from earlier project reviews.
 - `test/differential.test.mts`: the desync class, held from the under-asking side. Each input

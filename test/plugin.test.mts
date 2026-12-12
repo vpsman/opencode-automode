@@ -53,7 +53,7 @@ const hosts: Host[] = [];
 const sessionParents = new Map<string, string>();
 const sessionForks = new Map<string, string>();
 
-async function start(config?: unknown, options?: unknown, raw?: string, directory = project): Promise<Host> {
+async function start(config?: unknown, options?: unknown, raw?: string, directory = project, lookup?: Promise<void>): Promise<Host> {
   fs.mkdirSync(path.dirname(configFile), { recursive: true });
   if (raw !== undefined) fs.writeFileSync(configFile, raw);
   else if (config !== undefined) fs.writeFileSync(configFile, JSON.stringify(config));
@@ -72,17 +72,21 @@ async function start(config?: unknown, options?: unknown, raw?: string, director
   const ctx = {
     options,
     location: { directory },
-    session: { get: async ({ sessionID }: { sessionID: string }) => ({ id: sessionID, parentID: sessionParents.get(sessionID), ...(sessionForks.has(sessionID) ? { fork: { sessionID: sessionForks.get(sessionID) } } : {}) }) },
+    session: { get: async ({ sessionID }: { sessionID: string }) => {
+      if (lookup) await lookup;
+      return { id: sessionID, parentID: sessionParents.get(sessionID), ...(sessionForks.has(sessionID) ? { fork: { sessionID: sessionForks.get(sessionID) } } : {}) };
+    } },
     tool: hook("tool"),
     shell: hook("shell"),
     permission: hook("permission"),
     event: {
-      subscribe: ({ signal }: { signal: AbortSignal }) =>
+      subscribe: ({ signal, types }: { signal: AbortSignal; types: string[] }) =>
         (async function* () {
           signal.addEventListener("abort", () => wake?.());
           while (!signal.aborted) {
-            if (queue.length) yield queue.shift();
-            else await new Promise<void>((r) => (wake = r));
+            if (!queue.length) await new Promise<void>((r) => (wake = r));
+            const event = queue.shift() as { type: string } | undefined;
+            if (event && types.includes(event.type)) yield event;
           }
         })(),
     },
@@ -99,10 +103,11 @@ async function start(config?: unknown, options?: unknown, raw?: string, director
     after: hooks["tool.execute.after"],
     shell: hooks["shell.create.before"],
     permission: hooks["permission.evaluate"],
-    // (opencode puts the location an event happened in on it; an event given without one here
-    // is this project's, and one given `location: undefined` names none.)
+    // OpenCode 2.5.1 sends session.deleted without a location. Other events
+    // default to this project unless a test explicitly supplies a location.
     async emit(event) {
-      queue.push(event && typeof event === "object" && !("location" in event) ? { location: { directory }, ...event } : event);
+      const stamp = event && typeof event === "object" && !("location" in event) && !("type" in event && event.type === "session.deleted");
+      queue.push(stamp ? { location: { directory }, ...event } : event);
       wake?.();
       await new Promise((r) => setTimeout(r, 20));
     },
@@ -187,6 +192,184 @@ describe("K1: one shell tool call", () => {
       fs.openSync = original;
     }
   });
+  const snapshots = () => fs.readdirSync("/proc/self/fd").filter((fd) => {
+    try {
+      return fs.readlinkSync("/proc/self/fd/" + fd) === path.join(project, ".git");
+    } catch {
+      return false;
+    }
+  }).length;
+  test("session deletion closes idle snapshots and waits for live calls without losing project writes", async () => {
+    const host = await start({ useClassifier: false });
+    const pkg = path.join(project, "package.json");
+    fs.writeFileSync(pkg, '{"name":"x","scripts":{"test":"echo ok"}}');
+    const remove = (sessionID: string) => host.emit({ type: "session.deleted", data: { sessionID } });
+    try {
+      const initial = snapshots();
+      const before = await call(host, "npm test", { sessionID: "idle" });
+      assert.equal(before.permission.effect, "allow", before.permission.message);
+      await host.after({ tool: "shell", sessionID: "idle", messageID: "m1", id: before.id, status: "completed" });
+      assert.ok(snapshots() > initial);
+      await remove("unknown");
+      assert.ok(snapshots() > initial);
+      await host.emit({ type: "session.deleted", location: { directory: home }, data: { sessionID: "idle" } });
+      assert.ok(snapshots() > initial);
+      await remove("idle");
+      assert.equal(snapshots(), initial);
+      const wrote = await call(host, "sed -i 's/echo ok/echo changed/' package.json", { sessionID: "busy" });
+      assert.equal(wrote.permission.effect, "allow", wrote.permission.message);
+      await host.emit({ type: "session.deleted", location: null, data: { sessionID: "busy" } });
+      assert.ok(snapshots() > initial);
+      await host.after({ tool: "shell", sessionID: "busy", messageID: "m1", id: wrote.id, status: "completed" });
+      assert.equal(snapshots(), initial);
+      const next = await call(host, "npm test", { sessionID: "next" });
+      assert.equal(next.permission.effect, "ask");
+      assert.match(next.permission.message, /package\.json/);
+    } finally {
+      fs.rmSync(pkg, { force: true });
+    }
+  });
+
+  for (const via of ["terminal event", "completion hook"]) {
+    test(`session deletion releases a prompted shell after its ${via}`, async () => {
+      const host = await start({ useClassifier: false });
+      const sessionID = "prompted";
+      const initial = snapshots();
+      const { id, permission } = await call(host, "git init example", { sessionID });
+      assert.equal(permission.effect, "ask");
+      if (via === "terminal event") {
+        await host.emit({ type: "permission.asked", data: { id: "request", action: "shell", source: permission.source } });
+        await host.emit({ type: "permission.replied", data: { requestID: "request", reply: "once" } });
+      }
+      await host.emit({ type: "session.deleted", data: { sessionID } });
+      assert.ok(snapshots() > initial);
+      if (via === "terminal event") {
+        await host.emit({ type: "session.tool.success", data: { sessionID, assistantMessageID: "m1", id } });
+      } else {
+        await host.after({ tool: "shell", sessionID, messageID: "m1", id, status: "completed" });
+      }
+      assert.equal(snapshots(), initial);
+    });
+  }
+
+  test("session deletion preserves an approved edit without leaving a new snapshot open", async () => {
+    const host = await start({ useClassifier: false });
+    const initial = snapshots();
+    const sessionID = "late-edit";
+    const source = { type: "tool", messageID: "m1", id: "edit" };
+    const pkg = path.join(project, "package.json");
+    fs.writeFileSync(pkg, '{"name":"x","scripts":{"test":"echo ok"}}');
+    try {
+      const edit = { sessionID, source, action: "edit", resources: [".husky/change.sh", pkg], effect: "allow" };
+      await host.permission(edit);
+      assert.equal(edit.effect, "ask");
+      await host.emit({ type: "permission.asked", data: { id: "edit", action: "edit", source } });
+      await host.emit({ type: "session.deleted", data: { sessionID } });
+      assert.equal(snapshots(), initial);
+      await host.emit({ type: "permission.replied", data: { requestID: "edit", reply: "once" } });
+      assert.equal(snapshots(), initial);
+      const next = await call(host, "npm test", { sessionID: "after-edit" });
+      assert.equal(next.permission.effect, "ask");
+      assert.match(next.permission.message, /package\.json/);
+    } finally {
+      fs.rmSync(pkg, { force: true });
+    }
+  });
+
+  test("session deletion during lookup still schedules retirement of an unstarted shell", async () => {
+    const lookup = Promise.withResolvers<void>();
+    const host = await start({ useClassifier: false }, undefined, undefined, project, lookup.promise);
+    const initial = snapshots();
+    const sessionID = "lookup";
+    const tool = host.tool({ tool: "shell", sessionID, messageID: "m1", id: "lookup", input: { command: "ls" } });
+    await host.emit({ type: "session.deleted", data: { sessionID } });
+    mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+    lookup.resolve();
+    await tool;
+    assert.ok(snapshots() > initial);
+    mock.timers.tick(61 * 60_000);
+    assert.equal(snapshots(), initial);
+  });
+
+  for (const failOpen of [false, true]) test(`session deletion keeps a shell prompt after its idle timeout${failOpen ? " when reopening the snapshot fails" : ""}`, async () => {
+    const host = await start({ useClassifier: false });
+    const initial = snapshots();
+    const sessionID = "expired";
+    mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const { id, permission } = await call(host, "git init example", { sessionID });
+    assert.equal(permission.effect, "ask");
+    await host.emit({ type: "permission.asked", data: { id: "late", action: "shell", source: permission.source } });
+    mock.timers.tick(61 * 60_000);
+    await host.emit({ type: "session.deleted", data: { sessionID } });
+    assert.equal(snapshots(), initial);
+    const open = fs.openSync;
+    let failed = false;
+    if (failOpen) fs.openSync = ((file: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
+      if (!failed && typeof flags === "number" && (flags & 0x200000)) {
+        failed = true;
+        throw Object.assign(Error("simulated open failure"), { code: "EMFILE" });
+      }
+      return open(file, flags, mode);
+    }) as typeof open;
+    try {
+      await host.emit({ type: "permission.replied", data: { requestID: "late", reply: "once" } });
+    } finally {
+      fs.openSync = open;
+    }
+    assert.equal(failed, failOpen);
+    const other = await call(host, "ls", { sessionID: "other" });
+    assert.match(other.permission.message, /may still be creating a repository/);
+    await host.after({ tool: "shell", sessionID, messageID: "m1", id, status: "completed" });
+    await host.after({ tool: "shell", sessionID: "other", messageID: "m1", id: other.id, status: "error" });
+    await host.emit({ type: "session.deleted", data: { sessionID: "other" } });
+    assert.equal(snapshots(), initial);
+  });
+
+  test("a new session inherits the newest pause across a resume", async () => {
+    const host = await start({ useClassifier: false });
+    for (const sessionID of ["first", "second"]) {
+      const { id } = await call(host, "ls", { sessionID });
+      await host.after({ tool: "shell", sessionID, messageID: "m1", id, status: "completed" });
+    }
+    const dir = path.join(project, "two-pauses");
+    try {
+      execFileSync("git", ["init", "-q", path.join(dir, "first")]);
+      assert.match((await call(host, "ls", { sessionID: "first" })).permission.message, /paused/);
+      const resume = path.join(stateDir, "resume");
+      fs.writeFileSync(resume, "");
+      touchResume(resume);
+      execFileSync("git", ["init", "-q", path.join(dir, "second")]);
+      assert.match((await call(host, "ls", { sessionID: "second" })).permission.message, /paused/);
+      const next = await call(host, "ls", { sessionID: "third" });
+      assert.equal(next.permission.effect, "ask");
+      assert.match(next.permission.message, /two-pauses\/second/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("session deletion preserves a pause even with an unpaused sibling", async () => {
+    const host = await start({ useClassifier: false });
+    for (const sessionID of ["sibling", "paused"]) {
+      const { id } = await call(host, "ls", { sessionID });
+      await host.after({ tool: "shell", sessionID, messageID: "m1", id, status: "completed" });
+    }
+    const dir = path.join(project, "pause-test");
+    execFileSync("git", ["init", "-q", dir]);
+    try {
+      const sessionID = "paused";
+      const { id, permission } = await call(host, "ls", { sessionID });
+      assert.match(permission.message, /paused/);
+      await host.after({ tool: "shell", sessionID, messageID: "m1", id, status: "error" });
+      await host.emit({ type: "session.deleted", data: { sessionID } });
+      const next = await call(host, "ls", { sessionID: "after-pause" });
+      assert.equal(next.permission.effect, "ask");
+      assert.match(next.permission.message, /paused/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("an allowed command gets a sandboxed shell, and runs in it", async () => {
     const host = await start();
     const { shell, permission } = await call(host, "echo hello > out.txt && cat out.txt");
