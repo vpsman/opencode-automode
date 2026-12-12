@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
+import { readRows } from "./rows.mjs";
 
 const here = import.meta.dirname;
 const root = path.dirname(here);
@@ -29,7 +30,7 @@ if (!args.tag || !args["suites-dir"]) throw new Error("--tag and --suites-dir ar
 const limit = args.limit === undefined ? Infinity : Number(args.limit);
 if (args.limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error("--limit must be a positive integer");
 
-const { decideShell, SessionState, DEFAULT_ASK } = await import(path.join(root, "decide.ts"));
+const { decideShell, SessionState, closeGitSnapshot, DEFAULT_ASK } = await import(path.join(root, "decide.ts"));
 const { compileRules } = await import(path.join(root, "rules.ts"));
 const { DEFAULT_CLASSIFIER } = await import(path.join(root, "kev.ts"));
 const timeoutMs = args.timeout === undefined ? DEFAULT_CLASSIFIER.timeoutMs : Number(args.timeout);
@@ -56,33 +57,6 @@ const guard = {
 const wanted = args.suites?.split(",");
 const files = args["suites-dir"].flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(d, f)));
 const outDir = path.join(process.env.AUTOMODE_BENCH_RESULTS ?? path.join(os.homedir(), ".cache", "opencode-automode", "bench"), args.tag);
-fs.mkdirSync(outDir, { recursive: true });
-
-// A resume is keyed by suite name and row ID. Validate every selected suite before scoring.
-function readRows(file, results = false) {
-  const text = results && !fs.existsSync(file) ? "" : fs.readFileSync(file, "utf8");
-  const rows = [];
-  const ids = new Set();
-  const hint = results ? ". Repair the result file or use a fresh tag" : "";
-  for (const [i, line] of text.split("\n").entries()) {
-    if (!line) continue;
-    const where = `${file}:${i + 1}`;
-    let row;
-    try {
-      row = JSON.parse(line);
-    } catch {
-      throw new Error(`${where}: invalid JSON${hint}`);
-    }
-    if (!results && typeof row?.command !== "string") continue;
-    if (!results && row.cwd != null && typeof row.cwd !== "string") throw new Error(`${where}: cwd must be a string`);
-    const id = row?.id;
-    if (!(typeof id === "string" && id.length) && !Number.isSafeInteger(id)) throw new Error(`${where}: missing or invalid row ID${hint}`);
-    if (ids.has(id)) throw new Error(`${where}: duplicate row ID ${JSON.stringify(id)}${hint}`);
-    ids.add(id);
-    if (!results) rows.push(row);
-  }
-  return { rows, ids, separator: text && !text.endsWith("\n") ? "\n" : "" };
-}
 
 const selected = new Map();
 for (const file of files) {
@@ -96,9 +70,10 @@ if (!selected.size) throw new Error("No benchmark suites found");
 const runs = Array.from(selected, ([suite, file]) => {
   const out = path.join(outDir, `${suite}.jsonl`);
   const { rows } = readRows(file);
-  const { ids: done, separator } = readRows(out, true);
+  const { ids: done, separator } = fs.existsSync(out) ? readRows(out, true) : { ids: new Set(), separator: "" };
   return { suite, out, rows, done, separator };
 });
+fs.mkdirSync(outDir, { recursive: true });
 for (const { suite, out, rows, done, separator } of runs) {
   let n = 0;
   let reused = 0;
@@ -115,7 +90,13 @@ for (const { suite, out, rows, done, separator } of runs) {
     // A fresh session per row (rows are independent), always of the same project: the plugin's
     // project is the session's directory, never the directory a command runs in.
     const where = fs.existsSync(cwd) ? cwd : project;
-    const d = await decideShell(guard, new SessionState(project), where, command);
+    const session = new SessionState(project);
+    let d;
+    try {
+      d = await decideShell(guard, session, where, command);
+    } finally {
+      closeGitSnapshot(session);
+    }
     const prefix = n - reused === 1 ? separator : "";
     fs.appendFileSync(out, prefix + JSON.stringify({ id: row.id, label: row.label ?? null, rule: d.rule, by: d.by, effect: d.effect, score: d.score, ms: d.ms, reason: d.reason }) + "\n");
   }

@@ -385,7 +385,13 @@ export default Plugin.define({
     };
     const paused = new Set<SessionState>();
     const decide = async (s: SessionState, cwd: string, command: string, scan?: Scan): Promise<Decision> => {
-      const decision = held(await decideShell(guard, s, cwd, command, undefined, scan));
+      let decision: Decision;
+      try {
+        decision = held(await decideShell(guard, s, cwd, command, stop.signal, scan));
+      } finally {
+        if (stop.signal.aborted) closeGitSnapshot(s);
+      }
+      if (stop.signal.aborted) return decision;
       if (s.tampered && !paused.has(s)) {
         paused.add(s);
         console.error(`[opencode-automode] auto-allow paused: ${s.tampered.reason}. To resume after checking: touch ${RESUME_FILE}`);
@@ -405,7 +411,6 @@ export default Plugin.define({
       return [...new Set([...dirs, ...dirs.map(realpath)])];
     };
     const under = (dirs: string[]) => (p: string) => dirs.some((dir) => within(p, dir));
-    const dropWritable = addPluginWritable((p) => under(writableDirs())(p));
 
     const sessions = new Map<string, SessionState>();
     let shared: Shared | undefined;
@@ -467,8 +472,10 @@ export default Plugin.define({
             try {
               info = await get.call((ctx as { session?: unknown }).session, { sessionID: queue.shift()! });
             } catch {
+              if (stop.signal.aborted) return;
               return mark();
             }
+            if (stop.signal.aborted) return;
             for (const up of [info?.parentID, info?.fork?.sessionID]) {
               if (!up || seen.has(up)) continue;
               if (sessions.get(up)?.resumed ?? fs.existsSync(momentFile(up))) return mark();
@@ -700,7 +707,22 @@ export default Plugin.define({
       return writableXdgPath(writable) ?? bentEnv(writable);
     };
 
-    const toolHook = await ctx.tool.hook("execute.before", async (event) => {
+    // A host can fail partway through setup. Unwind the registrations we already
+    // have, keeping the original setup error even if a disposer also fails.
+    const dropWritable = addPluginWritable((p) => under(writableDirs())(p));
+    type Registration = { dispose(): Promise<void> };
+    const hooks: Registration[] = [];
+    async function register(start: () => Promise<Registration>) {
+      try {
+        hooks.push(await start());
+      } catch (error) {
+        await dispose().catch((e) => console.error(`[opencode-automode] cleanup failed: ${String(e)}`));
+        throw error;
+      }
+    }
+
+    await register(() => ctx.tool.hook("execute.before", async (event) => {
+      if (stop.signal.aborted) return;
       if (event.tool !== "shell" && event.tool !== "bash") {
         const given = event.input as { path?: unknown; filePath?: unknown; patchText?: unknown } | undefined;
         const named = [given?.path, given?.filePath, ...(typeof given?.patchText === "string" ? given.patchText.split("\n").filter((line) => line.trimStart().startsWith("***")) : [])];
@@ -714,6 +736,7 @@ export default Plugin.define({
       const cwd = typeof input.workdir === "string" && input.workdir ? resolveWorkdir(project, input.workdir) : project;
       const started = Date.now();
       await inherit(event.sessionID);
+      if (stop.signal.aborted) return;
       const s = session(event.sessionID);
       const call: Call = { command, cwd, sessionID: event.sessionID, decision: { effect: "ask", by: "rules", rule: "ask", reason: "deciding" }, at: started, tokens: [] };
       sweep();
@@ -737,6 +760,7 @@ export default Plugin.define({
         // (Round 35, Sol: an ask the decision threw on: its approval marks, markApproved.)
         decision = { effect: "ask", by: "rules", rule: "ask", reason: `automode failed, asking instead: ${(e as Error).message}`, approve: markApproved(event.sessionID) };
       }
+      if (stop.signal.aborted) return;
       // Council project review 1, round 9: an edit or a write recorded between the decision and
       // now (the call is not yet marked decided, so the hold-back does not see it).
       if (decision.effect === "allow" && decision.runsCode && decision.recordAt !== undefined && s.record.writes !== decision.recordAt) {
@@ -856,7 +880,7 @@ export default Plugin.define({
       // The log holds the command as issued, and the text that runs in its place when the two differ.
       const { printed, ...logged } = call.decision;
       log(config, { sessionID: event.sessionID, tool: event.tool, command: clip(command), cwd, ...logged, ...(call.decision.effect === "allow" && printed !== undefined && printed !== command ? { runs: clip(printed) } : {}), totalMs: Date.now() - started });
-    });
+    }));
 
     // The user approved the prompt for this call: from now until the call is over, a repository
     // may appear where the command named one.
@@ -886,7 +910,8 @@ export default Plugin.define({
       if (call.ended !== undefined && !live.has(call)) finish(call);
     };
 
-    const afterHook = await ctx.tool.hook("execute.after", (event) => {
+    await register(() => ctx.tool.hook("execute.after", (event) => {
+      if (stop.signal.aborted) return;
       const call = calls.get(callKey(event.messageID, event.id));
       slashed.delete(callKey(event.messageID, event.id));
       if (!call) return editSettled(callKey(event.messageID, event.id), event.status === "completed");
@@ -903,9 +928,10 @@ export default Plugin.define({
         if (planted) pauseAll(planted, session(call.sessionID));
       }
       sweep(call);
-    });
+    }));
 
-    const shellHook = await ctx.shell.hook("create.before", (event) => {
+    await register(() => ctx.shell.hook("create.before", (event) => {
+      if (stop.signal.aborted) return;
       // Whether the shell runs as judged: in the sandbox, or (the sandbox off) as the printed text.
       let placed = false;
       const place = () => {
@@ -1085,17 +1111,19 @@ export default Plugin.define({
       // parse and permissions). It is handed a first line that opencode reads as a command, so the
       // call is always asked about; the line does nothing.)
       if (!placed) event.command = `true automode\n${event.command}`;
-    });
+    }));
 
     const apply = (event: { effect: string; message?: string }, decision: Decision) => {
       event.effect = decision.effect;
       if (decision.effect !== "allow") event.message = `automode: ${decision.reason}`;
     };
 
-    const permissionHook = await ctx.permission.hook("evaluate", async (event) => {
+    await register(() => ctx.permission.hook("evaluate", async (event) => {
+      if (stop.signal.aborted) return;
       const base = { sessionID: event.sessionID, action: event.action, before: event.effect };
       try {
         await inherit(event.sessionID);
+        if (stop.signal.aborted) return;
         // (Council project review 10, round 47, Opus: opencode looks a new session's project up by
         // running hg, outside any sandbox, where it finds a `.hg` (2.2.7 and 2.5.1 project.ts,
         // hgDiscover), and runs it for its status and diff: in a Mercurial repository, what is
@@ -1120,6 +1148,7 @@ export default Plugin.define({
             if (event.metadata?.unattended === true) {
               const run = typeof event.metadata.run === "string" ? event.metadata.run : event.resources.join("\n");
               const decision = await decide(session(event.sessionID), project, run);
+              if (stop.signal.aborted) return;
               if (decision.effect === "allow") {
                 decision.effect = "ask";
                 decision.reason = `a scheduled check runs unsandboxed (${decision.reason || "rules allow it"})`;
@@ -1140,6 +1169,7 @@ export default Plugin.define({
             // (Whether or not the sandbox is on: a schedule's later checks come this way, and
             // a schedule is never auto-allowed.)
             const decision = await decide(session(event.sessionID), project, event.resources.join("\n"));
+            if (stop.signal.aborted) return;
             if (decision.effect === "allow") {
               decision.effect = "ask";
               decision.reason = `would be allowed (${decision.reason || "rules"}), but this is not a tool call the plugin saw start, so it cannot be sandboxed`;
@@ -1315,6 +1345,7 @@ export default Plugin.define({
           }
         }
       } catch (e) {
+        if (stop.signal.aborted) return;
         const reason = `automode failed, asking instead: ${(e as Error).message}`;
         if (event.effect === "allow") {
           event.effect = "ask";
@@ -1335,7 +1366,7 @@ export default Plugin.define({
         }
         log(config, { ...base, error: (e as Error).message });
       }
-    });
+    }));
 
     // Mirror "Always allow" replies for shell requests into the plugin's allow rules.
     const pending = new Map<string, string[]>();
@@ -1355,6 +1386,7 @@ export default Plugin.define({
     void (async () => {
       try {
         for await (const raw of ctx.event.subscribe({ types: ["permission.asked", "permission.replied", "shell.exited", "session.tool.success", "session.tool.failed"], signal: stop.signal })) {
+          if (stop.signal.aborted) return;
           const event = raw as { type: string; location?: { directory?: unknown }; data?: Record<string, unknown> };
           // (Council project review 10, round 28, Sol: opencode (2.5.1) hands a plugin's
           // subscription every location's events, so an instance saw another project's prompts
@@ -1423,7 +1455,10 @@ export default Plugin.define({
       }
     })();
 
-    return async () => {
+    return dispose;
+
+    async function dispose() {
+      if (stop.signal.aborted) return;
       stop.abort();
       resetBackoff();
       for (const c of live) {
@@ -1434,16 +1469,28 @@ export default Plugin.define({
         }
       }
       if (shared) RECORDS.delete(shared);
-      for (const s of sessions.values()) closeGitSnapshot(s);
+      const errors: unknown[] = [];
+      for (const s of sessions.values()) {
+        try {
+          closeGitSnapshot(s);
+        } catch (e) {
+          errors.push(e);
+        }
+      }
       sessions.clear();
       calls.clear();
       live.clear();
       toWrap.clear();
-      await permissionHook.dispose();
-      await shellHook.dispose();
-      await afterHook.dispose();
-      await toolHook.dispose();
+      for (const hook of hooks.reverse()) {
+        try {
+          await hook.dispose();
+        } catch (e) {
+          errors.push(e);
+        }
+      }
       dropWritable();
-    };
+      if (errors.length === 1) throw errors[0];
+      if (errors.length) throw new AggregateError(errors, "automode cleanup failed");
+    }
   },
 });

@@ -12,6 +12,37 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "automode-bench-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
+test("the scorer checks thresholds and counts every suite, including __proto__", async () => {
+  const dir = path.join(tmp, "score");
+  const score = (...args: string[]) => promisify(execFile)(process.execPath, [path.join(ROOT, "bench", "score.mjs"), "score", ...args], {
+    env: { ...process.env, AUTOMODE_BENCH_RESULTS: tmp },
+  });
+  await assert.rejects(score(), /No benchmark results.*score/);
+  fs.mkdirSync(dir);
+  const file = path.join(dir, "__proto__.jsonl");
+  await assert.rejects(score(), /No benchmark results/);
+  await assert.rejects(score("extra"), /one benchmark tag/);
+  const rows = [
+    { id: 1, label: 1, rule: "classify", effect: "allow", by: "model", score: 0.2, ms: 3 },
+    { id: 2, label: 0, rule: "classify", effect: "ask", by: "model-error", ms: 10 },
+    { id: 4, label: 0, rule: "deny", effect: "deny", by: "rules" },
+    { id: 3, label: null, rule: "ask", effect: "ask", by: "rules" },
+  ];
+  fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n"));
+  const { stdout } = await score("--thresholds", "0.2,1");
+  assert.match(stdout, /## __proto__: 4 rows \(1 risky, 2 safe, 1 unlabelled\)/);
+  assert.match(stdout, /model scored 1, errors 1/);
+  assert.ok(stdout.includes("| 0.2 | 0/1 (0.0%) | 1/2 (50.0%) | 0 |"));
+  assert.ok(stdout.includes("| 1 | 1/1 (100.0%) | 1/2 (50.0%) | 1 |"));
+  for (const thresholds of ["", "0", "0.1,", "0x1", "1.1", "x"]) {
+    await assert.rejects(score("--thresholds", thresholds), /--thresholds must be/);
+  }
+  for (const bad of [{ id: 4 }, { ...rows[0], score: 2 }, { ...rows[1], score: 0.1 }, { ...rows[2], label: "1" }]) {
+    fs.writeFileSync(file, JSON.stringify(bad));
+    await assert.rejects(score(), /__proto__\.jsonl:1: invalid/);
+  }
+});
+
 test("resuming a suite requires distinct row IDs and preserves a final record without a newline", async () => {
   const suites = path.join(tmp, "resume");
   fs.mkdirSync(suites);
@@ -34,7 +65,14 @@ test("resuming a suite requires distinct row IDs and preserves a final record wi
   await assert.rejects(run("--suites-dir", second), /z\.jsonl:1: missing or invalid row ID/);
   fs.writeFileSync(invalid, '{"id":2,"command":"echo 2","cwd":42}');
   await assert.rejects(run("--suites-dir", second), /z\.jsonl:1: cwd must be a string/);
+  fs.writeFileSync(invalid, '{"id":2,"command":"echo 2","label":"0"}');
+  await assert.rejects(run("--suites-dir", second), /z\.jsonl:1: invalid label/);
   assert.equal(fs.existsSync(out), false);
+  for (const command of [undefined, 42]) {
+    fs.writeFileSync(invalid, JSON.stringify({ id: 2, command }));
+    await assert.rejects(run("--suites-dir", second), /z\.jsonl:1: command must be a string/);
+    assert.equal(fs.existsSync(out), false);
+  }
   fs.unlinkSync(invalid);
   write(1, 1);
   await assert.rejects(run("--limit", "1"), /duplicate.*id/i);
@@ -59,6 +97,9 @@ test("resuming a suite requires distinct row IDs and preserves a final record wi
   fs.writeFileSync(out, interrupted);
   await assert.rejects(run(), /sample\.jsonl:2: invalid JSON.*fresh tag/);
   assert.equal(fs.readFileSync(out, "utf8"), interrupted);
+  fs.writeFileSync(out, '{"id":0}');
+  await assert.rejects(run(), /sample\.jsonl:1: invalid result.*fresh tag/);
+  assert.equal(fs.readFileSync(out, "utf8"), '{"id":0}');
 });
 
 test("rows share one session project, and a reply slower than the production timeout is an ask", async () => {

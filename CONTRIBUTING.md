@@ -32,7 +32,12 @@ summary because a worker crashed or the reporter omitted it, the runner prints
 `Test totals unavailable` and still reports failed files.
 On SIGINT or SIGTERM the runner stops scheduling tests, signals its workers and removes
 their throwaway directories as they exit. `AUTOMODE_TEST_JOBS=1`
-runs them one after another. Options such as `--test-name-pattern=...` go to every file's run.
+runs them one after another with the same per-file isolation. Options such as
+`--test-name-pattern=...` or `--test-name-pattern ...` go to every file's run. The runner
+applies `--test-shard=index/total` to the file list once, in round-robin order. For multiple
+files, send reports to stdout or stderr and redirect the runner's output if needed.
+Report files and `--test-rerun-failures` require a single file because each worker would
+otherwise overwrite the same output.
 `TMPDIR` must be on the same file system as the test home (`~/.cache/automode-tests`, or
 `$AUTOMODE_TEST_BASE`); otherwise some of the `test/c-*.test.mts` tests fail with `EXDEV`
 (a rename across file systems).

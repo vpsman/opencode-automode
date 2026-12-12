@@ -142,6 +142,8 @@ before(() => {
 afterEach(async () => {
   for (const h of hosts.splice(0)) await h.stop();
   mock.timers.reset();
+  // Tests that set up the plugin directly must not inherit another test's settings.
+  fs.rmSync(configFile, { force: true });
   // B8-5: each test is a world of its own: no session of an earlier test was ever seen (the
   // plugin keeps, per session id, the moment the session was first seen at).
   fs.rmSync(path.join(stateDir, "moments"), { recursive: true, force: true });
@@ -151,7 +153,7 @@ afterEach(async () => {
 });
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-// Run before any enabled instance can create the state directory. A serial run may share a home with other files.
+// Run before any enabled instance can create the state directory.
 test("a disabled instance leaves state and Always allow replies alone", async () => {
   const snapshot = () => ["always.json", "decisions.jsonl"].map((file) => {
     const p = path.join(stateDir, file);
@@ -3782,6 +3784,115 @@ test("review 10: after a restart, a subagent's session counts as its resumed par
     sessionParents.clear();
     sessionForks.clear();
     fs.rmSync(path.join(project, "Makefile"), { force: true });
+  }
+});
+
+test("a decision that throws after disposal closes its late snapshot", () => {
+  // Only this process needs Node's module mocks. Pause the decision until shutdown,
+  // then give the real snapshot cleanup a descriptor that disposal could not see.
+  const code = `
+    import { mock } from "node:test";
+    import fs from "node:fs";
+    import assert from "node:assert/strict";
+    const decisions = await import("./decide.ts");
+    const started = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    let fd;
+    mock.module("./decide.ts", { namedExports: { ...decisions, async decideShell(guard, session) {
+      started.resolve();
+      await resume.promise;
+      fd = fs.openSync(session.project, "r");
+      session.snapshot = { held: new Map([[session.project, fd]]) };
+      throw Error("late decision failure");
+    } } });
+    const { default: plugin } = await import("./index.ts");
+    const hooks = {};
+    const host = { hook: async (name, fn) => { hooks[name] = fn; return { dispose: async () => {} }; } };
+    const dispose = await plugin.setup({
+      location: { directory: ${JSON.stringify(project)} }, tool: host, shell: host, permission: host,
+      event: { subscribe: async function* () {} },
+    });
+    const event = { action: "shell", sessionID: "late-decision", effect: "ask", resources: ["echo hello"] };
+    const before = structuredClone(event);
+    const pending = hooks.evaluate(event);
+    await started.promise;
+    await dispose();
+    resume.resolve();
+    await pending;
+    assert.deepEqual(event, before);
+    assert.throws(() => fs.fstatSync(fd), { code: "EBADF" });
+  `;
+  const result = spawnSync(process.execPath, ["--experimental-test-module-mocks", "--input-type=module", "-e", code], { cwd: ROOT, encoding: "utf8", timeout: 30_000 });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("a session lookup that finishes after disposal leaves snapshots closed", async (t) => {
+  const lookup = Promise.withResolvers<void>();
+  let evaluate!: Hook;
+  const host = {
+    async hook(name: string, callback: Hook) {
+      if (name === "evaluate") evaluate = callback;
+      return { dispose: async () => {} };
+    },
+  };
+  let started = false;
+  const dispose = await (plugin as any).setup({
+    location: { directory: project }, tool: host, shell: host, permission: host,
+    session: { get: () => { started = true; return lookup.promise; } },
+    event: { subscribe: async function* () {} },
+  });
+  const event = { action: "shell", sessionID: "late-lookup", effect: "ask", resources: ["echo hello"] };
+  const pending = evaluate(event);
+  await dispose();
+  assert.ok(started);
+  const open = t.mock.method(fs, "openSync");
+  lookup.reject(Error("lookup failed"));
+  await pending;
+  assert.equal(open.mock.calls.filter(({ arguments: [, flags] }) => typeof flags === "number" && (flags & 0x200000)).length, 0);
+});
+
+test("setup and disposal failures release the project and all registered hooks", async () => {
+  for (const fail of ["setup", "dispose"]) {
+    const directory = fs.mkdtempSync(path.join(home, "hooks-"));
+    const bin = path.join(directory, "bin");
+    fs.mkdirSync(bin);
+    const kept = () => pluginPath(`${bin}:/usr/bin`).split(":").includes(bin);
+    const disposed: string[] = [];
+    const callbacks = new Map<string, Hook>();
+    const host = {
+      async hook(name: string, callback: Hook) {
+        if (name === "evaluate" && fail === "setup") throw Error("registration failed");
+        callbacks.set(name, callback);
+        return { async dispose() {
+          disposed.push(name);
+          if (name === (fail === "setup" ? "create.before" : "evaluate")) throw Error("disposal failed");
+          callbacks.delete(name);
+        } };
+      },
+    };
+    try {
+      assert.ok(kept());
+      const setup = (plugin as any).setup({ location: { directory }, tool: host, shell: host, permission: host, event: { subscribe: async function* () {} } });
+      if (fail === "setup") await assert.rejects(setup, /registration failed/);
+      else {
+        const dispose = await setup;
+        assert.ok(!kept());
+        await assert.rejects(dispose(), /disposal failed/);
+      }
+      assert.ok(kept(), fail);
+      const registered = ["create.before", "execute.after", "execute.before"];
+      if (fail === "dispose") registered.unshift("evaluate");
+      assert.deepEqual(disposed, registered);
+      for (const callback of callbacks.values()) {
+        const event = { command: "echo hello", env: {}, effect: "ask", sessionID: "stale", action: "shell", resources: ["echo hello"] };
+        const before = structuredClone(event);
+        await callback(event);
+        assert.deepEqual(event, before);
+        assert.ok(kept());
+      }
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   }
 });
 
