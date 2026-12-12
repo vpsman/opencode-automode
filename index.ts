@@ -41,10 +41,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { compileRules, compilePattern, isRootLike, within } from "./rules.ts";
-import { checkouts, closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
+import { checkouts, closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, quarantineHg, watchHg, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
 import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, mercurialRepos, opencodePathDirs, plan, realpath, Scan, addPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
 import { loadConfig, type Config } from "./config.ts";
-import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath, tempDirs } from "./guard.ts";
+import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath, tempDirs, writableXdgPath } from "./guard.ts";
 import { canonical } from "./canon.ts";
 
 // A command that holds the word `git` as a program's name (broad on purpose: `.git` and
@@ -257,6 +257,7 @@ interface Call {
   // Allowed with a writable `.git` (a git-only call): when it is over, the operation state it
   // left is checked against its subcommands (round 3, finding 33).
   gitCall?: GitCall;
+  hgWatch?: Map<string, string>;
   decided?: boolean;
   // When its process could start: an allow when its permission was applied, an ask when the user
   // approved it. An allow that asks after all (its shell was not sandboxed) counts as an ask.
@@ -502,6 +503,13 @@ export default Plugin.define({
     const pauseAll = (reason: string, from: SessionState) => {
       for (const other of sessions.values()) other.tampered = { reason, at: Date.now(), named: from.tampered?.named, held: from.tampered?.held };
     };
+    // Check once before the result goes back, and again after any background process ends.
+    const checkHg = (call: Call) => {
+      if (!call.hgWatch) return;
+      const owner = session(call.sessionID);
+      const reason = quarantineHg(owner, call.hgWatch);
+      if (reason) pauseAll(reason, owner);
+    };
     // A call that is over: an approved command's window closes, and what it made joins the
     // baseline now rather than at its session's next decision, so that no other session waits.
     const finish = (c: Call) => {
@@ -509,6 +517,7 @@ export default Plugin.define({
       // No process of the call is left: the next decision marks the files its git commands
       // changed in the work tree, and no longer the whole repository (round 4, finding 4).
       for (const change of c.decision.worktree ?? []) change.done = true;
+      checkHg(c);
       if (c.gitCall) {
         c.gitCall.done = true;
         // The per-call check once more (its completion hook came while a background process of
@@ -620,15 +629,20 @@ export default Plugin.define({
 
     // (Round 45, Sol) A variable of opencode's own environment that names a place a call can write
     // (guard.ts bentEnv): opencode's own git and rg read it.
-    const opencodeEnvBent = () => {
-      const top = realpath(project);
+    const opencodeEnvBent = (s: SessionState) => {
       // (Round 46, Sol: and git's counted configuration, which overrides its config files, the
       // snapshot's own `core.fsmonitor=false` among them: `core.fsmonitor` naming a project file
       // runs it. Any is enough to ask.)
       const count = process.env.GIT_CONFIG_COUNT?.trim();
       if (count && count !== "0") return `GIT_CONFIG_COUNT=${count}`;
       if (process.env.GIT_CONFIG_PARAMETERS) return `GIT_CONFIG_PARAMETERS=${process.env.GIT_CONFIG_PARAMETERS}`;
-      return bentEnv((p) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d)));
+      const dirs = [project, ...projectRoots(s), ...config.allowedPaths, ...config.sandboxWritable];
+      const roots = new Set([...dirs, ...dirs.map(realpath), ...tempDirs()]);
+      const writable = (p: string) => {
+        for (const root of roots) if (within(p, root)) return true;
+        return false;
+      };
+      return writableXdgPath(writable) ?? bentEnv(writable);
     };
 
     const toolHook = await ctx.tool.hook("execute.before", async (event) => {
@@ -734,8 +748,8 @@ export default Plugin.define({
       // place a call can write, a library the loader loads (LD_PRELOAD), git's programs or config,
       // rg's config: nothing holds that, sandbox or not, so no call is allowed.)
       if (call.decision.effect === "allow") {
-        const named = opencodeEnvBent();
-        if (named !== undefined) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but opencode's own environment has ${clip(named, 200)}, which names a place a call can write, and opencode runs git (for its snapshots) and rg with it, outside any sandbox. Start opencode without it to have calls allowed` };
+        const named = opencodeEnvBent(s);
+        if (named !== undefined) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but opencode's own environment has ${clip(named, 200)}, which could affect programs or files opencode uses outside the sandbox. Check the setting and writable directories before allowing calls` };
       }
       if (call.decision.effect === "allow" && !config.sandbox) {
         const top = realpath(project);
@@ -831,6 +845,7 @@ export default Plugin.define({
       if (event.status === "completed" && (call.decision.effect === "ask" || call.downgraded)) approved(call);
       // The per-call check, before the result goes back (opencode awaits this hook), also for a
       // call whose background process lives on: a plant is renamed, and every session pauses.
+      checkHg(call);
       if (call.gitCall) {
         const planted = quarantineGitFiles(session(call.sessionID), sessions.values(), call.gitCall);
         if (planted) pauseAll(planted, session(call.sessionID));
@@ -1125,6 +1140,14 @@ export default Plugin.define({
             // The reason, so that the log says why an allowed command was asked about after all.
             log(config, { ...base, command: clip(call.command), sandboxMiss: true, reason: decision.reason });
           }
+          if (decision.effect === "allow" && !call.hgWatch) {
+            try {
+              call.hgWatch = watchHg(session(call.sessionID), [...config.allowedPaths, ...config.sandboxWritable]);
+            } catch (e) {
+              decision.effect = "ask";
+              decision.reason = `cannot check for a new Mercurial repository after this call: ${(e as Error).message}`;
+            }
+          }
           // The record of what is in the git directories the call may write, before it starts.
           // Without it nothing could be compared when the call is over: it asks instead.
           if (decision.effect === "allow" && call.sandbox && !call.gitCall) {
@@ -1137,6 +1160,7 @@ export default Plugin.define({
           }
           if (decision.effect === "allow") call.started ??= Date.now();
           else if (call.decision.effect === "allow") {
+            call.hgWatch = undefined;
             call.downgraded = true;
             // (Round 36, Sol: approved, it runs unsandboxed and as issued, by a shell the checks
             // did not judge (a PATH that finds another program): markApproved.)
@@ -1217,9 +1241,9 @@ export default Plugin.define({
           // call can write (LD_PRELOAD, GIT_CONFIG_GLOBAL, RIPGREP_CONFIG_PATH...), an edit there
           // changes what they load: every edit asks, as every call does. Before the file verdicts,
           // which record an allowed edit's write as made.)
-          const named = opencodeEnvBent();
+          const named = opencodeEnvBent(session(event.sessionID));
           if (named !== undefined) {
-            const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: `opencode's own environment has ${clip(named, 200)}, which names a place a call can write, and opencode runs git and rg with it outside any sandbox: an edit could change what they load. Start opencode without it to have edits allowed` };
+            const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: `opencode's own environment has ${clip(named, 200)}, which could affect programs or files opencode uses outside the sandbox. Check the setting and writable directories before allowing edits` };
             apply(event, decision);
             log(config, { ...base, ...decision });
             editAsked(0);

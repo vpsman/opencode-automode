@@ -366,20 +366,27 @@ For each shell tool call:
      (an empty or relative entry, the project or a temp directory itself, one reached through a
      link a call could change, one that already holds `git` or `rg`) makes every call and edit
      ask, and with the sandbox off any such entry makes every call ask. An entry is placed where
-     it leads once a call makes what is missing of it. They run with opencode's own environment
-     too: where a variable of it names a place a call can write (`LD_PRELOAD`,
-     `GIT_CONFIG_GLOBAL`, `OPENCODE_RIPGREP_PATH`, the others the checks read), and so where one
-     names a program opencode starts itself or code it loads (`OPENCODE_PTY_BIN`, the daemon it
-     starts before any shell; `OPENCODE_CONFIG`; `BROWSER`, each of its `:` alternatives), every
-     call and edit asks, as it does where git's counted configuration (`GIT_CONFIG_COUNT`,
-     `GIT_CONFIG_PARAMETERS`) is set. An entry reached through a link a call could change,
-     anywhere along the links it leads through, or one whose `..` leads back out of a directory a
-     call could replace, cannot be held. In a Mercurial repository opencode runs `hg` itself, which
-     runs the hooks its config names; nothing here guards those, so there every call and edit
-     asks, and a write to a `.hg` directory asks anywhere. opencode also runs `hg` to find the
-     project of each new session where it finds a `.hg`: a subagent asks there, and while an
-     allowed call that writes may still be running; a `.hg` that appears (an archive unpacked)
-     pauses, as a `.git` that appears does.
+     it leads once a call makes what is missing of it.
+
+     **opencode's environment.** Every shell call and edit asks if a setting points to a
+     writable program, library or configuration file that opencode or its helpers use.
+     Examples include `LD_PRELOAD`, `GIT_CONFIG_GLOBAL`, `OPENCODE_RIPGREP_PATH`,
+     `OPENCODE_PTY_BIN`, `OPENCODE_PARCEL_WATCHER_PATH` and `OPENCODE_CONFIG`. The plugin
+     also checks opencode's directories under `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and
+     `XDG_DATA_HOME`, including their defaults. Giving calls all of `~/.cache` through
+     `sandboxWritable` includes the default opencode cache. Name just the build cache you need.
+     For desktop links it checks the XDG application directories and `mimeapps.list` files,
+     including the search lists in `XDG_DATA_DIRS` and `XDG_CONFIG_DIRS`. It checks each
+     colon-separated `BROWSER` command and asks about escapes and formats beyond a single
+     `%s` argument. Git's counted configuration (`GIT_CONFIG_COUNT` other than zero or
+     `GIT_CONFIG_PARAMETERS`) also makes every shell call and edit ask.
+
+     **Mercurial.** opencode runs `hg` itself to find a new session's project. In a Mercurial
+     repository, shell calls, edits and subagents ask because `hg` can run hooks outside the
+     sandbox. Writes naming `.hg` ask anywhere. A subagent also asks while an auto-allowed
+     writer may still be running. A new `.hg` at the session directory, a checkout root or
+     above either pauses auto-allow. See Known gaps for when the plugin moves it aside.
+
      A write outside the project (to `/tmp`, or a directory `allowedPaths` names) counts for
      the project's own runners too: links in the project or above it (`scripts -> /tmp/x`,
      `../.cargo/config.toml -> ../dots/x`), and the configs runners read upward, let it reach
@@ -1117,6 +1124,14 @@ message), which is why pushes and ssh use deterministic rules instead.
   may check another file than the one the tool works on. Code Mode (`full_codemode`) asks
   permissions for the calls a script makes under the script's own tool call. Neither is
   supported; leave them off where calls are auto-allowed.
+- **New Mercurial repositories.** When an auto-allowed shell call finishes and again when
+  its last background process ends, the plugin checks for new `.hg` entries at the session
+  directory, checkout roots and their parents within the project or explicitly writable
+  paths. It renames each new entry to `automode-quarantine-hg-<id>` beside it and pauses all
+  sessions at that location. A repository you create there concurrently can also be moved.
+  Existing entries and ancestors outside those paths are left in place. The check cannot
+  protect another session started before it runs. If the parent changed or the move failed,
+  the prompt reports it. Inspect the location before starting another session.
 - **Planted git files in a git-only call.** A tool call that gets a writable `.git` can
   create `commondir`, `config.worktree`, a `worktrees/` entry, or the state of a rebase,
   merge, cherry-pick, revert, am or bisect that the call's own commands do not explain,

@@ -621,6 +621,48 @@ function controlFiles(dir: string) {
   return { commondir: controlExists(path.join(dir, "commondir")), configWorktree: controlExists(path.join(dir, "config.worktree")) };
 }
 
+// A new session can consult Mercurial before this plugin sees any tools. Record the
+// directories where a shell could create a marker. A pre-existing repository is never
+// a candidate, even if a later call replaces it.
+export function watchHg(session: SessionState, extra: string[]): Map<string, string> {
+  const roots = projectRoots(session);
+  const writable = [...roots, ...extra].map(realpath);
+  const watch = new Map<string, string>();
+  for (const marker of hgMarkers(session.project, roots)) {
+    const dir = path.dirname(marker);
+    if (!writable.some((root) => within(dir, root))) continue;
+    const identity = statIno(dir);
+    if (identity === undefined) throw new Error(`cannot check ${dir}`);
+    if (identity !== "missing" && !controlExists(marker)) watch.set(dir, identity);
+  }
+  return watch;
+}
+
+export function quarantineHg(session: SessionState, watch: Map<string, string>): string | undefined {
+  const found: Change[] = [];
+  for (const [dir, identity] of watch) {
+    const source = path.join(dir, ".hg");
+    let fd: number | undefined;
+    try {
+      if (!controlExists(source)) continue;
+      // Do both sides of the rename relative to the same directory, even if the
+      // session path has been redirected since permission was granted.
+      fd = fs.openSync(dir, O_PATH | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+      const st = fs.fstatSync(fd, { bigint: true });
+      if (`${st.dev}:${st.ino}` !== identity) throw new Error("parent directory changed");
+      const parent = `/proc/self/fd/${fd}`;
+      const name = `automode-quarantine-hg-${randomUUID()}`;
+      fs.renameSync(path.join(parent, ".hg"), path.join(parent, name));
+      found.push({ path: source, text: `${source} appeared and was moved to ${path.join(dir, name)}` });
+    } catch (e) {
+      found.push({ path: source, text: `${source} could not be checked or moved aside: ${(e as Error).message}` });
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
+    }
+  }
+  return found.length ? pause(session, found, session.tampered) : undefined;
+}
+
 // The per-call check of a git-only call (round 4, finding 21, as decided): in each git directory
 // the call could write, a `commondir` or `config.worktree` that is there now and was not when
 // the call's shell was allowed to start is renamed to a name git never reads, and the session

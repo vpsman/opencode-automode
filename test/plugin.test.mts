@@ -2968,7 +2968,21 @@ describe("r4 B10 (hooks)", () => {
     // outside any sandbox: a config, a loader library or a program it names there is the call's.)
     // (Round 47, Sol: and the programs opencode itself starts, its pty daemon first, and the
     // browser xdg-open tries, each of a `:` list in turn.)
-    for (const [name, value] of [["GIT_CONFIG_GLOBAL", path.join(project, "r45.gitconfig")], ["LD_PRELOAD", path.join(project, "r45.so")], ["RIPGREP_CONFIG_PATH", path.join(os.tmpdir(), "r45.rgrc")], ["OPENCODE_RIPGREP_PATH", path.join(project, "tools", "rg")], ["OPENCODE_PTY_BIN", path.join(project, "pty-driver")], ["OPENCODE_CONFIG", path.join(project, "r47.json")], ["BROWSER", `/usr/bin/false:${path.join(project, "browser")}`]]) {
+    for (const [name, value] of [
+      ["GIT_CONFIG_GLOBAL", path.join(project, "r45.gitconfig")],
+      ["LD_PRELOAD", path.join(project, "r45.so")],
+      ["RIPGREP_CONFIG_PATH", path.join(os.tmpdir(), "r45.rgrc")],
+      ["OPENCODE_RIPGREP_PATH", path.join(project, "tools", "rg")],
+      ["OPENCODE_PTY_BIN", path.join(project, "pty-driver")],
+      ["OPENCODE_CONFIG", path.join(project, "r47.json")],
+      ["BROWSER", `/usr/bin/false:${path.join(project, "browser")}`],
+      ["OPENCODE_PARCEL_WATCHER_PATH", path.join(project, "watcher.node")],
+      ["XDG_CONFIG_HOME", path.join(project, "config")],
+      ["XDG_CACHE_HOME", path.join(project, "cache")],
+      ["XDG_DATA_HOME", path.join(project, "data")],
+      ["XDG_DATA_DIRS", `/usr/share:${path.join(project, "data")}`],
+      ["XDG_CONFIG_DIRS", `/etc/xdg:${path.join(project, "config")}`],
+    ]) {
       const before = process.env[name];
       process.env[name] = value;
       try {
@@ -3051,6 +3065,54 @@ describe("r4 B10 (hooks)", () => {
       fs.rmSync(path.join(project, ".hg"), { recursive: true, force: true });
     }
   });
+  test("round 48: check XDG defaults and browser formats without blocking sibling caches or simple browser lists", async () => {
+    const cache = process.env.XDG_CACHE_HOME;
+    const browser = process.env.BROWSER;
+    delete process.env.XDG_CACHE_HOME;
+    try {
+      process.env.BROWSER = "firefox:chromium %s";
+      const sibling = await start({ useClassifier: false, sandboxWritable: [path.join(home, ".cache", "build")] });
+      const plain = (await call(sibling, "ls", { sessionID: "r48-plain" })).permission;
+      assert.equal(plain.effect, "allow", plain.message);
+      process.env.BROWSER = "firefox:browser-%s";
+      const format = (await call(sibling, "ls", { sessionID: "r48-format" })).permission;
+      assert.equal(format.effect, "ask", format.message);
+      assert.match(format.message, /BROWSER=/);
+      delete process.env.BROWSER;
+      const broad = await start({ useClassifier: false, sandboxWritable: [path.join(home, ".cache")] });
+      const implicit = (await call(broad, "ls", { sessionID: "r48-cache" })).permission;
+      assert.equal(implicit.effect, "ask", implicit.message);
+      assert.match(implicit.message, /XDG_CACHE_HOME/);
+    } finally {
+      if (cache !== undefined) process.env.XDG_CACHE_HOME = cache;
+      if (browser === undefined) delete process.env.BROWSER;
+      else process.env.BROWSER = browser;
+    }
+  });
+  for (const sandbox of [true, false]) {
+    test(`round 48: an allowed shell moves a new .hg aside and pauses even on error (sandbox ${sandbox})`, async () => {
+      const host = await start({ useClassifier: false, sandbox });
+      const sessionID = "r48-hg";
+      const { id, permission } = await call(host, "ls", { sessionID });
+      assert.equal(permission.effect, "allow", permission.message);
+      const marker = path.join(project, ".hg");
+      fs.mkdirSync(marker);
+      try {
+        fs.writeFileSync(path.join(marker, "notes"), "preserve");
+        await host.after({ tool: "shell", sessionID, messageID: "m1", id, status: sandbox ? "completed" : "error" });
+        assert.equal(fs.existsSync(marker), false);
+        const saved = fs.readdirSync(project).filter((n) => n.startsWith("automode-quarantine-hg-"));
+        assert.equal(saved.length, 1);
+        assert.equal(fs.readFileSync(path.join(project, saved[0], "notes"), "utf8"), "preserve");
+        const paused = (await call(host, "ls", { sessionID })).permission;
+        assert.equal(paused.effect, "ask", paused.message);
+        assert.match(paused.message, /\.hg appeared and was moved to/);
+        assert.ok(paused.message.includes(saved[0]));
+      } finally {
+        for (const name of fs.readdirSync(project)) if (name === ".hg" || name.startsWith("automode-quarantine-hg-")) fs.rmSync(path.join(project, name), { recursive: true });
+      }
+    });
+  }
   test("review 10: a subagent asks in a Mercurial repository, and while an allowed call that writes may still be running", async () => {
     // (Round 47, Opus: opencode looks a new session's project up by running hg where it finds a
     // .hg, outside any sandbox; an allowed `tar xf` of an archive the session wrote can put one

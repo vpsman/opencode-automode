@@ -487,6 +487,35 @@ test("review 10, round 47: a .hg that appears at the work tree or above it is na
     assert.match(d.gitTampered(session) ?? "", /\.hg appeared \(opencode runs hg there itself/);
   }));
 
+test("round 48: leave existing .hg alone and never move a repository in a replacement parent", () =>
+  fixture((r, g, session) => {
+    const marker = path.join(r, ".hg");
+    fs.mkdirSync(marker);
+    const existing = d.watchHg(session, []);
+    assert.equal(d.quarantineHg(session, existing), undefined);
+    fs.rmdirSync(marker);
+    const watch = d.watchHg(session, []);
+    fs.renameSync(r, r + "-old");
+    fs.mkdirSync(marker, { recursive: true });
+    assert.match(d.quarantineHg(session, watch) ?? "", /parent directory changed/);
+    assert.ok(fs.statSync(marker).isDirectory());
+  }));
+
+test("round 48: a later check moves a new .hg link itself, leaving its target intact", () =>
+  fixture((r, g, session) => {
+    const watch = d.watchHg(session, []);
+    assert.equal(d.quarantineHg(session, watch), undefined);
+    const target = r + "-existing";
+    fs.mkdirSync(target);
+    fs.symlinkSync(target, path.join(r, ".hg"));
+    assert.match(d.quarantineHg(session, watch) ?? "", /\.hg appeared and was moved to/);
+    const saved = fs.readdirSync(r).find((name) => name.startsWith("automode-quarantine-hg-"));
+    assert.ok(saved);
+    assert.equal(fs.readlinkSync(path.join(r, saved)), target);
+    assert.ok(fs.statSync(target).isDirectory());
+    assert.equal(d.quarantineHg(session, watch), undefined);
+  }));
+
 // ---- 5. the remote git picks ----
 
 test("r4 12: where a tag has the branch's name, the branch's own remote settings are still the ones read", () =>
