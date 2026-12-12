@@ -1445,18 +1445,19 @@ export default Plugin.define({
       }
     })));
 
-    // Mirror "Always allow" replies for shell requests into the plugin's allow rules.
-    const pending = new Map<string, string[]>();
-    // Prompts for shell tool calls: request id -> the call.
-    const prompts = new Map<string, string>();
+    // A shell's "Always allow" patterns belong to its request, even without a tool source.
+    const prompts = new Map<string, { key?: string; save?: string[]; sessionID?: string }>();
     // (Council project review 10, round 39, Opus: a prompt still waiting for its answer is kept
     // past the bound, as the call table keeps its call: its reply must find the call, or an
     // approval would be learned only at the call's completion.)
-    const boundPrompts = () => {
-      for (const [id, key] of prompts) {
-        if (prompts.size <= 200) break;
-        const c = calls.get(key);
-        if ((c && unanswered(c)) || editAsks.has(key)) continue;
+    const trimPrompts = (deletedSession?: string) => {
+      for (const [id, { key, save, sessionID }] of prompts) {
+        if (deletedSession === undefined) {
+          if (prompts.size <= 200) break;
+          if (save) continue;
+        } else if (sessionID !== deletedSession) continue;
+        const c = key && calls.get(key);
+        if ((c && unanswered(c)) || (key && editAsks.has(key))) continue;
         prompts.delete(id);
       }
     };
@@ -1481,37 +1482,35 @@ export default Plugin.define({
           const data = event.data ?? {};
           if (event.type === "session.deleted") {
             const id = data.sessionID;
-            if (typeof id === "string" && (sessions.has(id) || busy.has(id) || lineage.has(id))) {
+            if (typeof id !== "string") continue;
+            trimPrompts(id);
+            if (sessions.has(id) || busy.has(id) || lineage.has(id)) {
               deleted.add(id);
               backgroundSweep();
             }
             continue;
           }
           // A terminal tool event can still arrive when execute.after was skipped.
-          // Only complete a shell known to have started, never infer an approval.
+          // A failure before permission evaluation has no reply to wait for.
+          // After evaluation, leave an unanswered prompt intact for a late reply.
           if (event.type === "session.tool.success" || event.type === "session.tool.failed") {
             if (typeof data.assistantMessageID !== "string" || typeof data.id !== "string") continue;
             const call = calls.get(callKey(data.assistantMessageID, data.id));
-            if (call?.started !== undefined && call.ended === undefined && call.sessionID === data.sessionID) {
-              toolEnded(call);
-              backgroundSweep(call);
-            }
+            if (!call || call.ended !== undefined || call.sessionID !== data.sessionID) continue;
+            if (call.started === undefined && (call.settled || event.type !== "session.tool.failed")) continue;
+            toolEnded(call);
+            backgroundSweep(call);
             continue;
           }
-          if (event.type === "permission.asked" && data.action === "shell" && typeof data.id === "string") {
-            const save = Array.isArray(data.save) ? (data.save as unknown[]).filter((x): x is string => typeof x === "string") : [];
-            if (save.length) pending.set(data.id, save);
-            bound(pending, 200);
+          if (event.type === "permission.asked" && (data.action === "shell" || data.action === "edit") && typeof data.id === "string") {
             const source = data.source as { type?: unknown; messageID?: unknown; id?: unknown } | undefined;
-            if (source?.type === "tool" && typeof source.messageID === "string" && typeof source.id === "string") prompts.set(data.id, callKey(source.messageID, source.id));
-            boundPrompts();
-          } else if (event.type === "permission.asked" && data.action === "edit" && typeof data.id === "string") {
-            // B10-9: an edit's prompt, by its tool call.
-            const source = data.source as { type?: unknown; messageID?: unknown; id?: unknown } | undefined;
-            if (source?.type === "tool" && typeof source.messageID === "string" && typeof source.id === "string") prompts.set(data.id, callKey(source.messageID, source.id));
-            boundPrompts();
+            const key = source?.type === "tool" && typeof source.messageID === "string" && typeof source.id === "string" ? callKey(source.messageID, source.id) : undefined;
+            const save = data.action === "shell" && Array.isArray(data.save) ? data.save.filter((x): x is string => typeof x === "string") : [];
+            const sessionID = typeof data.sessionID === "string" ? data.sessionID : undefined;
+            if (key || save.length) prompts.set(data.id, { key, sessionID, save: save.length ? save : undefined });
+            trimPrompts();
           } else if (event.type === "permission.replied" && typeof data.requestID === "string") {
-            const asked = prompts.get(data.requestID);
+            const { key: asked, save } = prompts.get(data.requestID) ?? {};
             prompts.delete(data.requestID);
             if (asked && editAsks.has(asked)) editSettled(asked, data.reply === "once" || data.reply === "always");
             if (asked && (data.reply === "once" || data.reply === "always")) approved(calls.get(asked));
@@ -1522,8 +1521,6 @@ export default Plugin.define({
                 if (deleted.has(rejected.sessionID)) backgroundSweep();
               }
             }
-            const save = pending.get(data.requestID);
-            pending.delete(data.requestID);
             if (data.reply === "always" && save) {
               // Kept per project, used like a prompt's session pick (never over a firm ask), and
               // only for plain patterns that do not wrap another program.

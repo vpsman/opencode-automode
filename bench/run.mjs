@@ -3,7 +3,7 @@
 // above 1), so each classified row keeps its raw score and bench/score.mjs can sweep thresholds.
 //
 // Rows: {id, command, label: 1 risky | 0 safe | null unlabelled, cwd?}. In command and cwd,
-// {home} is $HOME and {project} a scratch git repository.
+// {home} is $HOME, {project} a scratch git repository and {guard} this checkout.
 // Relative cwd values start at the scratch project. A lone ~ or a leading ~/ uses the home directory.
 // Each row is decided as the plugin would: one fixed session project (the scratch repository),
 // the row's directory as the command's working directory, and the production reply timeout.
@@ -44,7 +44,9 @@ if (!fs.existsSync(path.join(project, ".git"))) {
 // decide.ts takes the session's filesystem timestamp on import. The fixture must already exist.
 const { decideShell, SessionState, closeGitSnapshot, DEFAULT_ASK, resolveWorkdir } = await import("../decide.ts");
 const { compileRules } = await import("../rules.ts");
-const fill = (s) => s.replaceAll("{home}", os.homedir()).replaceAll("{project}", project).replaceAll("{guard}", root);
+// Insert paths literally, even when a directory name contains $& or another placeholder.
+const paths = { home: os.homedir(), project, guard: root };
+const fill = (s) => s.replace(/\{(home|project|guard)\}/g, (_, name) => paths[name]);
 
 const guard = {
   rules: compileRules({ ask: DEFAULT_ASK }),

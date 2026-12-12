@@ -1005,7 +1005,14 @@ function ensureDir(target: string, roots: string[]): boolean {
     if (!fs.statSync(cur).isDirectory() || !roots.some((r) => within(cur, r))) return false;
     for (const name of missing) {
       cur = path.join(cur, name);
-      fs.mkdirSync(cur);
+      try {
+        fs.mkdirSync(cur);
+      } catch (e) {
+        // Another worker may have just created the same cache. Check the
+        // final directory and its real path without recording it as ours.
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST" || cur !== target || !fs.lstatSync(cur).isDirectory()) return false;
+        break;
+      }
       const st = fs.lstatSync(cur, { bigint: true });
       if (st.isSymbolicLink()) return false;
       made.set(cur, `${st.dev}:${st.ino}:${st.birthtimeNs}`);

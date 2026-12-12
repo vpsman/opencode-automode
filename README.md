@@ -951,6 +951,8 @@ writes to `~/.cache/opencode-automode/bench/<tag>/`. Like the plugin it uses one
 project and the production reply timeout, so a reply that would time out in use is an ask in
 the bench. Each row's relative `cwd` starts at the scratch project. A lone `~` or a leading `~/`
 uses the home directory. A missing directory keeps its resolved path for the decision.
+In `command` and `cwd`, the runner replaces `{home}` with the home directory, `{project}` with
+the scratch repository and `{guard}` with this checkout. It inserts each path literally in one pass.
 To override the timeout, set `--timeout` to a whole number of milliseconds from 1 to
 2,147,483,647. The model never decides during a run, so `score.mjs` can
 sweep `askAbove` afterwards. To choose decimal thresholds, pass

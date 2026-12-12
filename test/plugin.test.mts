@@ -231,6 +231,20 @@ describe("K1: one shell tool call", () => {
     }
   });
 
+  test("a shell that fails before permission evaluation releases its deleted session", async () => {
+    const host = await start({ useClassifier: false });
+    const initial = snapshots();
+    const sessionID = "before-permission";
+    const id = "early";
+    await host.tool({ tool: "shell", sessionID, messageID: "m1", id, input: { command: "ls" } });
+    const data = { sessionID, assistantMessageID: "m1", id };
+    await host.emit({ type: "session.tool.failed", data: { ...data, sessionID: "other" } });
+    await host.emit({ type: "session.deleted", data: { sessionID } });
+    assert.ok(snapshots() > initial);
+    await host.emit({ type: "session.tool.failed", data });
+    assert.equal(snapshots(), initial);
+  });
+
   for (const via of ["terminal event", "completion hook"]) {
     test(`session deletion releases a prompted shell after its ${via}`, async () => {
       const host = await start({ useClassifier: false });
@@ -299,7 +313,8 @@ describe("K1: one shell tool call", () => {
     mock.timers.enable({ apis: ["Date"], now: Date.now() });
     const { id, permission } = await call(host, "git init example", { sessionID });
     assert.equal(permission.effect, "ask");
-    await host.emit({ type: "permission.asked", data: { id: "late", action: "shell", source: permission.source } });
+    await host.emit({ type: "permission.asked", data: { id: "late", sessionID, action: "shell", source: permission.source } });
+    await host.emit({ type: "session.tool.failed", data: { sessionID, assistantMessageID: "m1", id } });
     mock.timers.tick(61 * 60_000);
     await host.emit({ type: "session.deleted", data: { sessionID } });
     assert.equal(snapshots(), initial);
@@ -658,6 +673,19 @@ describe("K1: the Always-allow mirror", () => {
     await host.emit({ type: "permission.asked", data: { id: "per_2", action: "shell", save: ["jest *"] } });
     await host.emit({ type: "permission.replied", data: { requestID: "per_2", reply: "once" } });
     assert.ok(!JSON.stringify(JSON.parse(fs.readFileSync(path.join(stateDir, "always.json"), "utf8"))).includes("jest"));
+  });
+  test("an Always allow reply keeps its patterns across 200 newer shell prompts", async () => {
+    const directory = path.join(tmp, "many-prompts");
+    fs.mkdirSync(directory);
+    const host = await start(undefined, undefined, undefined, directory);
+    const ask = (id: string, pattern: string) => host.emit({ type: "permission.asked", data: { id, sessionID: "many", action: "shell", save: [pattern] } });
+    await ask("first", "cat *");
+    await Promise.all(Array.from({ length: 200 }, (_, i) => ask(`next-${i}`, "grep *")));
+    await host.emit({ type: "permission.replied", data: { sessionID: "many", requestID: "first", reply: "always" } });
+    await host.emit({ type: "session.deleted", data: { sessionID: "many" } });
+    await host.emit({ type: "permission.replied", data: { sessionID: "many", requestID: "next-0", reply: "always" } });
+    const saved = JSON.parse(fs.readFileSync(path.join(stateDir, "always.json"), "utf8"))[directory];
+    assert.deepEqual(saved, ["cat *"]);
   });
   test("a failed save leaves the event stream live for the next reply", async (t) => {
     const host = await start();
