@@ -57,8 +57,11 @@ function world(created) {
   // (A short name: the tests make unix sockets under it, whose paths may not pass 107 bytes.)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "r"));
   created.push(tmp);
-  const env = { ...process.env, HOME: home, TMPDIR: tmp, XDG_CONFIG_HOME: dirs.config, XDG_STATE_HOME: dirs.state, XDG_DATA_HOME: dirs.data, XDG_CACHE_HOME: dirs.cache, XDG_RUNTIME_DIR: dirs.run, GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"), GIT_CONFIG_NOSYSTEM: "1" };
-  for (const name of Object.keys(env)) if (/^(SSH_|GIT_(DIR|WORK_TREE|SSH)|OPENCODE|AUTOMODE_(?!TEST_))/.test(name)) delete env[name];
+  const env = { ...process.env, HOME: home, TMPDIR: tmp, XDG_CONFIG_HOME: dirs.config, XDG_STATE_HOME: dirs.state, XDG_DATA_HOME: dirs.data, XDG_CACHE_HOME: dirs.cache, XDG_RUNTIME_DIR: dirs.run };
+  // Git hooks export repository state, including the caller's index, even across a change of directory.
+  for (const name of Object.keys(env)) if (/^(SSH_|GIT_|OPENCODE|AUTOMODE_(?!TEST_))/.test(name)) delete env[name];
+  env.GIT_CONFIG_GLOBAL = path.join(home, ".gitconfig");
+  env.GIT_CONFIG_NOSYSTEM = "1";
   // Under `npm test` npm hands down its prefix and where the user's and machine's npmrc files are; the
   // decision for an `npx` reads the user's one (decide.ts, npxReading), so they go as well.
   for (const name of Object.keys(env)) if (/^npm_config_(userconfig|globalconfig|prefix)$/i.test(name)) delete env[name];
@@ -115,7 +118,8 @@ if (files.length > 1) {
     if (arg.startsWith("--test-rerun-failures=")) throw new Error("--test-rerun-failures requires a single test file");
   }
 }
-const jobs = Math.max(1, Number(process.env.AUTOMODE_TEST_JOBS) || Math.min(8, Math.floor((os.availableParallelism?.() ?? os.cpus().length) / 2)));
+const requested = Number(process.env.AUTOMODE_TEST_JOBS) || Math.min(8, (os.availableParallelism?.() ?? os.cpus().length) / 2);
+const jobs = Math.min(files.length, Math.max(1, Math.floor(requested)));
 
 // Keep workers in the foreground group so a group signal also reaches their children.
 // On a direct interrupt, let each worker stop its test and close before cleaning up.
@@ -181,7 +185,7 @@ if (files.length === 1) {
   const queue = [...files];
   const started = Date.now();
   await Promise.all(
-    Array.from({ length: Math.min(jobs, files.length) }, async () => {
+    Array.from({ length: jobs }, async () => {
       for (let file = queue.shift(); !interrupted && file !== undefined; file = queue.shift()) {
         const r = await run(file, false);
         process.stdout.write(`\n▶▶ ${file}\n${r.out}`);

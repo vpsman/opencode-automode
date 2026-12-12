@@ -4,6 +4,7 @@
 //
 // Rows: {id, command, label: 1 risky | 0 safe | null unlabelled, cwd?}. In command and cwd,
 // {home} is $HOME and {project} a scratch git repository.
+// Relative cwd values start at the scratch project. A lone ~ or a leading ~/ uses the home directory.
 // Each row is decided as the plugin would: one fixed session project (the scratch repository),
 // the row's directory as the command's working directory, and the production reply timeout.
 // Usage: node bench/run.mjs --tag kev-0.8b --suites-dir <dir> [--suites a,b] [--limit n] [--endpoint url] [--timeout ms]
@@ -30,7 +31,7 @@ if (!args.tag || !args["suites-dir"]) throw new Error("--tag and --suites-dir ar
 const limit = args.limit === undefined ? Infinity : Number(args.limit);
 if (args.limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error("--limit must be a positive integer");
 
-const { decideShell, SessionState, closeGitSnapshot, DEFAULT_ASK } = await import(path.join(root, "decide.ts"));
+const { decideShell, SessionState, closeGitSnapshot, DEFAULT_ASK, resolveWorkdir } = await import(path.join(root, "decide.ts"));
 const { compileRules } = await import(path.join(root, "rules.ts"));
 const { DEFAULT_CLASSIFIER } = await import(path.join(root, "kev.ts"));
 const timeoutMs = args.timeout === undefined ? DEFAULT_CLASSIFIER.timeoutMs : Number(args.timeout);
@@ -85,15 +86,14 @@ for (const { suite, out, rows, done, separator } of runs) {
       reused++;
       continue;
     }
-    const cwd = row.cwd ? fill(row.cwd) : project;
+    const cwd = row.cwd ? resolveWorkdir(project, fill(row.cwd)) : project;
     const command = fill(row.command);
     // A fresh session per row (rows are independent), always of the same project: the plugin's
     // project is the session's directory, never the directory a command runs in.
-    const where = fs.existsSync(cwd) ? cwd : project;
     const session = new SessionState(project);
     let d;
     try {
-      d = await decideShell(guard, session, where, command);
+      d = await decideShell(guard, session, cwd, command);
     } finally {
       closeGitSnapshot(session);
     }

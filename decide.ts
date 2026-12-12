@@ -5658,6 +5658,11 @@ const makesLink = (argv: string[]) =>
   (argv.some((a) => path.basename(a) === "cp") && argv.some((a) => (/^-[a-zA-Z]+$/.test(a) && /[sldPrRa]/.test(a)) || /^--(sy|li|no-d|ar|pr|re)/.test(a))) ||
   // (Round 26, Opus: rsync copies a link as a link with -a, -l or --links.)
   (argv.some((a) => path.basename(a) === "rsync") && argv.some((a) => (/^-[a-zA-Z0-9]+$/.test(a) && /[al]/.test(a)) || /^--(archive|links)$/.test(a)));
+
+// OpenCode resolves a tool's workdir against the session directory, expanding a leading `~`.
+const HOME = os.homedir();
+export const resolveWorkdir = (base: string, dir: string) => path.resolve(base, dir === "~" ? HOME : dir.startsWith("~/") ? path.join(HOME, dir.slice(2)) : dir);
+
 export async function decideShell(guard: Guard, session: SessionState, cwd: string, command: string, signal?: AbortSignal, scan: Scan = new Scan(guard.allowedPaths, session.scanLimits)): Promise<Decision> {
   try {
   projectRoots(session, scan); // takes the git snapshot first (all git calls here run with fsmonitor and hooks off)

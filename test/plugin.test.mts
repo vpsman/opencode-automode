@@ -20,6 +20,7 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const home = os.homedir();
 const configFile = path.join(process.env.XDG_CONFIG_HOME!, "opencode", "automode.json");
 const stateDir = path.join(process.env.XDG_STATE_HOME!, "opencode-automode");
+const lastDecision = () => JSON.parse(fs.readFileSync(path.join(stateDir, "decisions.jsonl"), "utf8").trim().split("\n").at(-1)!);
 // A resume as the user makes it: the resume file's time is set just ahead of every pause made so
 // far (a file system's clock can lag Date.now() by a tick), and the test waits until the clock has
 // passed it, so that a pause made after the resume is never read as resumed already. (It was set
@@ -1802,6 +1803,7 @@ describe("r3 37: which shells are wrapped", () => {
     assert.equal(permission.effect, "ask");
     const miss = fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)).find((entry) => entry.sandboxMiss);
     assert.ok(miss, "a sandboxMiss record");
+    assert.equal(miss.effect, "ask");
     assert.equal(miss.command, "ls");
     assert.match(miss.reason, /would be allowed .*shell here is dash/s);
   });
@@ -3111,6 +3113,9 @@ describe("r4 B10 (hooks)", () => {
     }
     assert.equal(edit.effect, "ask");
     assert.match(edit.message ?? "", /automode failed/);
+    const last = lastDecision();
+    assert.equal(last.effect, "ask");
+    assert.equal(last.reason, edit.message);
     await approve(host, sessionID, id, via, "edit", [path.join(project, "package.json")]);
     const { permission } = await call(host, "./b10-run.sh", { sessionID });
     assert.equal(permission.effect, "ask", permission.message);
@@ -3381,6 +3386,11 @@ describe("r4 B10 (hooks)", () => {
       const { permission } = await call(host, "ls", { sessionID: "r49-open", cwd: nested });
       assert.equal(permission.effect, "ask", permission.message);
       assert.match(permission.message, /test watch failure/);
+      const last = lastDecision();
+      assert.equal(last.command, "ls");
+      assert.equal(last.effect, "ask");
+      assert.equal(`automode: ${last.reason}`, permission.message);
+      assert.equal(last.sandboxMiss, undefined);
       assert.ok(held !== undefined);
       assert.throws(() => fs.fstatSync(held!), { code: "EBADF" });
     } finally {

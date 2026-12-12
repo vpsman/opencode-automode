@@ -42,7 +42,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { compileRules, compilePattern, isRootLike, within } from "./rules.ts";
-import { checkouts, closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, quarantineHg, watchHg, closeHgWatch, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
+import { checkouts, closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, quarantineHg, watchHg, closeHgWatch, realish, resolveWorkdir, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
 import { envKept, envStringProblem, gitElsewhere, mercurialRepos, opencodePathDirs, plan, realpath, Scan, addPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath, tempDirs, writableXdgPath } from "./guard.ts";
@@ -174,8 +174,6 @@ function selftest(): string | undefined {
   }
 }
 
-// opencode resolves a tool's workdir against the session directory, expanding a leading `~`.
-const resolveWorkdir = (base: string, dir: string) => path.resolve(base, dir === "~" ? HOME : dir.startsWith("~/") ? path.join(HOME, dir.slice(2)) : dir);
 // By code points, so a character is never cut in half (round 39, Sol).
 const clip = (text: string, max = 4000) => {
   const chars = Array.from(text);
@@ -1267,7 +1265,8 @@ export default Plugin.define({
           // wrapper, or, with the sandbox off, as the command the shell was handed.
           // `unsure` counts with the sandbox off as well: a shell that came later for the same
           // command and was left as written may be this call's (round 4 cross-check).
-          if (decision.effect === "allow" && (call.unsure || (config.sandbox ? !call.wrapped : !call.rewritten))) {
+          const sandboxMiss = decision.effect === "allow" && (call.unsure || (config.sandbox ? !call.wrapped : !call.rewritten));
+          if (sandboxMiss) {
             decision.effect = "ask";
             const would = `would be allowed (${decision.reason || "rules"})`;
             decision.reason = call.dash
@@ -1291,8 +1290,6 @@ export default Plugin.define({
                   : call.wrapped
                     ? `${would}, but an identical command issued at the same time was not, and their shells cannot be told apart. If you approve this one it may still run sandboxed`
                     : `${would}, but its shell could not be sandboxed`;
-            // The reason, so that the log says why an allowed command was asked about after all.
-            log(config, { ...base, command: clip(call.command), sandboxMiss: true, reason: decision.reason });
           }
           if (decision.effect === "allow" && !call.hgWatch) {
             try {
@@ -1322,6 +1319,8 @@ export default Plugin.define({
             // did not judge (a PATH that finds another program): markApproved.)
             call.decision = { ...call.decision, approve: markApproved(call.sessionID) };
             decision.reason += pushNote(call);
+            // Correct the earlier allow with the same reason the prompt shows.
+            log(config, { ...base, command: clip(call.command), effect: decision.effect, reason: decision.reason, sandboxMiss: sandboxMiss || undefined });
           }
           apply(event, decision);
           return;
@@ -1423,7 +1422,8 @@ export default Plugin.define({
       } catch (e) {
         if (stop.signal.aborted) return;
         const reason = `automode failed, asking instead: ${(e as Error).message}`;
-        if (event.effect === "allow") {
+        const prompted = event.effect === "allow";
+        if (prompted) {
           event.effect = "ask";
           event.message = reason;
         }
@@ -1440,7 +1440,7 @@ export default Plugin.define({
             rememberEdit(key, event.sessionID, markApproved(event.sessionID));
           }
         }
-        log(config, { ...base, error: (e as Error).message });
+        log(config, { ...base, error: (e as Error).message, effect: event.effect, reason: prompted ? reason : undefined });
       }
     })));
 
