@@ -16,11 +16,32 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 const root = path.dirname(import.meta.dirname);
 const base = process.env.AUTOMODE_TEST_BASE || path.join(os.homedir(), ".cache", "automode-tests");
 fs.mkdirSync(base, { recursive: true });
 
+// A test interrupted while checking an unreadable directory cannot restore its mode.
+// Only repair directories in this worker's throwaway trees, leaving files and links alone.
+function removeTree(dir) {
+  const options = { recursive: true, force: true, maxRetries: 5, retryDelay: 20 };
+  try {
+    fs.rmSync(dir, options);
+  } catch (e) {
+    if (e.code !== "EACCES") throw e;
+    const restore = (d) => {
+      fs.chmodSync(d, 0o700);
+      for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
+        if (entry.isDirectory()) restore(path.join(d, entry.name));
+      }
+    };
+    restore(dir);
+    fs.rmSync(dir, options);
+  }
+}
+
+let cleanupStatus = 0;
 // A throwaway home (and, beside it, a temp directory of its own under $TMPDIR) for one process.
 function world() {
   const home = fs.mkdtempSync(path.join(base, "h-"));
@@ -40,8 +61,14 @@ function world() {
   // decision for an `npx` reads the user's one (decide.ts, npxReading), so they go as well.
   for (const name of Object.keys(env)) if (/^npm_config_(userconfig|globalconfig|prefix)$/i.test(name)) delete env[name];
   const done = () => {
-    fs.rmSync(home, { recursive: true, force: true });
-    fs.rmSync(tmp, { recursive: true, force: true });
+    for (const dir of [home, tmp]) {
+      try {
+        removeTree(dir);
+      } catch (e) {
+        console.error(`Could not remove ${dir}:`, e);
+        cleanupStatus = 1;
+      }
+    }
   };
   return { env, done };
 }
@@ -52,17 +79,31 @@ const given = process.argv.slice(2).filter((a) => !a.startsWith("-"));
 const files = given.length ? given : fs.readdirSync(path.join(root, "test")).filter((f) => f.endsWith(".test.mts")).sort().map((f) => path.join("test", f));
 const jobs = Math.max(1, Number(process.env.AUTOMODE_TEST_JOBS) || Math.min(8, Math.floor((os.availableParallelism?.() ?? os.cpus().length) / 2)));
 
+// Keep workers in the foreground group so a group signal also reaches their children.
+// On a direct interrupt, let each worker stop its test and close before cleaning up.
+const active = new Set();
+let interrupted = 0;
+function interrupt(signal) {
+  const stop = interrupted ? "SIGKILL" : "SIGTERM";
+  interrupted ||= signal === "SIGINT" ? 130 : 143;
+  for (const child of active) child.kill(stop);
+}
+process.on("SIGINT", interrupt);
+process.on("SIGTERM", interrupt);
+
 // One file (or, with one job, all of them in one process as before).
 function run(names, live) {
   return new Promise((resolve) => {
     const { env, done } = world();
     const child = spawn(process.execPath, ["--test", "--test-concurrency=1", ...options, ...names], { cwd: root, env, stdio: live ? "inherit" : ["ignore", "pipe", "pipe"] });
+    active.add(child);
     let out = "";
     if (!live) {
-      child.stdout.on("data", (b) => (out += b));
-      child.stderr.on("data", (b) => (out += b));
+      child.stdout.setEncoding("utf8").on("data", (s) => (out += s));
+      child.stderr.setEncoding("utf8").on("data", (s) => (out += s));
     }
     child.on("close", (code, signal) => {
+      active.delete(child);
       done();
       resolve({ status: code ?? 1, signal, out });
     });
@@ -73,19 +114,24 @@ let status = 0;
 if (jobs === 1 || files.length === 1) {
   const r = await run(files, true);
   status = r.status;
+  if (interrupted) process.stdout.write("\nTest run interrupted.\n");
 } else {
   const counts = { tests: 0, suites: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0 };
+  let complete = true;
   const failed = [];
   const queue = [...files];
   const started = Date.now();
   await Promise.all(
     Array.from({ length: Math.min(jobs, files.length) }, async () => {
-      for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+      for (let file = queue.shift(); !interrupted && file !== undefined; file = queue.shift()) {
         const r = await run([file], false);
         process.stdout.write(`\n▶▶ ${file}\n${r.out}`);
-        for (const [key] of Object.entries(counts)) {
-          const m = new RegExp(`^ℹ ${key} (\\d+)$`, "m").exec(r.out);
-          if (m) counts[key] += Number(m[1]);
+        // Node's spec and TAP reporters prefix the same totals with ℹ and # respectively.
+        const totals = new Map();
+        for (const [, key, n] of stripVTControlCharacters(r.out).matchAll(/^[ℹ#] (\w+) (\d+)$/gm)) totals.set(key, Number(n));
+        for (const key of Object.keys(counts)) {
+          if (totals.has(key)) counts[key] += totals.get(key);
+          else complete = false;
         }
         if (r.status !== 0) {
           status = 1;
@@ -94,9 +140,14 @@ if (jobs === 1 || files.length === 1) {
       }
     }),
   );
-  process.stdout.write(`\n── all ${files.length} files, ${jobs} at a time ──\n`);
-  for (const [key, n] of Object.entries(counts)) process.stdout.write(`ℹ ${key} ${n}\n`);
-  process.stdout.write(`ℹ duration_ms ${Date.now() - started}\n`);
-  if (failed.length) process.stdout.write(`✖ files that failed:\n${failed.map((f) => `✖ ${f}`).join("\n")}\n`);
+  if (interrupted) process.stdout.write("\nTest run interrupted.\n");
+  else {
+    process.stdout.write(`\n── all ${files.length} files, ${jobs} at a time ──\n`);
+    if (complete) {
+      for (const [key, n] of Object.entries(counts)) process.stdout.write(`ℹ ${key} ${n}\n`);
+    } else process.stdout.write("Test totals unavailable (at least one file had no complete spec or TAP summary).\n");
+    process.stdout.write(`ℹ duration_ms ${Date.now() - started}\n`);
+    if (failed.length) process.stdout.write(`✖ files that failed:\n${failed.map((f) => `✖ ${f}`).join("\n")}\n`);
+  }
 }
-process.exit(status);
+process.exitCode = interrupted || status || cleanupStatus;

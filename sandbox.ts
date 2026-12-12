@@ -353,12 +353,17 @@ export function safeGit(args: string[], timeout = 3000): string | undefined {
 // (a repository under node_modules is a repository). What it cannot finish is a problem, and a
 // plan with a problem makes the command ask: a scan that stops early protects nothing beyond
 // the point where it stopped.
-export const limits = {
+export const DEFAULT_SCAN_LIMITS: ScanLimits = Object.freeze({
   // Directory entries looked at per root, and the time one root may take. (Raised from 400,000 and
   // 1.5 s: an allowed path of a few million entries, `~/git` holding every checkout, made the scan stop
   // and every call ask. The `scanLimits` setting changes them.)
   entries: 4_000_000,
   ms: 10_000,
+});
+export type ScanLimits = Readonly<{ entries: number; ms: number }>;
+// Only tests lower these fallback limits. Plugin instances pass their own bounds to Scan.
+export const limits = {
+  ...DEFAULT_SCAN_LIMITS,
   // Credential files hidden per plan (each is a mount).
   secrets: 5000,
 };
@@ -433,7 +438,7 @@ export const maybeSecret = (name: string, parent: string) => MAYBE_SECRET.test(n
 export const walkCount = new Map<string, number>();
 
 // The walk of one root. `secrets`: credential files are looked for too.
-function scanRoot(root: string, skip: Set<string>, secrets: boolean): Found {
+function scanRoot(root: string, skip: Set<string>, secrets: boolean, limits: ScanLimits): Found {
   walkCount.set(root, (walkCount.get(root) ?? 0) + 1);
   const found = emptyFound();
   const started = Date.now();
@@ -625,7 +630,9 @@ function gitContext(root: string): { inGit: boolean; veiled: boolean } {
 export class Scan {
   private walks = new Map<string, { found: Found; secrets: boolean }>();
   readonly also: string[];
-  constructor(allowedPaths: string[] = []) {
+  private readonly bounds: ScanLimits;
+  constructor(allowedPaths: string[] = [], bounds: ScanLimits = limits) {
+    this.bounds = bounds;
     this.also = [...new Set([...allowedPaths, "/tmp", "/var/tmp", os.tmpdir()].map(realpath))];
   }
   walk(root: string, skip: Set<string>, secrets: boolean): Found {
@@ -634,7 +641,7 @@ export class Scan {
     const done = this.walks.get(key);
     // A walk that looked for credential files answers one that did not.
     if (done && (done.secrets || !secrets)) return done.found;
-    const found = scanRoot(root, skip, secrets);
+    const found = scanRoot(root, skip, secrets, this.bounds);
     this.walks.set(key, { found, secrets });
     return found;
   }

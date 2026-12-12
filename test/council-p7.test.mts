@@ -1315,7 +1315,6 @@ test("round 104 (Opus, Sol): a project's own runner counts a write in a writable
   const ss = new SessionState(repo);
   const write = await decideShell(wide, ss, repo, "mkdir -p ../.cargo && printf x > ../.cargo/config.toml");
   assert.equal(write.effect, "allow");
-  write.commit?.();
   fs.mkdirSync(path.join(base, ".cargo"), { recursive: true });
   fs.writeFileSync(path.join(base, ".cargo", "config.toml"), "x");
   try {
@@ -1340,7 +1339,6 @@ test("round 105 (Opus, Sol): an upward config in any case, any dotfile and any f
     const ss = new SessionState(repo);
     const d = await decideShell(wide, ss, repo, `printf x > ../${w}`);
     assert.equal(d.effect, "allow", w);
-    d.commit?.();
     fs.writeFileSync(path.join(base, w), "x");
     try {
       assert.notEqual((await decideShell(wide, ss, repo, run)).effect, "allow", `${w} then ${run}`);
@@ -1350,8 +1348,7 @@ test("round 105 (Opus, Sol): an upward config in any case, any dotfile and any f
   }
   const ss = new SessionState(repo);
   for (const w of ["notes.txt", "x.py", "x.mk"]) {
-    const d = await decideShell(wide, ss, repo, `printf x > ../${w}`);
-    d.commit?.();
+    await decideShell(wide, ss, repo, `printf x > ../${w}`);
   }
   // (Round 113, the maintainer's decision: a plain write outside the project counts now too.)
   for (const run of ["pytest", "make", "just t"]) assert.notEqual((await decideShell(wide, ss, repo, run)).effect, "allow", run);
@@ -1361,8 +1358,7 @@ test("round 106 (Opus): a written ../__init__.py, any ../x.py above a package ro
   const wide: Guard = { ...guard, allowedPaths: [base] };
   const check = async (w: string, run: string, expected: "allow" | "not") => {
     const ss = new SessionState(repo);
-    const d = await decideShell(wide, ss, repo, `printf x > ../${w}`);
-    d.commit?.();
+    await decideShell(wide, ss, repo, `printf x > ../${w}`);
     fs.writeFileSync(path.join(base, w), "x");
     try {
       const got = (await decideShell(wide, ss, repo, run)).effect;
@@ -1392,7 +1388,6 @@ test("round 107 (Opus): above a package root any write in or below a writable di
       const ss = new SessionState(repo);
       const d = await decideShell(wide, ss, repo, "mkdir -p ../requests && printf x > ../requests/__init__.py");
       assert.equal(d.effect, "allow");
-      d.commit?.();
       fs.mkdirSync(path.join(base, "requests"), { recursive: true });
       fs.writeFileSync(path.join(base, "requests", "__init__.py"), "x");
       try {
@@ -1405,8 +1400,7 @@ test("round 107 (Opus): above a package root any write in or below a writable di
     fs.rmSync(path.join(repo, "__init__.py"), { force: true });
   }
   const ss = new SessionState(repo);
-  const d = await decideShell(wide, ss, repo, "printf x > ../__init__.py");
-  d.commit?.();
+  await decideShell(wide, ss, repo, "printf x > ../__init__.py");
   fs.writeFileSync(path.join(base, "__init__.py"), "x");
   try {
     assert.notEqual((await decideShell(wide, ss, repo, "make test")).effect, "allow");
@@ -1421,7 +1415,6 @@ test("round 108 (Opus, Sol): an unlisted write into an upward config or import p
     const ss = new SessionState(repo);
     const d = await decideShell(wide, ss, repo, setup);
     assert.equal(d.effect, "allow", setup);
-    d.commit?.();
     for (const run of runs) {
       const got = (await decideShell(wide, ss, repo, run)).effect;
       if (expected === "allow") assert.equal(got, "allow", `${setup} then ${run}`);
@@ -1447,7 +1440,6 @@ test("round 109 (Opus): a write at any depth under a dot-directory above the pro
     const ss = new SessionState(repo);
     const d = await decideShell(wide, ss, repo, setup);
     assert.equal(d.effect, "allow", setup);
-    d.commit?.();
     for (const run of runs) {
       const got = (await decideShell(wide, ss, repo, run)).effect;
       if (expected === "allow") assert.equal(got, "allow", `${setup} then ${run}`);
@@ -1465,7 +1457,6 @@ test("round 110 (Opus, Sol): an upward write counts whether or not its ancestor 
     const ss = new SessionState(repo);
     const d = await decideShell(g, ss, repo, setup);
     assert.equal(d.effect, "allow", setup);
-    d.commit?.();
     const got = (await decideShell(g, ss, repo, run)).effect;
     if (expected === "allow") assert.equal(got, "allow", `${setup} then ${run}`);
     else assert.notEqual(got, "allow", `${setup} then ${run}`);
@@ -1489,7 +1480,6 @@ test("round 111 (Opus, Sol): a write through a link is recorded where it was spe
     const ss = new SessionState(repo);
     const d = await decideShell(wide, ss, repo, setup);
     assert.equal(d.effect, "allow", setup);
-    d.commit?.();
     assert.notEqual((await decideShell(wide, ss, repo, run)).effect, "allow", `${setup} then ${run}`);
   };
   for (const d of [".cargo", "dots", "shared/bin", ".venv2"]) fs.mkdirSync(path.join(base, d), { recursive: true });
@@ -1533,7 +1523,6 @@ test("round 112 (Opus, Sol): an edit or an unlisted mark through a link, a secon
       }
       const d = await decideShell(g, ss, repo, c);
       last = d.effect;
-      if (d.effect === "allow") d.commit?.();
     }
     return last;
   };
@@ -1564,7 +1553,6 @@ test("round 114 (Opus, Sol): a project file named git run by a path is a runner,
     for (const c of steps) {
       const d = await decideShell({ ...guard, allowedPaths: shm ? [base, shm] : [base] }, ss, repo, c);
       last = d.effect;
-      if (d.effect === "allow") d.commit?.();
     }
     return last;
   };
@@ -1699,8 +1687,7 @@ test("round 127 (Neon): ssh by its program, stricter inert companions, find -exe
   fs.writeFileSync(path.join(ext, "Makefile"), "all:\n\ttrue\n");
   const ss = new SessionState(repo);
   const g: Guard = { ...guard, allowedPaths: [ext, base] };
-  const w = await decideShell(g, ss, repo, `printf x > ${base}/r127.sh`);
-  w.commit?.();
+  await decideShell(g, ss, repo, `printf x > ${base}/r127.sh`);
   assert.notEqual((await decideShell(g, ss, repo, `make -C ${ext}`)).effect, "allow");
   const s2 = new SessionState(repo);
   await new Promise((r) => setTimeout(r, 1100));

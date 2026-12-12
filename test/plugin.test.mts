@@ -13,7 +13,7 @@ import { SessionState, takeMoment } from "../decide.ts";
 // The session's moment is one per process, taken when decide.ts is loaded (round 4, B7-1). These
 // tests make their files after that, so each SessionState here takes a moment of its own.
 SessionState.moment = takeMoment;
-import { limits as scanLimits, pluginPath, walkCount } from "../sandbox.ts";
+import { pluginPath, walkCount } from "../sandbox.ts";
 import { loadConfig } from "../config.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -509,12 +509,20 @@ describe("D2/H3: settings", () => {
     assert.deepEqual(loadConfig(file, undefined).config.scanLimits, { entries: 4_000_000, ms: 10_000 });
     fs.writeFileSync(file, JSON.stringify({ scanLimits: { entries: 20_000, ms: 2500 } }));
     assert.deepEqual(loadConfig(file, undefined).config.scanLimits, { entries: 20_000, ms: 2500 });
-    const before = { ...scanLimits };
+    const other = fs.mkdtempSync(path.join(tmp, "second-project-"));
+    const large = fs.mkdtempSync(path.join(tmp, "large-"));
+    for (let i = 0; i <= 10_000; i++) fs.writeFileSync(path.join(large, String(i)), "");
     try {
-      await start({ scanLimits: { entries: 20_000, ms: 2500 } });
-      assert.deepEqual({ entries: scanLimits.entries, ms: scanLimits.ms }, { entries: 20_000, ms: 2500 });
+      const limited = await start({ allowedPaths: [large], scanLimits: { entries: 10_000, ms: 2500 } });
+      const normal = await start({ allowedPaths: [large] }, undefined, undefined, other);
+      assert.deepEqual(loadConfig(configFile, undefined).config.scanLimits, { entries: 4_000_000, ms: 10_000 });
+      const { permission } = await call(limited, "ls", { sessionID: "limited" });
+      assert.equal(permission.effect, "ask");
+      assert.match(permission.message, /limit 10000 entries, 2500 ms/);
+      const next = await call(normal, "ls", { cwd: other, sessionID: "normal" });
+      assert.equal(next.permission.effect, "allow", next.permission.message);
     } finally {
-      Object.assign(scanLimits, before);
+      fs.rmSync(large, { recursive: true, force: true });
     }
   });
   test("H3: invalid plugin options count too", async () => {

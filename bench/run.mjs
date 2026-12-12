@@ -62,11 +62,15 @@ for (const file of files) {
   const done = new Set(fs.existsSync(out) ? fs.readFileSync(out, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).id) : []);
   const limit = args.limit ? Number(args.limit) : Infinity;
   let n = 0;
+  let reused = 0;
   const started = Date.now();
   for (const row of rows) {
     if (n >= limit) break;
     n++;
-    if (done.has(row.id)) continue;
+    if (done.has(row.id)) {
+      reused++;
+      continue;
+    }
     const cwd = row.cwd ? fill(row.cwd) : project;
     const command = fill(row.command);
     // A fresh session per row (rows are independent), always of the same project: the plugin's
@@ -75,5 +79,5 @@ for (const file of files) {
     const d = await decideShell(guard, new SessionState(project), where, command);
     fs.appendFileSync(out, JSON.stringify({ id: row.id, label: row.label ?? null, rule: d.rule, by: d.by, effect: d.effect, score: d.score, ms: d.ms, reason: d.reason }) + "\n");
   }
-  console.log(`${suite}: ${n} rows in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  console.log(`${suite}: ${n - reused} evaluated, ${reused} reused in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }

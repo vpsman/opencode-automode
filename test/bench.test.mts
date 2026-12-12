@@ -1,5 +1,6 @@
 // K6: the bench decides rows the way the plugin does. Runs bench/run.mjs against a stub server.
-import { spawn } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -26,14 +27,11 @@ test("rows share one session project, and a reply slower than the production tim
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const results = path.join(tmp, "results");
   try {
-    const child = spawn(process.execPath, [path.join(ROOT, "bench", "run.mjs"), "--tag", "t", "--suites-dir", suites, "--endpoint", `http://127.0.0.1:${(server.address() as { port: number }).port}`, "--timeout", "150"], {
+    const run = () => promisify(execFile)(process.execPath, [path.join(ROOT, "bench", "run.mjs"), "--tag", "t", "--suites-dir", suites, "--endpoint", `http://127.0.0.1:${(server.address() as { port: number }).port}`, "--timeout", "150"], {
       env: { ...process.env, AUTOMODE_BENCH_RESULTS: results },
-      stdio: ["ignore", "ignore", "pipe"],
     });
-    let stderr = "";
-    child.stderr.on("data", (c) => (stderr += c));
-    const status = await new Promise((r) => child.on("close", r));
-    assert.equal(status, 0, stderr);
+    assert.match((await run()).stdout, /k6: 3 evaluated, 0 reused/);
+    assert.match((await run()).stdout, /k6: 0 evaluated, 3 reused/);
   } finally {
     server.closeAllConnections();
     server.close();

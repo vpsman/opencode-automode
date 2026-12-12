@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { compileRules, compilePattern, isRootLike, within } from "./rules.ts";
 import { checkouts, closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, quarantineHg, watchHg, closeHgWatch, realish, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
-import { envKept, envStringProblem, gitElsewhere, limits as scanLimits, mercurialRepos, opencodePathDirs, plan, realpath, Scan, addPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
+import { envKept, envStringProblem, gitElsewhere, mercurialRepos, opencodePathDirs, plan, realpath, Scan, addPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath, tempDirs, writableXdgPath } from "./guard.ts";
 import { canonical } from "./canon.ts";
@@ -305,9 +305,6 @@ export default Plugin.define({
   async setup(ctx) {
     const loaded = loadConfig(CONFIG_FILE, ctx.options);
     const config: Config = loaded.config;
-    // How far the sandbox's scan of each writable root may go (the `scanLimits` setting).
-    scanLimits.entries = config.scanLimits.entries;
-    scanLimits.ms = config.scanLimits.ms;
     // Which of bash's own variables a shell of this instance is handed (the shell hook below
     // takes the others out): the guard reads CDPATH for a relative `cd` only where the shell has it.
     shellAlsoKeeps(config.enabled ? config.sandboxKeepEnv : undefined);
@@ -403,7 +400,7 @@ export default Plugin.define({
       let s = sessions.get(id);
       // (B8-5: with its id, so that the moment it is measured from outlives a restart.)
       if (!s) {
-        s = new SessionState(project, id);
+        s = new SessionState(project, id, config.scanLimits);
         // Council project review 1: one record of what was written for every session of the
         // project. A subagent's session, or a second one, runs what another session wrote.
         let first = sessions.values().next().value;
@@ -720,7 +717,7 @@ export default Plugin.define({
       live.add(call);
       // The walks of this call: the decision and the plan share them (round 3, finding 40).
       // It is told the allowed paths, so that every caller splits the roots alike (finding 30).
-      const scan = new Scan(config.allowedPaths);
+      const scan = new Scan(config.allowedPaths, config.scanLimits);
       let decision: Decision;
       try {
         decision = await decide(s, cwd, command, scan);

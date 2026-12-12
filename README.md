@@ -856,6 +856,9 @@ several files at once, each with a home and a temp directory of its own (see
 [CONTRIBUTING.md](CONTRIBUTING.md)). No model is needed: tests that involve one start a local
 stub server.
 
+- `test/run.test.mts` checks parallel totals and cleanup on interruption. `test/fetch.test.mts`
+  exercises installer failures and retries with local stand-ins for the downloads.
+- `test/council-*.test.mts` covers regression cases from earlier project reviews.
 - `test/differential.test.mts`: the desync class, held from the under-asking side. Each input
   runs in real shells inside the sandbox wrapper, as the text the plugin would run (the
   printed text), in every shell there is to compare: bash, bash called `sh` (posix mode) and
@@ -942,6 +945,10 @@ writes to `~/.cache/opencode-automode/bench/<tag>/`. Like the plugin it uses one
 project and the production reply timeout (`--timeout` changes it), so a reply that would time
 out in use is an ask in the bench. The model never decides during a run, so `score.mjs` can
 sweep `askAbove` afterwards.
+
+Use a fresh tag for each measurement. Reusing a tag resumes an interrupted run by skipping
+row IDs already recorded for that suite. The runner reports how many rows it evaluated and
+reused. It does not check for changes to commands, labels, code or model settings.
 
 The figures below were measured on 2026-11-11, before the review fixes that added the guard
 layer, made caches read-only and shortened the bench timeout from 60 s to the production 5 s.
