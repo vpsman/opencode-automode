@@ -15,12 +15,13 @@ test("the parallel runner totals TAP and coloured spec output and keeps failures
   fs.writeFileSync(files[0], 'import test from "node:test"; test("pass", () => {}); test.skip("skip", () => {});');
   fs.writeFileSync(files[1], 'import test from "node:test"; test("fail", () => { throw Error("expected"); });');
   for (const reporter of ["tap", "spec", "dot"]) {
-    const env: NodeJS.ProcessEnv = { ...process.env, AUTOMODE_TEST_BASE: dir, AUTOMODE_TEST_JOBS: "2", FORCE_COLOR: "1" };
+    const env: NodeJS.ProcessEnv = { ...process.env, AUTOMODE_TEST_BASE: dir, AUTOMODE_TEST_JOBS: "8", FORCE_COLOR: "1" };
     delete env.NODE_TEST_CONTEXT;
     delete env.NO_COLOR;
     const result = spawnSync(process.execPath, [path.join(import.meta.dirname, "run.mjs"), "--test-reporter=" + reporter, ...files], { env, encoding: "utf8", timeout: 60_000 });
     assert.equal(result.status, 1, result.stderr);
     const summary = result.stdout.split("── all 2 files").at(-1)!;
+    assert.match(summary, /^, 2 at a time/);
     if (reporter === "dot") assert.match(summary, /Test totals unavailable/);
     else assert.match(summary, /ℹ tests 3\nℹ suites 0\nℹ pass 1\nℹ fail 1\nℹ cancelled 0\nℹ skipped 1\nℹ todo 0/);
     assert.ok(summary.includes(files[1] + " (exit 1)"));
@@ -47,6 +48,32 @@ test("a single worker isolates files and passes separate option values to each r
   assert.match(result.stdout, /ℹ pass 2/);
   assert.doesNotMatch(result.stdout, /selected/);
   assert.equal(result.stderr.match(/✔ selected/g)?.length, 2);
+});
+
+test("a worker stages files in its own repository when launched from a Git hook", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hook-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "stage.mjs");
+  const index = path.join(dir, "index");
+  fs.writeFileSync(file, `
+    import { execFileSync } from "node:child_process";
+    import fs from "node:fs";
+    import os from "node:os";
+    import path from "node:path";
+    import assert from "node:assert/strict";
+    const cwd = os.tmpdir();
+    const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" });
+    git("init", "-q");
+    fs.writeFileSync(path.join(cwd, "fixture"), "test");
+    git("add", "fixture");
+    assert.equal(git("ls-files").trim(), "fixture");
+    assert.equal(git("config", "user.name").trim(), "test");
+  `);
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: dir, AUTOMODE_TEST_BASE: dir, GIT_INDEX_FILE: index, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "user.name", GIT_CONFIG_VALUE_0: "caller" };
+  delete env.NODE_TEST_CONTEXT;
+  const result = spawnSync(process.execPath, [path.join(import.meta.dirname, "run.mjs"), file], { env, encoding: "utf8", timeout: 30_000 });
+  assert.equal(fs.existsSync(index), false, "worker wrote to the caller's index");
+  assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
 test("sharding selects files once and multi-file runs keep report files intact", (t) => {

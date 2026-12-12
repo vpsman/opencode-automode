@@ -102,6 +102,33 @@ test("resuming a suite requires distinct row IDs and preserves a final record wi
   assert.equal(fs.readFileSync(out, "utf8"), '{"id":0}');
 });
 
+test("benchmark working directories resolve from the session project and home", async () => {
+  const suites = path.join(tmp, "workdirs");
+  fs.mkdirSync(suites);
+  const cwd = [".", "src", "src/../missing", "~/subdir"];
+  fs.writeFileSync(path.join(suites, "dirs.jsonl"), cwd.map((cwd, id) => JSON.stringify({ id, cwd, command: "frobnicate --all" })).join("\n"));
+  const seen: string[] = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      seen.push(JSON.parse(body).state.cwd);
+      res.end(JSON.stringify({ answers: { risky: { noul: 0.1 } } }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await promisify(execFile)(process.execPath, [path.join(ROOT, "bench", "run.mjs"), "--tag", "cwd", "--suites-dir", suites, "--endpoint", `http://127.0.0.1:${(server.address() as { port: number }).port}`], {
+      env: { ...process.env, AUTOMODE_BENCH_RESULTS: tmp },
+    });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+  const project = path.join(os.tmpdir(), `automode-bench-project-${process.getuid?.() ?? 0}`);
+  assert.deepEqual(seen, [project, path.join(project, "src"), path.join(project, "missing"), path.join(os.homedir(), "subdir")]);
+});
+
 test("rows share one session project, and a reply slower than the production timeout is an ask", async () => {
   const elsewhere = path.join(os.homedir(), "another-project");
   fs.mkdirSync(elsewhere, { recursive: true });

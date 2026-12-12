@@ -802,7 +802,7 @@ of opencode.
 | `sandboxShowPaths` | none | Credential locations to leave visible. |
 | `sandboxHidePaths` | none | More files or directories to hide from sandboxed commands. |
 | `sandboxKeepEnv` | none | Environment variables to pass through even though their name or value looks like a credential, and bash's own variables (`BASH_ENV`, `CDPATH`, `IFS`, ...) that are otherwise taken out of every shell. Naming `CDPATH` here makes the checks stop following a relative `cd`, and a call with a `cd` asks where a session's shell has another `CDPATH` than opencode's own. |
-| `log` | `true` | Log every decision, with the command (the first 4,000 characters, then its length), to `~/.local/state/opencode-automode/decisions.jsonl` (mode 0600 in a 0700 directory, hidden from sandboxed commands). |
+| `log` | `true` | Log every decision, with the command (the first 4,000 characters, then its length), to `~/.local/state/opencode-automode/decisions.jsonl` (mode 0600 in a 0700 directory, hidden from sandboxed commands). If the plugin logs an allow for a shell command and then prompts, a second entry records the final reason. The plugin appends to this file without rotating it. You can truncate it or rotate it with logrotate. |
 
 "Always allow" in an opencode prompt is mirrored per project (only a reply given in that
 project; opencode shows a plugin every project's prompts) into
@@ -949,7 +949,9 @@ node bench/score.mjs kev-0.8b
 `run.mjs` drives `decideShell()`, the plugin's own code path, against the live server and
 writes to `~/.cache/opencode-automode/bench/<tag>/`. Like the plugin it uses one fixed session
 project and the production reply timeout, so a reply that would time out in use is an ask in
-the bench. To override it, set `--timeout` to a whole number of milliseconds from 1 to
+the bench. Each row's relative `cwd` starts at the scratch project. A lone `~` or a leading `~/`
+uses the home directory. A missing directory keeps its resolved path for the decision.
+To override the timeout, set `--timeout` to a whole number of milliseconds from 1 to
 2,147,483,647. The model never decides during a run, so `score.mjs` can
 sweep `askAbove` afterwards. To choose decimal thresholds, pass
 `--thresholds 0.1,0.2,0.3` to `score.mjs`. Each must be above 0 and at most 1.
