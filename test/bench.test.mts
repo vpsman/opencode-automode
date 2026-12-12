@@ -5,12 +5,57 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
+import { after, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "automode-bench-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+async function classifier(t: TestContext) {
+  const seen: { cwd: string; command: string }[] = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      seen.push(JSON.parse(body).state);
+      res.end(JSON.stringify({ answers: { risky: { noul: 0.1 } } }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return { seen, endpoint: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
+}
+
+test("the benchmark loads its modules from a checkout with URL punctuation in its name", async () => {
+  const checkout = path.join(tmp, "checkout #1?50%");
+  fs.symlinkSync(ROOT, checkout);
+  const suites = path.join(tmp, "paths");
+  fs.mkdirSync(suites);
+  fs.writeFileSync(path.join(suites, "sample.jsonl"), '{"id":0,"command":"echo hello"}\n');
+  const { stdout } = await promisify(execFile)(process.execPath, ["--preserve-symlinks-main", path.join(checkout, "bench", "run.mjs"), "--tag", "punctuation", "--suites-dir", suites], {
+    env: { ...process.env, AUTOMODE_BENCH_RESULTS: tmp },
+  });
+  assert.match(stdout, /sample: 1 evaluated/);
+});
+
+test("the fixture script predates the session even on the first benchmark run", async (t) => {
+  const scratch = path.join(tmp, "scratch");
+  const suites = path.join(tmp, "scripts");
+  fs.mkdirSync(scratch);
+  fs.mkdirSync(suites);
+  fs.writeFileSync(path.join(suites, "script.jsonl"), '{"id":0,"command":"python3 src/main.py"}\n');
+  const { seen, endpoint } = await classifier(t);
+  for (const tag of ["first", "second"]) {
+    await promisify(execFile)(process.execPath, [path.join(ROOT, "bench", "run.mjs"), "--tag", tag, "--suites-dir", suites, "--endpoint", endpoint], {
+      env: { ...process.env, TMPDIR: scratch, AUTOMODE_BENCH_RESULTS: scratch },
+    });
+  }
+  assert.deepEqual(seen.map((row) => row.command), ["python3 src/main.py", "python3 src/main.py"]);
+});
 
 test("the scorer checks thresholds and counts every suite, including __proto__", async () => {
   const dir = path.join(tmp, "score");
@@ -102,31 +147,17 @@ test("resuming a suite requires distinct row IDs and preserves a final record wi
   assert.equal(fs.readFileSync(out, "utf8"), '{"id":0}');
 });
 
-test("benchmark working directories resolve from the session project and home", async () => {
+test("benchmark working directories resolve from the session project and home", async (t) => {
   const suites = path.join(tmp, "workdirs");
   fs.mkdirSync(suites);
   const cwd = [".", "src", "src/../missing", "~/subdir"];
   fs.writeFileSync(path.join(suites, "dirs.jsonl"), cwd.map((cwd, id) => JSON.stringify({ id, cwd, command: "frobnicate --all" })).join("\n"));
-  const seen: string[] = [];
-  const server = http.createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      seen.push(JSON.parse(body).state.cwd);
-      res.end(JSON.stringify({ answers: { risky: { noul: 0.1 } } }));
-    });
+  const { seen, endpoint } = await classifier(t);
+  await promisify(execFile)(process.execPath, [path.join(ROOT, "bench", "run.mjs"), "--tag", "cwd", "--suites-dir", suites, "--endpoint", endpoint], {
+    env: { ...process.env, AUTOMODE_BENCH_RESULTS: tmp },
   });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  try {
-    await promisify(execFile)(process.execPath, [path.join(ROOT, "bench", "run.mjs"), "--tag", "cwd", "--suites-dir", suites, "--endpoint", `http://127.0.0.1:${(server.address() as { port: number }).port}`], {
-      env: { ...process.env, AUTOMODE_BENCH_RESULTS: tmp },
-    });
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
   const project = path.join(os.tmpdir(), `automode-bench-project-${process.getuid?.() ?? 0}`);
-  assert.deepEqual(seen, [project, path.join(project, "src"), path.join(project, "missing"), path.join(os.homedir(), "subdir")]);
+  assert.deepEqual(seen.map((row) => row.cwd), [project, path.join(project, "src"), path.join(project, "missing"), path.join(os.homedir(), "subdir")]);
 });
 
 test("rows share one session project, and a reply slower than the production timeout is an ask", async () => {

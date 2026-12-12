@@ -441,7 +441,7 @@ export const walkCount = new Map<string, number>();
 function scanRoot(root: string, skip: Set<string>, secrets: boolean, limits: ScanLimits): Found {
   walkCount.set(root, (walkCount.get(root) ?? 0) + 1);
   const found = emptyFound();
-  const started = Date.now();
+  const started = performance.now();
   let entries = 0;
   let stopped = false;
   // Git directories found outside any other: bare repositories, and the git directories of
@@ -481,7 +481,7 @@ function scanRoot(root: string, skip: Set<string>, secrets: boolean, limits: Sca
     }
     entries += list.length;
     if (namesLost(dir, list.map((e) => e.name))) found.problems.push(`${dir} holds a name that is not UTF-8, which the scan cannot follow, so what is in it cannot be protected`);
-    if (entries > limits.entries || Date.now() - started > limits.ms) {
+    if (entries > limits.entries || performance.now() - started > limits.ms) {
       stopped = true;
       found.problems.push(`the scan of ${root} stopped after ${entries} entries (limit ${limits.entries} entries, ${limits.ms} ms); what lies beyond is not protected`);
       return;

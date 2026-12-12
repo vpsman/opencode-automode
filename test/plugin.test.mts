@@ -442,6 +442,20 @@ describe("K1: one shell tool call", () => {
     assert.equal(permission.effect, "allow", permission.message);
   });
 
+  test("the decision log measures elapsed time across wall clock changes", async (t) => {
+    const host = await start({ classifier: { endpoint: "http://localhost" } });
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    t.mock.method(globalThis, "fetch", async () => {
+      now -= 60_000;
+      return Response.json({ answers: { risky: { noul: 0.9 } } });
+    });
+    await call(host, "frobnicate --all");
+    const entry = lastDecision();
+    assert.equal(entry.by, "model");
+    assert.ok(entry.ms >= 0, JSON.stringify(entry));
+    assert.ok(entry.totalMs >= entry.ms, JSON.stringify(entry));
+  });
   test("model errors ask", async () => {
     const host = await start({ classifier: { endpoint: "http://127.0.0.1:9", timeoutMs: 500 } });
     const { permission } = await call(host, "frobnicate --all");
@@ -580,6 +594,17 @@ describe("K1: edit and read only tighten", () => {
 
 describe("H5: scheduled checks", () => {
   const unattended = (run: string) => ({ sessionID: "s1", action: "shell", resources: [run], metadata: { schedule: "nightly", mode: "if", unattended: true, run }, effect: "allow" }) as any;
+  test("scheduled and unseen commands stay clipped in the log", async () => {
+    const host = await start();
+    const run = "echo " + "x".repeat(4_000) + " tail-marker";
+    for (const event of [unattended(run), { sessionID: "s1", action: "shell", resources: [run], effect: "allow" }]) {
+      await host.permission(event);
+      const entry = lastDecision();
+      assert.equal(entry[event.metadata ? "schedule" : "unseen"], true);
+      assert.equal(entry.command, run.slice(0, 4_000) + ` ... (${run.length} chars)`);
+      assert.doesNotMatch(JSON.stringify(entry), /tail-marker/);
+    }
+  });
   test("a schedule's approval is judged whoever created the schedule, and at most asks", async () => {
     const host = await start();
     const harmless = unattended("ls");
@@ -771,7 +796,7 @@ describe("D2/H3: settings", () => {
   test("H6: an empty XDG variable counts as unset", () => {
     const cwd = fs.mkdtempSync(path.join(tmp, "cwd-"));
     const code = `
-      const plugin = (await import(${JSON.stringify(path.join(ROOT, "index.ts"))})).default;
+      const plugin = (await import(${JSON.stringify(import.meta.resolve("../index.ts"))})).default;
       const hooks = {};
       const hook = () => ({ hook: async (n, fn) => ((hooks[n] = fn), { dispose: async () => {} }) });
       const dispose = await plugin.setup({ options: undefined, location: { directory: ${JSON.stringify(project)} }, tool: hook("tool"), shell: hook("shell"), permission: hook("permission"),

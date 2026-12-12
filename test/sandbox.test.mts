@@ -30,6 +30,14 @@ const abi = Number(/ABI (\d+)/.exec(execFileSync(path.join(ROOT, "sandbox", "loc
 
 assert.ok(process.env.GIT_CONFIG_GLOBAL?.startsWith(home) && !home.startsWith("/tmp"), "run through `npm test` (test/run.mjs), which supplies a throwaway $HOME");
 
+test("the scan time limit ignores jumps in the wall clock", (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => (now += 60_000));
+  const dir = fs.mkdtempSync(path.join(tmp, "clock-"));
+  const scan = new sandbox.Scan([], { entries: 10_000, ms: 1_000 });
+  assert.deepEqual(scan.walk(dir, new Set(), false).problems, []);
+});
+
 interface RunOptions {
   input?: string;
   extraFds?: number[];

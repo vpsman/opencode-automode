@@ -63,8 +63,9 @@ export async function scoreCommand(
   state: { tool: string; cwd: string; command: string },
   signal?: AbortSignal,
 ): Promise<Scored> {
-  const started = Date.now();
-  const failed = (error: string): Scored => ({ error, ms: Date.now() - started });
+  const started = performance.now();
+  const elapsed = () => Math.round(performance.now() - started);
+  const failed = (error: string): Scored => ({ error, ms: elapsed() });
   // (AbortSignal.timeout takes up to 2^31 - 1 ms, round 34.)
   if (!Number.isInteger(config.timeoutMs) || config.timeoutMs <= 0 || config.timeoutMs > 2_147_483_647) return failed("classifier.timeoutMs is not a whole number of milliseconds the timer can hold");
   const timeout = AbortSignal.timeout(config.timeoutMs);
@@ -90,7 +91,7 @@ export async function scoreCommand(
     const score = json?.answers?.risky?.noul;
     // A probability. Anything else (a string, NaN, -1, 7) is not an answer.
     if (typeof score !== "number" || !(score >= 0 && score <= 1)) return failed("no risky.noul between 0 and 1 in the answer");
-    return { score, ms: Date.now() - started };
+    return { score, ms: elapsed() };
   } catch (e) {
     return failed(timeout.aborted ? `timed out after ${config.timeoutMs} ms` : (e as Error).message);
   }

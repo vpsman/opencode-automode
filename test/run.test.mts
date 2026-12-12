@@ -42,10 +42,13 @@ test("a single worker isolates files and passes separate option values to each r
   `);
   const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: dir, AUTOMODE_TEST_BASE: dir, AUTOMODE_TEST_JOBS: "1" };
   delete env.NODE_TEST_CONTEXT;
-  const result = spawnSync(process.execPath, [path.join(import.meta.dirname, "run.mjs"), "--test-name-pattern", "selected", "--test-reporter=spec", "--test-reporter-destination=stderr", ...files], { env, encoding: "utf8", timeout: 30_000 });
+  const clock = path.join(dir, "clock.mjs");
+  fs.writeFileSync(clock, "let now = Date.now(); Date.now = () => (now -= 60_000);");
+  const result = spawnSync(process.execPath, ["--import", pathToFileURL(clock).href, path.join(import.meta.dirname, "run.mjs"), "--test-name-pattern", "selected", "--test-reporter=spec", "--test-reporter-destination=stderr", ...files], { env, encoding: "utf8", timeout: 30_000 });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /── all 2 files, 1 at a time/);
   assert.match(result.stdout, /ℹ pass 2/);
+  assert.match(result.stdout, /^ℹ duration_ms \d+$/m);
   assert.doesNotMatch(result.stdout, /selected/);
   assert.equal(result.stderr.match(/✔ selected/g)?.length, 2);
 });

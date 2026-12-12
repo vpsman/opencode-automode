@@ -64,6 +64,18 @@ describe("scoreCommand", () => {
     const r = await withServer(0, (_req, res) => ((res.statusCode = 503), res.end("loading model")), score);
     assert.match((r as { error: string }).error, /HTTP 503: loading model/);
   });
+  test("model timings stay nonnegative if the wall clock moves backwards during a reply", async (t) => {
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    for (const status of [200, 503]) {
+      const r = await withServer(0, (_req, res) => {
+        now -= 60_000;
+        res.writeHead(status).end(JSON.stringify({ answers: { risky: { noul: 0.1 } } }));
+      }, score);
+      assert.equal("score" in r, status === 200);
+      assert.ok(r.ms >= 0, JSON.stringify(r));
+    }
+  });
   test("an answer that is not JSON, or has no score, is an error", async () => {
     assert.ok("error" in (await withServer(0, (_req, res) => res.end("<html>"), score)));
     assert.ok("error" in (await withServer(0, json({ answers: {} }), score)));
