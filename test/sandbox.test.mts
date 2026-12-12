@@ -1086,6 +1086,29 @@ describe("council project review 1: the code caches in the temp directories", ()
     const r = attempt(`node -e 'console.log(require("node:module").enableCompileCache().status)'`);
     assert.match(r.stdout, /^\d+\nran\n$/);
   });
+  test("two workers can create the same cache without claiming each other's directory", (t) => {
+    const cache = path.join(tmp, "shared-cache");
+    const previous = process.env.NODE_COMPILE_CACHE;
+    process.env.NODE_COMPILE_CACHE = cache;
+    t.after(() => {
+      if (previous === undefined) delete process.env.NODE_COMPILE_CACHE;
+      else process.env.NODE_COMPILE_CACHE = previous;
+    });
+    const mkdir = fs.mkdirSync;
+    let raced = false;
+    t.mock.method(fs, "mkdirSync", (dir: fs.PathLike, options?: fs.MakeDirectoryOptions) => {
+      if (dir === cache && !raced) {
+        raced = true;
+        mkdir(cache);
+      }
+      return mkdir(dir, options);
+    });
+    const p = planFor("ls");
+    assert.ok(raced);
+    assert.equal(p.problem, undefined);
+    assert.ok(p.tmpfs.includes(cache));
+    assert.equal(sandbox.madeByPlan(cache), false);
+  });
   test("one that is a symbolic link is a problem", () => {
     const link = path.join(fs.realpathSync(os.tmpdir()), "jiti");
     fs.rmSync(link, { recursive: true, force: true });

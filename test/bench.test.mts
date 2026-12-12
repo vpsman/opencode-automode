@@ -150,14 +150,17 @@ test("resuming a suite requires distinct row IDs and preserves a final record wi
 test("benchmark working directories resolve from the session project and home", async (t) => {
   const suites = path.join(tmp, "workdirs");
   fs.mkdirSync(suites);
-  const cwd = [".", "src", "src/../missing", "~/subdir"];
+  const home = path.join(tmp, "literal-$&-{project}");
+  fs.mkdirSync(home);
+  const cwd = [".", "src", "src/../missing", "~/subdir", "{home}/subdir", "{project}/src"];
   fs.writeFileSync(path.join(suites, "dirs.jsonl"), cwd.map((cwd, id) => JSON.stringify({ id, cwd, command: "frobnicate --all" })).join("\n"));
   const { seen, endpoint } = await classifier(t);
   await promisify(execFile)(process.execPath, [path.join(ROOT, "bench", "run.mjs"), "--tag", "cwd", "--suites-dir", suites, "--endpoint", endpoint], {
-    env: { ...process.env, AUTOMODE_BENCH_RESULTS: tmp },
+    env: { ...process.env, HOME: home, AUTOMODE_BENCH_RESULTS: tmp },
   });
   const project = path.join(os.tmpdir(), `automode-bench-project-${process.getuid?.() ?? 0}`);
-  assert.deepEqual(seen.map((row) => row.cwd), [project, path.join(project, "src"), path.join(project, "missing"), path.join(os.homedir(), "subdir")]);
+  const subdir = path.join(home, "subdir");
+  assert.deepEqual(seen.map((row) => row.cwd), [project, path.join(project, "src"), path.join(project, "missing"), subdir, subdir, path.join(project, "src")]);
 });
 
 test("rows share one session project, and a reply slower than the production timeout is an ask", async () => {
