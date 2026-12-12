@@ -74,9 +74,55 @@ function world() {
 }
 
 // Options for node's test runner (`--test-name-pattern=…`) go to every file's run.
-const options = process.argv.slice(2).filter((a) => a.startsWith("-"));
-const given = process.argv.slice(2).filter((a) => !a.startsWith("-"));
-const files = given.length ? given : fs.readdirSync(path.join(root, "test")).filter((f) => f.endsWith(".test.mts")).sort().map((f) => path.join("test", f));
+const options = [];
+const given = [];
+let shard;
+const takesValue = new Set([
+  "--import", "--require", "--env-file", "--env-file-if-exists", "--conditions", "--loader", "--experimental-loader", "--disable-warning",
+  "--test-name-pattern", "--test-skip-pattern", "--test-reporter", "--test-reporter-destination",
+  "--test-timeout", "--test-shard", "--test-isolation", "--experimental-test-isolation",
+  "--test-coverage-branches", "--test-coverage-exclude", "--test-coverage-functions",
+  "--test-coverage-include", "--test-coverage-lines", "--test-global-setup", "--test-random-seed",
+  "--test-rerun-failures", "--experimental-test-tag-filter", "--test-concurrency",
+]);
+for (let i = 2; i < process.argv.length; i++) {
+  let arg = process.argv[i];
+  if (arg === "--") {
+    given.push(...process.argv.slice(i + 1));
+    break;
+  }
+  if (arg === "-r") arg = "--require";
+  if (arg === "-C") arg = "--conditions";
+  if (takesValue.has(arg)) {
+    const value = process.argv[++i];
+    if (value === undefined || value.startsWith("--")) throw new Error(`Missing value for ${arg}. Use ${arg}=VALUE`);
+    arg += `=${value}`;
+  }
+  if (arg.startsWith("--test-shard=")) {
+    if (shard) throw new Error("Specify --test-shard only once");
+    const value = arg.slice("--test-shard=".length);
+    const [index, total] = value.split("/").map(Number);
+    if (!/^[1-9]\d*\/[1-9]\d*$/.test(value) || !Number.isSafeInteger(total) || index > total) throw new Error("Expected --test-shard=index/total with 1 <= index <= total");
+    shard = { index, total };
+  } else if (arg.startsWith("-")) options.push(arg);
+  else given.push(arg);
+}
+const all = given.length ? given : fs.readdirSync(path.join(root, "test")).filter((f) => f.endsWith(".test.mts")).sort().map((f) => path.join("test", f));
+// Each worker only sees one file. Shard the full list here and never open a shared report for writing in multiple workers.
+const files = shard ? all.filter((_, i) => i % shard.total === shard.index - 1) : all;
+if (!files.length && shard) {
+  console.log(`No test files in shard ${shard.index}/${shard.total}`);
+  process.exit(0);
+}
+if (!files.length) throw new Error("No test files selected");
+if (files.length > 1) {
+  for (const arg of options) {
+    if (arg.startsWith("--test-reporter-destination=") && !/^--test-reporter-destination=(stdout|stderr)$/.test(arg)) {
+      throw new Error("For multiple files, use stdout or stderr as the reporter destination, or redirect the runner's output");
+    }
+    if (arg.startsWith("--test-rerun-failures=")) throw new Error("--test-rerun-failures requires a single test file");
+  }
+}
 const jobs = Math.max(1, Number(process.env.AUTOMODE_TEST_JOBS) || Math.min(8, Math.floor((os.availableParallelism?.() ?? os.cpus().length) / 2)));
 
 // Keep workers in the foreground group so a group signal also reaches their children.
@@ -91,28 +137,30 @@ function interrupt(signal) {
 process.on("SIGINT", interrupt);
 process.on("SIGTERM", interrupt);
 
-// One file (or, with one job, all of them in one process as before).
-function run(names, live) {
+// Give each file a fresh world even when only one worker is available.
+function run(file, live) {
   return new Promise((resolve) => {
     const { env, done } = world();
-    const child = spawn(process.execPath, ["--test", "--test-concurrency=1", ...options, ...names], { cwd: root, env, stdio: live ? "inherit" : ["ignore", "pipe", "pipe"] });
+    // Keep an option with a missing value from consuming the filename and starting automatic test discovery.
+    const child = spawn(process.execPath, ["--test", "--test-concurrency=1", ...options, "--", file], { cwd: root, env, stdio: live ? "inherit" : ["ignore", "pipe", "pipe"] });
     active.add(child);
     let out = "";
+    let err = "";
     if (!live) {
       child.stdout.setEncoding("utf8").on("data", (s) => (out += s));
-      child.stderr.setEncoding("utf8").on("data", (s) => (out += s));
+      child.stderr.setEncoding("utf8").on("data", (s) => (err += s));
     }
     child.on("close", (code, signal) => {
       active.delete(child);
       done();
-      resolve({ status: code ?? 1, signal, out });
+      resolve({ status: code ?? 1, signal, out, err });
     });
   });
 }
 
 let status = 0;
-if (jobs === 1 || files.length === 1) {
-  const r = await run(files, true);
+if (files.length === 1) {
+  const r = await run(files[0], true);
   status = r.status;
   if (interrupted) process.stdout.write("\nTest run interrupted.\n");
 } else {
@@ -124,11 +172,12 @@ if (jobs === 1 || files.length === 1) {
   await Promise.all(
     Array.from({ length: Math.min(jobs, files.length) }, async () => {
       for (let file = queue.shift(); !interrupted && file !== undefined; file = queue.shift()) {
-        const r = await run([file], false);
+        const r = await run(file, false);
         process.stdout.write(`\n▶▶ ${file}\n${r.out}`);
+        if (r.err) process.stderr.write(r.err);
         // Node's spec and TAP reporters prefix the same totals with ℹ and # respectively.
         const totals = new Map();
-        for (const [, key, n] of stripVTControlCharacters(r.out).matchAll(/^[ℹ#] (\w+) (\d+)$/gm)) totals.set(key, Number(n));
+        for (const [, key, n] of stripVTControlCharacters(r.out + "\n" + r.err).matchAll(/^[ℹ#] (\w+) (\d+)$/gm)) totals.set(key, Number(n));
         for (const key of Object.keys(counts)) {
           if (totals.has(key)) counts[key] += totals.get(key);
           else complete = false;

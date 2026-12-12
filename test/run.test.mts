@@ -27,6 +27,53 @@ test("the parallel runner totals TAP and coloured spec output and keeps failures
   }
 });
 
+test("a single worker isolates files and passes separate option values to each run", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "serial-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const files = ["a", "b"].map((name) => path.join(dir, name + ".mjs"));
+  for (const file of files) fs.writeFileSync(file, `
+    import test from "node:test";
+    import fs from "node:fs";
+    test("selected", () => {
+      for (const dir of [process.env.HOME, process.env.TMPDIR]) fs.writeFileSync(dir + "/marker", "", { flag: "wx" });
+    });
+    test("excluded", () => { throw Error("filter lost"); });
+  `);
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: dir, AUTOMODE_TEST_BASE: dir, AUTOMODE_TEST_JOBS: "1" };
+  delete env.NODE_TEST_CONTEXT;
+  const result = spawnSync(process.execPath, [path.join(import.meta.dirname, "run.mjs"), "--test-name-pattern", "selected", "--test-reporter=spec", "--test-reporter-destination=stderr", ...files], { env, encoding: "utf8", timeout: 30_000 });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /── all 2 files, 1 at a time/);
+  assert.match(result.stdout, /ℹ pass 2/);
+  assert.doesNotMatch(result.stdout, /selected/);
+  assert.equal(result.stderr.match(/✔ selected/g)?.length, 2);
+});
+
+test("sharding selects files once and multi-file runs keep report files intact", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shard-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const files = ["a", "b", "c", "d"].map((name) => path.join(dir, name + ".mjs"));
+  for (const file of files) fs.writeFileSync(file, 'import test from "node:test"; test("selected", () => {});');
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: dir, AUTOMODE_TEST_BASE: dir, AUTOMODE_TEST_JOBS: "2" };
+  delete env.NODE_TEST_CONTEXT;
+  const run = (...args: string[]) => spawnSync(process.execPath, [path.join(import.meta.dirname, "run.mjs"), ...args], { env, encoding: "utf8", timeout: 30_000 });
+  const shard = run("--test-shard", "2/2", ...files);
+  assert.equal(shard.status, 0, shard.stderr);
+  assert.match(shard.stdout, /ℹ pass 2/);
+  assert.deepEqual(files.filter((file) => shard.stdout.includes(file)), [files[1], files[3]]);
+  assert.notEqual(run("--test-shard=3/2", ...files).status, 0);
+  const empty = run("--test-shard=5/5", ...files);
+  assert.equal(empty.status, 0);
+  assert.match(empty.stdout, /No test files in shard 5\/5/);
+  const report = path.join(dir, "report.txt");
+  fs.writeFileSync(report, "previous report");
+  const args = ["--test-reporter=spec", "--test-reporter-destination", report];
+  assert.notEqual(run(...args, ...files).status, 0);
+  assert.equal(fs.readFileSync(report, "utf8"), "previous report");
+  assert.equal(run(...args, files[0]).status, 0);
+  assert.match(fs.readFileSync(report, "utf8"), /selected/);
+});
+
 test("one cleanup failure reports the path, fails the run and leaves other cleanup intact", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
