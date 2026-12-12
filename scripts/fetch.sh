@@ -9,6 +9,7 @@
 #   scripts/fetch.sh --4b     also Kev-4B (4.5 GB, for benchmarking; slower, not more accurate)
 set -eu
 HOME_DIR=${OPENCODE_AUTOMODE_HOME:-$HOME/.local/share/opencode-automode}
+case "$HOME_DIR" in /*) ;; *) HOME_DIR=$PWD/$HOME_DIR ;; esac
 LLAMA_BUILD=b12283
 LLAMA_SHA256=5f24a62b84a37c186efd1e3e1d77bfad3a1772d9aa35bfcc9e1572723d0c4faf
 
@@ -18,11 +19,22 @@ case "$(uname -s)-$(uname -m)" in
 esac
 
 mkdir -p "$HOME_DIR/llama" "$HOME_DIR/models"
-if [ ! -x "$HOME_DIR/llama/$LLAMA_BUILD/llama-$LLAMA_BUILD/llama-server" ]; then
+server="$HOME_DIR/llama/$LLAMA_BUILD/llama-$LLAMA_BUILD/llama-server"
+pending="$HOME_DIR/llama/$LLAMA_BUILD.incomplete"
+if [ -f "$pending" ] || [ ! -f "$server" ] || [ ! -x "$server" ]; then
   cd "$HOME_DIR/llama"
   curl -fsSL -o llama.tgz "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-ubuntu-x64.tar.gz"
   echo "$LLAMA_SHA256  llama.tgz" | sha256sum -c -
-  mkdir -p "$LLAMA_BUILD" && tar -xzf llama.tgz -C "$LLAMA_BUILD" && rm llama.tgz
+  # A failed extraction can leave an executable behind before its libraries are unpacked.
+  touch "$pending"
+  mkdir -p "$LLAMA_BUILD"
+  rm -f "$server"
+  tar -xzf llama.tgz -C "$LLAMA_BUILD"
+  if [ ! -f "$server" ] || [ ! -x "$server" ]; then
+    echo "fetch.sh: missing executable $server after extraction" >&2
+    exit 1
+  fi
+  rm llama.tgz "$pending"
 fi
 
 get() { # repo file sha256

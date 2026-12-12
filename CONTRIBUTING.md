@@ -27,7 +27,11 @@ npm test                 # uses a throwaway $HOME; needs no model
 `npm test` runs the test files in parallel: `AUTOMODE_TEST_JOBS` of them at a time (default
 half the processors, at most 8), each in a process of its own with its own throwaway home and
 temp directory. Each file's output is printed whole when it is over; the counts for the whole
-suite are the block after the line `── all N files, J at a time ──`. `AUTOMODE_TEST_JOBS=1`
+suite follow `── all N files, J at a time ──`. If any file lacks a complete spec or TAP
+summary because a worker crashed or the reporter omitted it, the runner prints
+`Test totals unavailable` and still reports failed files.
+On SIGINT or SIGTERM the runner stops scheduling tests, signals its workers and removes
+their throwaway directories as they exit. `AUTOMODE_TEST_JOBS=1`
 runs them one after another. Options such as `--test-name-pattern=...` go to every file's run.
 `TMPDIR` must be on the same file system as the test home (`~/.cache/automode-tests`, or
 `$AUTOMODE_TEST_BASE`); otherwise some of the `test/c-*.test.mts` tests fail with `EXDEV`

@@ -2619,6 +2619,27 @@ const filler = (dir: string) => {
   for (let i = 0; i < 6; i++) fs.writeFileSync(path.join(dir, `f${i}.txt`), "x\n");
 };
 
+test("direct calls without a shared scan use the session's scan limits", (t) => {
+  const dir = freshProject("scan-limits-");
+  const extra = fs.realpathSync(fs.mkdtempSync(path.join(tmp, "scan-extra-")));
+  filler(dir);
+  filler(extra);
+  const session = new SessionState(dir, undefined, { entries: 3, ms: 2500 });
+  t.after(() => decideModule.closeGitSnapshot(session));
+  // These helpers use the walk's paths internally. The decision reports its problems later.
+  const walk = t.mock.method(sandbox.Scan.prototype, "walk");
+  const check = (root: string, run: () => unknown) => {
+    walk.mock.resetCalls();
+    run();
+    const calls = walk.mock.calls.filter((c) => c.arguments[0] === root);
+    assert.ok(calls.length, `expected a walk of ${root}`);
+    for (const c of calls) assert.match(c.result!.problems.join("\n"), /limit 3 entries, 2500 ms/);
+  };
+  check(dir, () => projectRoots(session));
+  check(dir, () => decideModule.gitTampered(session));
+  check(extra, () => decideModule.sandboxBreaks("git diff --output=changes.txt", dir, session, [], [extra]));
+});
+
 // Round 3, finding 11: what discovery could not see binds the edit tool and the layout check as it
 // binds the sandbox's plan.
 describe("r3 11: a discovery problem makes an edit ask, as it makes a shell command ask", () => {

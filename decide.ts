@@ -54,7 +54,7 @@ import {
   GO_PLAIN_FLAG,
 } from "./rules.ts";
 import { scoreCommand, type ClassifierConfig } from "./kev.ts";
-import { TEMP_CODE_CACHES, dotGitTaken, pluginCanWrite, findGitEntries, gitPath, namesLost, gitArgs, Scan, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
+import { TEMP_CODE_CACHES, dotGitTaken, pluginCanWrite, discover, findGitEntries, gitPath, namesLost, gitArgs, Scan, type ScanLimits, gitEnv, gitReadsElsewhere, gitRun, inGitDir, located as followed, madeByPlan, pushHooksMissing, HOOK_MANAGER_FILES, OPENCODE_CONFIG_NAMES, OPENCODE_PROJECT_FILES, opencodeDirs, protectedPaths, realpath, safeGit, workTreeSubmodules } from "./sandbox.ts";
 import { canonical, type Printed } from "./canon.ts";
 import { PathWalkError, PWD_LEAD, fetchDestination, functionNames, pathFinds, pathHas, procRelative, runsItsWords, tempDirs, unseenWriter } from "./guard.ts";
 import { bentEnv, bentPath, gitOnlyReads, runsAnyProgram, runsProjectCode } from "./guard.ts";
@@ -488,7 +488,9 @@ export class SessionState {
   // Council project review 1, round 6: how many times the record grew, shared like it: a call
   // that runs programs of the project and was being decided while it grew asks.
   record = { writes: 0 };
-  constructor(project: string, id?: string) {
+  readonly scanLimits?: ScanLimits;
+  constructor(project: string, id?: string, scanLimits?: ScanLimits) {
+    this.scanLimits = scanLimits;
     this.project = realpath(project);
     const own = SessionState.moment();
     this.resumed = id !== undefined && fs.existsSync(momentFile(id));
@@ -1459,7 +1461,7 @@ function layoutChanges(session: SessionState, scan?: Scan): { replaced: Change[]
 // operation state that the git-only calls which ran do not leave (stateChanges).
 // Returns what was found, so the prompt can say it. The pause lasts until `resumeFile` is touched.
 // `scan`: the walks of the decision this check is part of (round 3, finding 40).
-export function gitTampered(session: SessionState, resumeFile?: string, scan?: Scan): string | undefined {
+export function gitTampered(session: SessionState, resumeFile?: string, scan: Scan = new Scan([], session.scanLimits)): string | undefined {
   const paused = session.tampered;
   let resumed = 0;
   if (paused) {
@@ -1803,7 +1805,7 @@ export function projectRoots(session: SessionState, scan?: Scan): string[] {
     session.roots = now.length ? now : [session.project];
     if (!session.roots.includes(session.project)) session.roots.push(session.project);
   }
-  if (!session.snapshot) session.snapshot = takeSnapshot(session.roots, session.project, scan);
+  if (!session.snapshot) session.snapshot = takeSnapshot(session.roots, session.project, scan ?? new Scan([], session.scanLimits));
   return session.roots;
 }
 
@@ -3002,7 +3004,7 @@ function submoduleDirs(dir: string, session: SessionState): { inModules: string[
     const topsOf = new Map<string, Set<string>>([...(session.snapshot?.tops ?? new Map<string, ReadonlySet<string>>())].map(([k, v]) => [k, new Set(v)]));
     const outsideRoots = tops.filter((t) => !(session.roots ?? []).some((root) => within(t, realpath(root))));
     if (outsideRoots.length) {
-      const seen = findGitEntries(outsideRoots);
+      const seen = discover(outsideRoots, { scan: new Scan([], session.scanLimits) });
       if (seen.problems.length) return undefined;
       for (const gitDir of seen.gitDirs) candidates.add(gitDir);
       for (const [gitDir, own] of seen.tops) topsOf.set(gitDir, new Set([...(topsOf.get(gitDir) ?? []), ...own]));
@@ -3739,7 +3741,7 @@ function heldRewritten(c: { sub: string; rest: string[]; dir: string }, held: ()
 // directories (the allowed paths and `sandboxWritable`), for the checks that ask whether git
 // could write a git directory. `allowedPaths` and `scan`: for what the sandbox keeps read-only
 // (protectedPaths).
-export function sandboxBreaks(command: string, cwd: string, session: SessionState, writable: string[] = [], allowedPaths: string[] = [], scan?: Scan): string | undefined {
+export function sandboxBreaks(command: string, cwd: string, session: SessionState, writable: string[] = [], allowedPaths: string[] = [], scan: Scan = new Scan(allowedPaths, session.scanLimits)): string | undefined {
   // Each git call with the repository it names (round 4, finding 12): the directory its command
   // runs in (a plain `cd` followed) and then its `-C` words. Where that cannot be told the
   // project stands in, as before.
@@ -5654,7 +5656,7 @@ const makesLink = (argv: string[]) =>
   (argv.some((a) => path.basename(a) === "cp") && argv.some((a) => (/^-[a-zA-Z]+$/.test(a) && /[sldPrRa]/.test(a)) || /^--(sy|li|no-d|ar|pr|re)/.test(a))) ||
   // (Round 26, Opus: rsync copies a link as a link with -a, -l or --links.)
   (argv.some((a) => path.basename(a) === "rsync") && argv.some((a) => (/^-[a-zA-Z0-9]+$/.test(a) && /[al]/.test(a)) || /^--(archive|links)$/.test(a)));
-export async function decideShell(guard: Guard, session: SessionState, cwd: string, command: string, signal?: AbortSignal, scan: Scan = new Scan(guard.allowedPaths)): Promise<Decision> {
+export async function decideShell(guard: Guard, session: SessionState, cwd: string, command: string, signal?: AbortSignal, scan: Scan = new Scan(guard.allowedPaths, session.scanLimits)): Promise<Decision> {
   try {
   projectRoots(session, scan); // takes the git snapshot first (all git calls here run with fsmonitor and hooks off)
   const tampered = gitTampered(session, guard.resumeFile, scan);
@@ -6779,7 +6781,7 @@ export function decideFile(guard: Guard, session: SessionState, cwd: string, tar
   const moved = process.env.NODE_COMPILE_CACHE;
   if ([...caches, ...(moved && path.isAbsolute(moved) ? [realish(moved)] : [])].some((c) => within(at, c))) return withApproval(session, extraOf(guard), askBy(`edit inside ${at}, a cache of code that node runs later outside the sandbox`));
   // One walk of each root for this edit (round 3, finding 40).
-  const scan = new Scan(guard.allowedPaths);
+  const scan = new Scan(guard.allowedPaths, session.scanLimits);
   projectRoots(session, scan);
   const scope = scopeFor(guard, session, cwd);
   const verdict = fileVerdict("write", target, scope);

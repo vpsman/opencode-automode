@@ -8,7 +8,7 @@ import path from "node:path";
 import { compilePattern, isRootLike, realish, type Action } from "./rules.ts";
 import { DEFAULT_CLASSIFIER, type ClassifierConfig } from "./kev.ts";
 import { DEFAULT_ASK } from "./decide.ts";
-import { DEFAULT_CACHE_DIRS, limits as SCAN_LIMITS } from "./sandbox.ts";
+import { DEFAULT_CACHE_DIRS, DEFAULT_SCAN_LIMITS } from "./sandbox.ts";
 
 export interface Config {
   enabled: boolean;
@@ -57,7 +57,7 @@ export const defaults = (): Config => ({
   sandboxHidePaths: [],
   sandboxKeepEnv: [],
   log: true,
-  scanLimits: { entries: SCAN_LIMITS.entries, ms: SCAN_LIMITS.ms },
+  scanLimits: { ...DEFAULT_SCAN_LIMITS },
 });
 
 // The settings in `raw` applied over `config`; every problem found is added to `problems`.

@@ -1,4 +1,4 @@
-# opencode-automode: deferred council items (project reviews 5, 6 and 7)
+# opencode-automode: deferred council items and review history
 
 Items the review 5 and 6 councils raised that were left for later sessions: hard to close
 precisely, non-blocking by CONTRIBUTING.md "Reviewing the rules", or over-asks worth relief. Each
