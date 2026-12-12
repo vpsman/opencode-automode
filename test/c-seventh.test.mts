@@ -534,10 +534,8 @@ test("round 48: a later check moves a new .hg link itself, leaving its target in
 
 test("round 50: one bad descriptor does not prevent the rest of the watch closing", () =>
   fixture((r) => {
-    const first = fs.openSync(r, "r");
     const second = fs.openSync(r, "r");
-    const watch = new Map([["first", first], ["second", second]]);
-    fs.closeSync(first);
+    const watch = new Map([["invalid", -1], ["second", second]]);
     d.closeHgWatch(watch);
     assert.equal(watch.size, 0);
     assert.throws(() => fs.fstatSync(second), { code: "EBADF" });

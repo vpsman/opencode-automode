@@ -565,12 +565,15 @@ export default Plugin.define({
     };
     let retirement: NodeJS.Timeout | undefined;
     let delay = 1000;
+    const resetBackoff = () => {
+      clearTimeout(retirement);
+      retirement = undefined;
+      delay = 1000;
+    };
     const scheduleRetirement = () => {
       const pending = [...live].some((c) => c.ended !== undefined && c.hgWatch?.size);
       if (!pending || stop.signal.aborted) {
-        clearTimeout(retirement);
-        retirement = undefined;
-        delay = 1000;
+        resetBackoff();
       } else if (!retirement) {
         retirement = setTimeout(() => {
           retirement = undefined;
@@ -582,15 +585,15 @@ export default Plugin.define({
     };
     // A background job can outlive its tool call. Neither a timer error nor a
     // failed exit check should stop the host from handling subsequent events.
-    const backgroundSweep = () => {
+    const backgroundSweep = (completed?: Call) => {
       try {
-        sweep();
+        sweep(completed);
       } catch (e) {
         console.error(`[opencode-automode] background completion check: ${(e as Error).message}`);
         scheduleRetirement();
       }
     };
-    const sweep = () => {
+    const sweep = (completed?: Call) => {
       let procs: Set<string> | undefined | null = null;
       const running = (c: Call) => {
         if (procs === null) procs = runningTokens();
@@ -603,15 +606,14 @@ export default Plugin.define({
         if (!alive) finish(c);
       }
       scheduleRetirement();
+      // Both completion paths check before returning. If a job is still running
+      // this is an interim check. Otherwise finish has already closed the watch.
+      if (completed) checkHg(completed);
     };
     const toolEnded = (call: Call) => {
       call.settled = true;
       call.ended = Date.now();
-      if (call.hgWatch && delay > 1000) {
-        clearTimeout(retirement);
-        retirement = undefined;
-        delay = 1000;
-      }
+      if (call.hgWatch && delay > 1000) resetBackoff();
     };
     // New-repository windows that are open: an approved command may be creating one.
     const windows = () => [...sessions.values()].flatMap((x) => x.expecting).filter((e) => Date.now() - e.at < EXPECT_MS);
@@ -888,10 +890,7 @@ export default Plugin.define({
         const planted = quarantineGitFiles(session(call.sessionID), sessions.values(), call.gitCall);
         if (planted) pauseAll(planted, session(call.sessionID));
       }
-      // finish checks and closes the watch for a completed call. A background call
-      // gets an interim check now and a final one when the last process exits.
-      sweep();
-      checkHg(call);
+      sweep(call);
     });
 
     const shellHook = await ctx.shell.hook("create.before", (event) => {
@@ -1364,7 +1363,7 @@ export default Plugin.define({
             const call = calls.get(callKey(data.assistantMessageID, data.id));
             if (call?.hgWatch && call.ended === undefined && call.sessionID === data.sessionID) {
               toolEnded(call);
-              backgroundSweep();
+              backgroundSweep(call);
             }
             continue;
           }
@@ -1411,8 +1410,14 @@ export default Plugin.define({
 
     return async () => {
       stop.abort();
-      if (retirement) clearTimeout(retirement);
-      for (const c of live) checkHg(c, true);
+      resetBackoff();
+      for (const c of live) {
+        try {
+          checkHg(c, true);
+        } catch (e) {
+          console.error(`[opencode-automode] shutdown check failed: ${String(e)}`);
+        }
+      }
       if (shared) RECORDS.delete(shared);
       for (const s of sessions.values()) closeGitSnapshot(s);
       sessions.clear();

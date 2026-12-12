@@ -3169,6 +3169,32 @@ describe("r4 B10 (hooks)", () => {
       }
     });
   }
+  test("round 51: a terminal event checks .hg before a background job exits and again at retirement", async () => {
+    const host = await start({ useClassifier: false });
+    const sessionID = "r51-background";
+    const { id, permission, shell } = await call(host, "ls", { sessionID });
+    assert.equal(permission.effect, "allow", permission.message);
+    const child = spawn("sleep", ["30"], { env: shell.env, stdio: "ignore" });
+    const gone = new Promise((resolve) => child.once("exit", resolve));
+    const marker = path.join(project, ".hg");
+    try {
+      try {
+        fs.mkdirSync(marker);
+        await host.emit({ type: "session.tool.success", data: { sessionID, assistantMessageID: "m1", id } });
+        assert.equal(child.exitCode, null);
+        assert.equal(fs.existsSync(marker), false);
+        fs.mkdirSync(marker);
+      } finally {
+        child.kill();
+        await gone;
+      }
+      await host.emit({ type: "shell.exited", data: { id: "shell-id", status: "exited" } });
+      assert.equal(fs.existsSync(marker), false);
+      assert.equal(fs.readdirSync(project).filter((n) => n.startsWith("automode-quarantine-hg-")).length, 2);
+    } finally {
+      for (const name of fs.readdirSync(project)) if (name === ".hg" || name.startsWith("automode-quarantine-hg-")) fs.rmSync(path.join(project, name), { recursive: true });
+    }
+  });
   test("round 50: the idle check backs off for a long job and stops after exit", async () => {
     const host = await start({ useClassifier: false });
     const sessionID = "r50-long";
@@ -3192,13 +3218,18 @@ describe("r4 B10 (hooks)", () => {
         mock.timers.tick(1);
         assert.equal(scans, before + 1);
       }
-    } finally {
       child.kill();
       await gone;
+      mock.timers.tick(15000);
+      const afterExit = scans;
+      mock.timers.tick(30000);
+      assert.equal(scans, afterExit);
+    } finally {
       fs.readdirSync = read;
+      mock.timers.reset();
+      if (!child.killed) child.kill();
+      await gone;
     }
-    mock.timers.tick(15000);
-    mock.timers.reset();
     const marker = path.join(project, ".hg");
     fs.mkdirSync(marker);
     try {
