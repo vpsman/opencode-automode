@@ -358,7 +358,8 @@ export default Plugin.define({
     // (Round 27, Opus: and one that becomes a link to any other place, such as ~/.config, made
     // that place writable. Where each entry leads when the settings are read is kept, and every
     // allow waits while one leads anywhere else.)
-    const ledTo = new Map([...config.allowedPaths, ...config.sandboxWritable].map((p) => [p, realish(p)]));
+    const configuredWritable = [...config.allowedPaths, ...config.sandboxWritable];
+    const ledTo = new Map(configuredWritable.map((p) => [p, realish(p)]));
     const wideNow = (): string | undefined => {
       for (const [p, was] of ledTo) {
         const real = realish(p);
@@ -386,10 +387,15 @@ export default Plugin.define({
     // leaves out of its PATH (sandbox.ts, pluginPath).
     // (Council project review 10, round 23, Opus: each directory as configured and where it leads,
     // as for the project. The plan makes where it leads writable, and PATH may name that.)
-    const dropWritable = addPluginWritable((p) => {
-      const top = realpath(project);
-      return within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d) || within(p, realpath(d)));
-    });
+    // Keep configured names and their current destinations. Checks that know the
+    // session also cover its other checkouts. Temp directories are implicit for
+    // program lookup, but never a reason to rename a repository outside the project.
+    const writableDirs = (roots: string[] = []) => {
+      const dirs = [project, ...roots, ...configuredWritable];
+      return [...new Set([...dirs, ...dirs.map(realpath)])];
+    };
+    const under = (dirs: string[]) => (p: string) => dirs.some((dir) => within(p, dir));
+    const dropWritable = addPluginWritable((p) => under(writableDirs())(p));
 
     const sessions = new Map<string, SessionState>();
     let shared: Shared | undefined;
@@ -418,7 +424,7 @@ export default Plugin.define({
         // Round 2: a session an earlier process saw (opencode restarted) may have written
         // anywhere in the project then: the project is marked whole, as for an approved call
         // the checks could not read.
-        if (s.resumed) markEverywhere(s, [...config.allowedPaths, ...config.sandboxWritable]);
+        if (s.resumed) markEverywhere(s, configuredWritable);
         // Round 3: while another session is paused, a new one starts paused: its baseline would
         // be the tree with what the pause is about in it.
         const paused = [...sessions.values()].find((o) => o.tampered)?.tampered;
@@ -441,7 +447,7 @@ export default Plugin.define({
           if (typeof get !== "function") return;
           const s = session(id);
           if (s.resumed) return;
-          const mark = () => markEverywhere(s, [...config.allowedPaths, ...config.sandboxWritable]);
+          const mark = () => markEverywhere(s, configuredWritable);
           // (Round 25, Opus: a fork carries the conversation it was forked from as well.)
           const seen = new Set([id]);
           const queue = [id];
@@ -501,6 +507,7 @@ export default Plugin.define({
     const pauseAll = (reason: string, from: SessionState) => {
       for (const other of sessions.values()) other.tampered = { reason, at: Date.now(), named: from.tampered?.named, held: from.tampered?.held };
     };
+    const stop = new AbortController();
     const releaseHg = (call: Call) => {
       if (call.hgWatch) closeHgWatch(call.hgWatch);
       call.hgWatch = undefined;
@@ -510,7 +517,11 @@ export default Plugin.define({
       try {
         const owner = session(call.sessionID);
         const reason = quarantineHg(owner, call.hgWatch);
-        if (reason) pauseAll(reason, owner);
+        if (reason) {
+          pauseAll(reason, owner);
+          log(config, { sessionID: call.sessionID, action: "mercurial", reason });
+          if (stop.signal.aborted) console.error(`[opencode-automode] shutdown: ${reason}`);
+        }
       } finally {
         if (final) releaseHg(call);
       }
@@ -553,6 +564,32 @@ export default Plugin.define({
       }
     };
     let retirement: NodeJS.Timeout | undefined;
+    let delay = 1000;
+    const scheduleRetirement = () => {
+      const pending = [...live].some((c) => c.ended !== undefined && c.hgWatch?.size);
+      if (!pending || stop.signal.aborted) {
+        clearTimeout(retirement);
+        retirement = undefined;
+        delay = 1000;
+      } else if (!retirement) {
+        retirement = setTimeout(() => {
+          retirement = undefined;
+          delay = Math.min(delay * 2, 15_000);
+          backgroundSweep();
+        }, delay);
+        retirement.unref();
+      }
+    };
+    // A background job can outlive its tool call. Neither a timer error nor a
+    // failed exit check should stop the host from handling subsequent events.
+    const backgroundSweep = () => {
+      try {
+        sweep();
+      } catch (e) {
+        console.error(`[opencode-automode] background completion check: ${(e as Error).message}`);
+        scheduleRetirement();
+      }
+    };
     const sweep = () => {
       let procs: Set<string> | undefined | null = null;
       const running = (c: Call) => {
@@ -565,18 +602,15 @@ export default Plugin.define({
           : c.started !== undefined || Date.now() - c.at < NEVER_STARTED_MS || running(c));
         if (!alive) finish(c);
       }
-      // A background job can outlive its tool call. Normally shell.exited retires it.
-      // Recheck while idle too, in case the exit event was missed or a child lived on.
-      const pending = [...live].some((c) => c.ended !== undefined && c.hgWatch?.size);
-      if (pending && !retirement) {
-        retirement = setTimeout(() => {
-          retirement = undefined;
-          sweep();
-        }, 1000);
-        retirement.unref();
-      } else if (!pending && retirement) {
+      scheduleRetirement();
+    };
+    const toolEnded = (call: Call) => {
+      call.settled = true;
+      call.ended = Date.now();
+      if (call.hgWatch && delay > 1000) {
         clearTimeout(retirement);
         retirement = undefined;
+        delay = 1000;
       }
     };
     // New-repository windows that are open: an approved command may be creating one.
@@ -629,7 +663,7 @@ export default Plugin.define({
       let s: SessionState | undefined;
       try {
         s = session(id);
-        markEverywhere(s, [...config.allowedPaths, ...config.sandboxWritable]);
+        markEverywhere(s, configuredWritable);
       } catch {
         if (s && !s.unlisted.includes("/")) s.unlisted.push("/");
       }
@@ -645,12 +679,9 @@ export default Plugin.define({
       const count = process.env.GIT_CONFIG_COUNT?.trim();
       if (count && count !== "0") return `GIT_CONFIG_COUNT=${count}`;
       if (process.env.GIT_CONFIG_PARAMETERS) return `GIT_CONFIG_PARAMETERS=${process.env.GIT_CONFIG_PARAMETERS}`;
-      const dirs = [project, ...projectRoots(s), ...config.allowedPaths, ...config.sandboxWritable];
-      const roots = new Set([...dirs, ...dirs.map(realpath), ...tempDirs()]);
-      const writable = (p: string) => {
-        for (const root of roots) if (within(p, root)) return true;
-        return false;
-      };
+      // On a first edit, let decideFile take the snapshot with its own Scan so it
+      // walks the tree only once. The environment check only needs checkout names.
+      const writable = under([...writableDirs(s.roots ?? checkoutsOf(project)), ...tempDirs()]);
       return writableXdgPath(writable) ?? bentEnv(writable);
     };
 
@@ -706,7 +737,7 @@ export default Plugin.define({
       // Allowed must mean it can work: what the sandbox would only make fail asks instead.
       // (A command too long for the one environment string the wrapper is handed it in is
       // caught where the shell is made, with the names of the variables it keeps.)
-      const broken = decision.effect === "allow" && sandboxReady ? sandboxBreaks(run, cwd, s, [...config.allowedPaths, ...config.sandboxWritable], config.allowedPaths, scan) : undefined;
+      const broken = decision.effect === "allow" && sandboxReady ? sandboxBreaks(run, cwd, s, configuredWritable, config.allowedPaths, scan) : undefined;
       // B8-9, the opposite case: with the sandbox off, an archive or a patch asks (the names it
       // writes are inside the file; decide.ts, unseenWrites).
       const blind = decision.effect === "allow" && !config.sandbox ? unseenWrites(run) : undefined;
@@ -766,9 +797,9 @@ export default Plugin.define({
         // the one git runs in, not the home directory, as bash would read it.)
         const relative = (process.env.PATH ?? "").split(":").find((e) => !path.isAbsolute(e));
         // (Round 46, Sol: and each entry as the plan walks it, links and `..` and all, nothing made.)
-        const rw = [...new Set([top, project, ...config.allowedPaths, ...config.sandboxWritable, ...tempDirs()].map(realpath))];
+        const rw = [...new Set([...writableDirs(s.roots), ...tempDirs()].map(realpath))];
         const walked = opencodePathDirs(rw, process.env.PATH, false);
-        const bent = relative !== undefined ? relative || "an empty entry" : walked.ro[0] ?? bentPath((p) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d)));
+        const bent = relative !== undefined ? relative || "an empty entry" : walked.ro[0] ?? bentPath(under(rw));
         if (bent !== undefined) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but opencode's own PATH holds ${bent}, a directory a call can write, and with the sandbox off nothing keeps a call from putting a program there that opencode runs itself (git, for its snapshots, and rg), outside any sandbox. Start opencode without it to have calls allowed` };
         else if (walked.problems.length) call.decision = { ...call.decision, effect: "ask", reason: `would be allowed, but ${walked.problems[0]}. Start opencode without it to have calls allowed` };
         // (Round 46, Sol: and a Mercurial repository, whose hooks opencode's own hg runs.)
@@ -845,8 +876,7 @@ export default Plugin.define({
       const call = calls.get(callKey(event.messageID, event.id));
       slashed.delete(callKey(event.messageID, event.id));
       if (!call) return editSettled(callKey(event.messageID, event.id), event.status === "completed");
-      call.settled = true;
-      call.ended = Date.now();
+      toolEnded(call);
       // A command the plugin asked about only runs to the end when the user approved it. This
       // also covers an approval whose event has not arrived yet.
       // (Round 36, Sol: and a call the permission hook turned into an ask, whose decision is
@@ -950,8 +980,7 @@ export default Plugin.define({
         // that opencode's does not may find another program under an allowed name.
         const shellPath = event.env.PATH;
         if (config.enabled && shellPath !== process.env.PATH && queue.some((c) => c.decision.effect === "allow")) {
-          const top = realpath(project);
-          const inProject = (p: string) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d));
+          const inProject = under(writableDirs());
           const bent = bentPath(inProject, shellPath ?? "");
           if (bent !== undefined && bentPath(inProject) === undefined) {
             for (const c of queue) {
@@ -968,8 +997,7 @@ export default Plugin.define({
         // program or a file it loads (PROGRAM_ENV), as by PATH above: one the shell has that names
         // a place the session can write, where opencode's own names none, is not what was judged.
         if (config.enabled && queue.some((c) => c.decision.effect === "allow")) {
-          const top = realpath(project);
-          const inProject = (p: string) => within(p, top) || within(p, project) || [...config.allowedPaths, ...config.sandboxWritable].some((d) => within(p, d));
+          const inProject = under(writableDirs());
           const catOdd = shellPath !== process.env.PATH && queue.some((c) => c.decision.folded) && (pathFinds("cat", undefined, inProject, () => false, shellPath ?? "") !== undefined || !pathHas("cat", shellPath ?? ""));
           const shellBent = bentEnv(inProject, event.env);
           // (Round 10: and a locale whose charset can read a `\` as part of a character.)
@@ -1152,7 +1180,7 @@ export default Plugin.define({
           }
           if (decision.effect === "allow" && !call.hgWatch) {
             try {
-              call.hgWatch = watchHg(session(call.sessionID), [...config.allowedPaths, ...config.sandboxWritable]);
+              call.hgWatch = watchHg(session(call.sessionID), configuredWritable);
             } catch (e) {
               decision.effect = "ask";
               decision.reason = `cannot check for a new Mercurial repository after this call: ${(e as Error).message}`;
@@ -1300,7 +1328,6 @@ export default Plugin.define({
     });
 
     // Mirror "Always allow" replies for shell requests into the plugin's allow rules.
-    const stop = new AbortController();
     const pending = new Map<string, string[]>();
     // Prompts for shell tool calls: request id -> the call.
     const prompts = new Map<string, string>();
@@ -1317,7 +1344,7 @@ export default Plugin.define({
     };
     void (async () => {
       try {
-        for await (const raw of ctx.event.subscribe({ types: ["permission.asked", "permission.replied", "shell.exited"], signal: stop.signal })) {
+        for await (const raw of ctx.event.subscribe({ types: ["permission.asked", "permission.replied", "shell.exited", "session.tool.success", "session.tool.failed"], signal: stop.signal })) {
           const event = raw as { type: string; location?: { directory?: unknown }; data?: Record<string, unknown> };
           // (Council project review 10, round 28, Sol: opencode (2.5.1) hands a plugin's
           // subscription every location's events, so an instance saw another project's prompts
@@ -1326,10 +1353,21 @@ export default Plugin.define({
           const at = event.location?.directory;
           if (typeof at !== "string" || (at !== project && realish(at) !== projectKey)) continue;
           if (event.type === "shell.exited") {
-            sweep();
+            backgroundSweep();
             continue;
           }
           const data = event.data ?? {};
+          // A terminal tool event can still arrive when execute.after was skipped.
+          // Only complete the matching auto-allowed shell, never infer an approval.
+          if (event.type === "session.tool.success" || event.type === "session.tool.failed") {
+            if (typeof data.assistantMessageID !== "string" || typeof data.id !== "string") continue;
+            const call = calls.get(callKey(data.assistantMessageID, data.id));
+            if (call?.hgWatch && call.ended === undefined && call.sessionID === data.sessionID) {
+              toolEnded(call);
+              backgroundSweep();
+            }
+            continue;
+          }
           if (event.type === "permission.asked" && data.action === "shell" && typeof data.id === "string") {
             const save = Array.isArray(data.save) ? (data.save as unknown[]).filter((x): x is string => typeof x === "string") : [];
             if (save.length) pending.set(data.id, save);

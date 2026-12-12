@@ -649,8 +649,16 @@ export function watchHg(session: SessionState, extra: string[]): Map<string, num
 }
 
 export function closeHgWatch(watch: Map<string, number>): void {
-  for (const fd of watch.values()) fs.closeSync(fd);
-  watch.clear();
+  // Forget each descriptor before closing it. A failed close must never be
+  // retried because another open may already have reused that number.
+  for (const [dir, fd] of watch) {
+    watch.delete(dir);
+    try {
+      fs.closeSync(fd);
+    } catch (e) {
+      console.error(`[opencode-automode] closing Mercurial watch on ${dir}: ${(e as Error).message}`);
+    }
+  }
 }
 
 export function quarantineHg(session: SessionState, watch: Map<string, number>): string | undefined {

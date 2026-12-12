@@ -3050,7 +3050,9 @@ describe("r4 B10 (hooks)", () => {
     await host.emit({ type: "permission.asked", data: { id: `per_${id}`, sessionID: id, action: "edit", resources: ["sub/.hg/hgrc"], source: nested.source } });
     await host.emit({ type: "permission.replied", data: { sessionID: id, requestID: `per_${id}`, reply: "reject" } });
     await host.after({ tool: "write", sessionID: id, messageID: "m46", id, status: "error" });
-    assert.equal((await call(host, "ls", { sessionID: "r46-before" })).permission.effect, "allow");
+    const before = await call(host, "ls", { sessionID: "r46-before" });
+    assert.equal(before.permission.effect, "allow", before.permission.message);
+    await host.after({ tool: "shell", sessionID: "r46-before", messageID: "m1", id: before.id, status: "completed" });
     fs.mkdirSync(path.join(project, ".hg"));
     try {
       const on = await start({ useClassifier: false });
@@ -3144,6 +3146,68 @@ describe("r4 B10 (hooks)", () => {
       fs.rmSync(path.dirname(nested), { recursive: true, force: true });
     }
   });
+  for (const type of ["session.tool.success", "session.tool.failed"]) {
+    test(`round 50: ${type} retires the right watch if execute.after is missing`, async () => {
+      const host = await start({ useClassifier: false });
+      const sessionID = "r50-missing";
+      const { id, permission } = await call(host, "ls", { sessionID });
+      assert.equal(permission.effect, "allow", permission.message);
+      const marker = path.join(project, ".hg");
+      try {
+        fs.mkdirSync(marker);
+        const data = { sessionID, assistantMessageID: "m1", id };
+        await host.emit({ type, data: { ...data, sessionID: "other" } });
+        assert.ok(fs.existsSync(marker));
+        await host.emit({ type, data });
+        assert.equal(fs.existsSync(marker), false);
+        // A late duplicate must leave a repository the user restored alone.
+        fs.mkdirSync(marker);
+        await host.after({ tool: "shell", sessionID, messageID: "m1", id, status: "error" });
+        assert.ok(fs.existsSync(marker));
+      } finally {
+        for (const name of fs.readdirSync(project)) if (name === ".hg" || name.startsWith("automode-quarantine-hg-")) fs.rmSync(path.join(project, name), { recursive: true });
+      }
+    });
+  }
+  test("round 50: the idle check backs off for a long job and stops after exit", async () => {
+    const host = await start({ useClassifier: false });
+    const sessionID = "r50-long";
+    const { id, permission, shell } = await call(host, "ls", { sessionID });
+    assert.equal(permission.effect, "allow", permission.message);
+    const child = spawn("sleep", ["30"], { env: shell.env, stdio: "ignore" });
+    const gone = new Promise((resolve) => child.once("exit", resolve));
+    const read = fs.readdirSync;
+    let scans = 0;
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      await host.after({ tool: "shell", sessionID, messageID: "m1", id, status: "completed" });
+      fs.readdirSync = ((dir, ...args) => {
+        if (dir === "/proc") scans++;
+        return read(dir, ...args);
+      }) as typeof fs.readdirSync;
+      for (const interval of [1000, 2000, 4000, 8000, 15000, 15000]) {
+        const before = scans;
+        mock.timers.tick(interval - 1);
+        assert.equal(scans, before);
+        mock.timers.tick(1);
+        assert.equal(scans, before + 1);
+      }
+    } finally {
+      child.kill();
+      await gone;
+      fs.readdirSync = read;
+    }
+    mock.timers.tick(15000);
+    mock.timers.reset();
+    const marker = path.join(project, ".hg");
+    fs.mkdirSync(marker);
+    try {
+      await call(host, "ls", { sessionID });
+      assert.ok(fs.existsSync(marker));
+    } finally {
+      fs.rmSync(marker, { recursive: true, force: true });
+    }
+  });
   for (const end of ["exit event", "timer", "disposal"]) {
     test(`round 49: retire the background .hg watch on ${end} even while idle`, async () => {
       const host = await start({ useClassifier: false });
@@ -3171,6 +3235,8 @@ describe("r4 B10 (hooks)", () => {
           if (end === "disposal") {
             hosts.splice(hosts.indexOf(host), 1);
             await host.stop();
+            const log = fs.readFileSync(path.join(stateDir, "decisions.jsonl"), "utf8");
+            assert.ok(log.includes(fs.readdirSync(project).find((n) => n.startsWith("automode-quarantine-hg-"))!));
           } else {
             await new Promise((resolve) => setTimeout(resolve, 1500));
           }

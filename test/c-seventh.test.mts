@@ -532,6 +532,18 @@ test("round 48: a later check moves a new .hg link itself, leaving its target in
     }
   }));
 
+test("round 50: one bad descriptor does not prevent the rest of the watch closing", () =>
+  fixture((r) => {
+    const first = fs.openSync(r, "r");
+    const second = fs.openSync(r, "r");
+    const watch = new Map([["first", first], ["second", second]]);
+    fs.closeSync(first);
+    d.closeHgWatch(watch);
+    assert.equal(watch.size, 0);
+    assert.throws(() => fs.fstatSync(second), { code: "EBADF" });
+    d.closeHgWatch(watch);
+  }));
+
 // ---- 5. the remote git picks ----
 
 test("r4 12: where a tag has the branch's name, the branch's own remote settings are still the ones read", () =>

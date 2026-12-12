@@ -379,7 +379,8 @@ For each shell tool call:
      For desktop links it checks the XDG application directories and `mimeapps.list` files,
      including the search lists in `XDG_DATA_DIRS` and `XDG_CONFIG_DIRS`. It checks each
      colon-separated `BROWSER` command and asks about escapes and formats beyond a single
-     `%s` argument. Git's counted configuration (`GIT_CONFIG_COUNT` other than zero or
+     `%s` argument. For example, `firefox %u` asks while `firefox %s` works.
+     Git's counted configuration (`GIT_CONFIG_COUNT` other than zero or
      `GIT_CONFIG_PARAMETERS`) also makes every shell call and edit ask.
 
      **Mercurial.** opencode runs `hg` itself to find a new session's project. In a Mercurial
@@ -1129,15 +1130,20 @@ message), which is why pushes and ssh use deterministic rules instead.
   directory, checkout roots and their parents within the project or explicitly writable
   paths. It checks when an auto-allowed shell tool returns and at plugin shutdown. For jobs
   still running after the tool returns, it checks again on retirement. Shell exit events
-  prompt a check for remaining processes, with a one-second timer as a fallback while idle.
+  prompt a check for remaining processes. While idle, a fallback timer checks after one
+  second, then doubles the interval up to 15 seconds. The plugin also listens for tool
+  success and failure events in case the completion hook is skipped. If neither arrives,
+  the call remains active until shutdown.
   This leaves a window until the last check, including any delay in processing events.
   During that window another session can see the new repository, and a repository you
   create yourself can also be moved. A job that outlives the plugin is no longer watched.
   Each new entry is renamed to `automode-quarantine-hg-<id>` beside it, and every session
   the plugin instance tracks pauses. Existing entries and ancestors outside those paths are
-  left in place. If the parent changed or the move failed, the prompt reports it. Inspect
+  left in place. The plugin reports moves and failures in the prompt and in the decision
+  log when enabled. At shutdown it writes to stderr because no prompt can follow. Inspect
   the saved directory before resuming or starting another session. Move it out of the work
   tree before staging changes, or restore a trusted repository to `.hg` and expect prompts.
+  Consider adding `automode-quarantine-*` to your Git excludes to avoid staging saved files.
 - **Planted git files in a git-only call.** A tool call that gets a writable `.git` can
   create `commondir`, `config.worktree`, a `worktrees/` entry, or the state of a rebase,
   merge, cherry-pick, revert, am or bisect that the call's own commands do not explain,
