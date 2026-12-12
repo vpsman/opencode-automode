@@ -35,6 +35,7 @@
 // for plain word patterns only.
 
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -103,29 +104,40 @@ function stateDir() {
 function privateWrite(file: string, text: string, append = false) {
   stateDir();
   if (append) fs.appendFileSync(file, text, { mode: 0o600 });
-  else fs.writeFileSync(file, text, { mode: 0o600 });
+  else fs.writeFileSync(file, text, { mode: 0o600, flush: true });
   fs.chmodSync(file, 0o600);
 }
 
 // "Always allow" patterns, per project: { "<project realpath>": ["git status *", ...] }.
-function loadAlwaysFile(): Record<string, string[]> {
+function loadAlwaysFile(forUpdate = false): Record<string, string[]> {
   try {
     const data = JSON.parse(fs.readFileSync(ALWAYS_FILE, "utf8"));
-    return typeof data === "object" && data !== null && !Array.isArray(data) ? data : {};
-  } catch {
+    if (typeof data !== "object" || data === null || Array.isArray(data)) throw new Error("expected a project map");
+    return data;
+  } catch (e) {
+    if (forUpdate && (e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     return {};
   }
 }
 
-function loadAlways(project: string): string[] {
-  const list = loadAlwaysFile()[project];
+function loadAlways(project: string, data = loadAlwaysFile()): string[] {
+  const list = data[project];
   return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string" && mirrorable(x)) : [];
 }
 
-function saveAlways(project: string, list: string[]) {
-  const data = loadAlwaysFile();
-  data[project] = list;
-  privateWrite(ALWAYS_FILE, JSON.stringify(data, null, 2) + "\n");
+function saveAlways(project: string, additions: string[]): string[] {
+  const data = loadAlwaysFile(true);
+  data[project] = [...new Set([...loadAlways(project, data), ...additions])];
+  // A short write must leave the previous choices intact.
+  const tmp = `${ALWAYS_FILE}.${randomUUID()}.tmp`;
+  try {
+    privateWrite(tmp, JSON.stringify(data, null, 2) + "\n");
+    fs.renameSync(tmp, ALWAYS_FILE);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+  return data[project];
 }
 
 function log(config: Config, entry: Record<string, unknown>) {
@@ -305,9 +317,10 @@ export default Plugin.define({
   async setup(ctx) {
     const loaded = loadConfig(CONFIG_FILE, ctx.options);
     const config: Config = loaded.config;
+    if (!config.enabled) return async () => {};
     // Which of bash's own variables a shell of this instance is handed (the shell hook below
     // takes the others out): the guard reads CDPATH for a relative `cd` only where the shell has it.
-    shellAlsoKeeps(config.enabled ? config.sandboxKeepEnv : undefined);
+    shellAlsoKeeps(config.sandboxKeepEnv);
     // With settings that cannot be used as written, nothing is auto-allowed.
     const configProblem = loaded.problem ? `automode settings are invalid, so nothing is auto-allowed: ${loaded.problem}` : undefined;
     if (configProblem) console.error(`[opencode-automode] ${configProblem}`);
@@ -688,7 +701,6 @@ export default Plugin.define({
     };
 
     const toolHook = await ctx.tool.hook("execute.before", async (event) => {
-      if (!config.enabled) return;
       if (event.tool !== "shell" && event.tool !== "bash") {
         const given = event.input as { path?: unknown; filePath?: unknown; patchText?: unknown } | undefined;
         const named = [given?.path, given?.filePath, ...(typeof given?.patchText === "string" ? given.patchText.split("\n").filter((line) => line.trimStart().startsWith("***")) : [])];
@@ -903,12 +915,12 @@ export default Plugin.define({
         // with the sandbox off, or after a prompt (round 4, finding 29, sixth pass). opencode
         // builds the child's environment from the event after this hook. `sandboxKeepEnv` names
         // the ones that are yours to keep.
-        if (config.enabled) for (const name of Object.keys(event.env)) if (shellOwn(name) && !config.sandboxKeepEnv.includes(name)) delete event.env[name];
+        for (const name of Object.keys(event.env)) if (shellOwn(name) && !config.sandboxKeepEnv.includes(name)) delete event.env[name];
         // (Project review 7, from review 6, Neon: a NODE_COMPILE_CACHE the shell's environment sets
         // and the plugin's does not moves node's code cache where the sandbox does not cover it,
         // and a later node outside the sandbox runs what a call left there. The shell gets the
         // plugin's own, which the sandbox covers, or none: node's default in the temp directory.)
-        if (config.enabled && event.env.NODE_COMPILE_CACHE !== process.env.NODE_COMPILE_CACHE) {
+        if (event.env.NODE_COMPILE_CACHE !== process.env.NODE_COMPILE_CACHE) {
           if (process.env.NODE_COMPILE_CACHE === undefined) delete event.env.NODE_COMPILE_CACHE;
           else event.env.NODE_COMPILE_CACHE = process.env.NODE_COMPILE_CACHE;
         }
@@ -948,7 +960,7 @@ export default Plugin.define({
         // The other way round too (eighth pass): a variable that names the configuration git
         // reads, set for this process and not for the shell (opencode hands a shell its session's
         // environment), makes the checks' git read one file and the shell's git another.
-        const elsewhere = config.enabled ? gitElsewhere(event.env) : undefined;
+        const elsewhere = gitElsewhere(event.env);
         if (elsewhere && queue.some((c) => HOLDS_GIT.test(c.decision.printed ?? c.command))) {
           for (const c of queue) {
             c.unsure = true;
@@ -966,7 +978,7 @@ export default Plugin.define({
         // as for a variable of git's that differs. (Not named there, the variable was taken out
         // above, and the two agree.)
         const cdpath = event.env.CDPATH || undefined;
-        if (config.enabled && config.sandboxKeepEnv.includes("CDPATH") && cdpath !== shellCdpath() && queue.some((c) => HOLDS_CD.test(c.decision.printed ?? c.command))) {
+        if (config.sandboxKeepEnv.includes("CDPATH") && cdpath !== shellCdpath() && queue.some((c) => HOLDS_CD.test(c.decision.printed ?? c.command))) {
           for (const c of queue) {
             c.unsure = true;
             c.cdpath = cdpath ?? "";
@@ -978,7 +990,7 @@ export default Plugin.define({
         // own PATH (guard.ts, bentPath); a shell whose PATH holds an entry the session can write
         // that opencode's does not may find another program under an allowed name.
         const shellPath = event.env.PATH;
-        if (config.enabled && shellPath !== process.env.PATH && queue.some((c) => c.decision.effect === "allow")) {
+        if (shellPath !== process.env.PATH && queue.some((c) => c.decision.effect === "allow")) {
           const inProject = under(writableDirs());
           const bent = bentPath(inProject, shellPath ?? "");
           if (bent !== undefined && bentPath(inProject) === undefined) {
@@ -995,7 +1007,7 @@ export default Plugin.define({
         // shell's PATH finds the real cat; and the safe list holds by the variables that name a
         // program or a file it loads (PROGRAM_ENV), as by PATH above: one the shell has that names
         // a place the session can write, where opencode's own names none, is not what was judged.
-        if (config.enabled && queue.some((c) => c.decision.effect === "allow")) {
+        if (queue.some((c) => c.decision.effect === "allow")) {
           const inProject = under(writableDirs());
           const catOdd = shellPath !== process.env.PATH && queue.some((c) => c.decision.folded) && (pathFinds("cat", undefined, inProject, () => false, shellPath ?? "") !== undefined || !pathHas("cat", shellPath ?? ""));
           const shellBent = bentEnv(inProject, event.env);
@@ -1072,7 +1084,7 @@ export default Plugin.define({
       // redirection, `cd src > .git/config`, ran without one (opencode 2.2.7 and 2.5.1, shell
       // parse and permissions). It is handed a first line that opencode reads as a command, so the
       // call is always asked about; the line does nothing.)
-      if (config.enabled && !placed) event.command = `true automode\n${event.command}`;
+      if (!placed) event.command = `true automode\n${event.command}`;
     });
 
     const apply = (event: { effect: string; message?: string }, decision: Decision) => {
@@ -1081,7 +1093,6 @@ export default Plugin.define({
     };
 
     const permissionHook = await ctx.permission.hook("evaluate", async (event) => {
-      if (!config.enabled) return;
       const base = { sessionID: event.sessionID, action: event.action, before: event.effect };
       try {
         await inherit(event.sessionID);
@@ -1395,9 +1406,13 @@ export default Plugin.define({
               // only for plain patterns that do not wrap another program.
               const plain = save.filter(mirrorable);
               if (plain.length) {
-                always = [...new Set([...loadAlways(projectKey), ...plain])];
-                saveAlways(projectKey, always);
-                guard = makeGuard();
+                try {
+                  always = saveAlways(projectKey, plain);
+                  guard = makeGuard();
+                } catch (e) {
+                  console.error(`[opencode-automode] could not save Always allow to ${ALWAYS_FILE}: ${String(e)}`);
+                  continue;
+                }
               }
               log(config, { action: "shell", always: plain, ignored: save.filter((p) => !plain.includes(p)) });
             }

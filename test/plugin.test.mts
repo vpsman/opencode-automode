@@ -88,6 +88,11 @@ async function start(config?: unknown, options?: unknown, raw?: string, director
     },
   };
   const dispose = await (plugin as any).setup(ctx);
+  // With the plugin disabled opencode simply dispatches to no hooks.
+  if (!Object.keys(hooks).length) {
+    assert.equal(loadConfig(configFile, options).config.enabled, false);
+    for (const name of ["tool.execute.before", "tool.execute.after", "shell.create.before", "permission.evaluate"]) hooks[name] = () => {};
+  }
   const host: Host = {
     directory,
     tool: hooks["tool.execute.before"],
@@ -145,6 +150,21 @@ afterEach(async () => {
   fs.rmSync(path.join(stateDir, "resume"), { force: true });
 });
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+// Run before any enabled instance can create the state directory. A serial run may share a home with other files.
+test("a disabled instance leaves state and Always allow replies alone", async () => {
+  const snapshot = () => ["always.json", "decisions.jsonl"].map((file) => {
+    const p = path.join(stateDir, file);
+    return fs.existsSync(p) ? fs.statSync(p).size : undefined;
+  });
+  const existed = fs.existsSync(stateDir);
+  const before = snapshot();
+  const host = await start({ enabled: false });
+  await host.emit({ type: "permission.asked", data: { id: "off", action: "shell", save: ["jq *"] } });
+  await host.emit({ type: "permission.replied", data: { requestID: "off", reply: "always" } });
+  assert.equal(fs.existsSync(stateDir), existed);
+  assert.deepEqual(snapshot(), before);
+});
 
 describe("K1: one shell tool call", () => {
   test("r4 N1: disposing of the plugin closes the snapshots of its sessions", async () => {
@@ -427,6 +447,35 @@ describe("K1: the Always-allow mirror", () => {
     await host.emit({ type: "permission.asked", data: { id: "per_2", action: "shell", save: ["jest *"] } });
     await host.emit({ type: "permission.replied", data: { requestID: "per_2", reply: "once" } });
     assert.ok(!JSON.stringify(JSON.parse(fs.readFileSync(path.join(stateDir, "always.json"), "utf8"))).includes("jest"));
+  });
+  test("a failed save leaves the event stream live for the next reply", async (t) => {
+    const host = await start();
+    const alwaysFile = path.join(stateDir, "always.json");
+    const reply = async (id: string, pattern: string) => {
+      await host.emit({ type: "permission.asked", data: { id, action: "shell", save: [pattern] } });
+      await host.emit({ type: "permission.replied", data: { requestID: id, reply: "always" } });
+    };
+    const errors = t.mock.method(console, "error", () => {});
+    await reply("initial", "wc *");
+    const before = fs.readFileSync(alwaysFile, "utf8");
+    const write = fs.writeFileSync;
+    t.mock.method(fs, "writeFileSync", (file: string, ...args: unknown[]) => {
+      if (String(file).startsWith(alwaysFile)) {
+        write(file, "{");
+        throw new Error("simulated failure");
+      }
+      Reflect.apply(write, fs, [file, ...args]);
+    });
+    await reply("first", "jest *");
+    t.mock.restoreAll();
+    assert.equal(fs.readFileSync(alwaysFile, "utf8"), before);
+    assert.deepEqual(fs.readdirSync(stateDir).filter((f) => f.startsWith("always.json.")), []);
+    await reply("second", "ls *");
+    const saved = JSON.parse(fs.readFileSync(alwaysFile, "utf8"))[project];
+    assert.ok(saved.includes("wc *"));
+    assert.ok(saved.includes("ls *"));
+    assert.ok(!saved.includes("jest *"));
+    assert.match(String(errors.mock.calls[0]?.arguments[0]), /simulated failure/);
   });
 });
 

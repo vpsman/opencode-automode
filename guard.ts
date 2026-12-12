@@ -6910,9 +6910,8 @@ const HEREDOC_TEXT = /(^|[^<])<<(?!<)/;
 // B7-10: the CDPATH of the shell a command runs in. The plugin's shell hook takes bash's own
 // variables out of every shell it sees unless the user's `sandboxKeepEnv` names them, so the
 // shell has the plugin's CDPATH only where that list names it. guard.ts does not read the
-// configuration: the plugin says so when it starts, `shellAlsoKeeps(config.enabled ?
-// config.sandboxKeepEnv : undefined)` (undefined: every variable is kept). Until it has, the
-// shell is taken to inherit the plugin's own CDPATH, as before (fail closed: a relative `cd` is
+// configuration: each enabled instance calls `shellAlsoKeeps(config.sandboxKeepEnv)` at startup.
+// Until then the shell is taken to inherit the plugin's own CDPATH (fail closed: a relative `cd` is
 // then not followed).
 // One guard serves every plugin instance of the process, so what any of them hands its shells
 // counts for all: the plugin adds its list (`shellAlsoKeeps`), and nothing takes a name away

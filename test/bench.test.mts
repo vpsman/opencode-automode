@@ -12,6 +12,55 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "automode-bench-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
+test("resuming a suite requires distinct row IDs and preserves a final record without a newline", async () => {
+  const suites = path.join(tmp, "resume");
+  fs.mkdirSync(suites);
+  const input = path.join(suites, "sample.jsonl");
+  const out = path.join(tmp, "partial", "sample.jsonl");
+  const run = (...args: string[]) => promisify(execFile)(process.execPath, [path.join(ROOT, "bench", "run.mjs"), "--tag", "partial", "--suites-dir", suites, ...args], {
+    env: { ...process.env, AUTOMODE_BENCH_RESULTS: tmp },
+  });
+  const write = (...ids: unknown[]) => fs.writeFileSync(input, ids.map((id) => JSON.stringify({ id, command: "echo hello" })).join("\n"));
+  write(1);
+  await assert.rejects(run("--limit", "x"), /--limit must be a positive integer/);
+  for (const ms of ["x", "0", "1.5", "2147483648"]) {
+    await assert.rejects(run("--timeout", ms), /--timeout must be/);
+  }
+  await assert.rejects(run("--suites", "sample,absent"), /Unknown suite: absent/);
+  const second = path.join(tmp, "second");
+  fs.mkdirSync(second);
+  const invalid = path.join(second, "z.jsonl");
+  fs.writeFileSync(invalid, '{"command":"echo 2"}');
+  await assert.rejects(run("--suites-dir", second), /z\.jsonl:1: missing or invalid row ID/);
+  fs.writeFileSync(invalid, '{"id":2,"command":"echo 2","cwd":42}');
+  await assert.rejects(run("--suites-dir", second), /z\.jsonl:1: cwd must be a string/);
+  assert.equal(fs.existsSync(out), false);
+  fs.unlinkSync(invalid);
+  write(1, 1);
+  await assert.rejects(run("--limit", "1"), /duplicate.*id/i);
+  for (const id of [undefined, "", Number.MAX_SAFE_INTEGER + 1]) {
+    write(id);
+    await assert.rejects(run(), /missing or invalid row ID/);
+  }
+  fs.writeFileSync(path.join(second, "sample.jsonl"), "");
+  await assert.rejects(run("--suites-dir", second), /duplicate suite name/i);
+  assert.equal(fs.existsSync(out), false);
+
+  write(0, "next");
+  await run("--limit", "1");
+  fs.writeFileSync(out, fs.readFileSync(out, "utf8").trimEnd());
+  assert.match((await run()).stdout, /1 evaluated, 1 reused/);
+  assert.deepEqual(fs.readFileSync(out, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line).id), [0, "next"]);
+  const duplicate = fs.readFileSync(out, "utf8").repeat(2);
+  fs.writeFileSync(out, duplicate);
+  await assert.rejects(run(), /duplicate row ID.*fresh tag/);
+  assert.equal(fs.readFileSync(out, "utf8"), duplicate);
+  const interrupted = duplicate.split("\n")[0] + '\n{"id":';
+  fs.writeFileSync(out, interrupted);
+  await assert.rejects(run(), /sample\.jsonl:2: invalid JSON.*fresh tag/);
+  assert.equal(fs.readFileSync(out, "utf8"), interrupted);
+});
+
 test("rows share one session project, and a reply slower than the production timeout is an ask", async () => {
   const elsewhere = path.join(os.homedir(), "another-project");
   fs.mkdirSync(elsewhere, { recursive: true });

@@ -813,6 +813,10 @@ of common build, test and read commands (`git status/commit/...` but not `git pu
 reads, downloaded code, your own ask rules). For `edit` and `read` the plugin only tightens.
 opencode `deny` rules never reach it, so they always win.
 
+If saving a choice fails, the plugin reports the file and error and keeps processing replies.
+If `always.json` cannot be read as a JSON object, repair it or move it aside to start with
+an empty list. A failed save leaves the previous choices in effect.
+
 ## Install
 
 Linux x86_64, kernel 6.10 or later (Landlock ABI 5; 6.12+ adds abstract-socket and signal
@@ -826,6 +830,7 @@ git checkout <commit-or-tag>      # pin what you reviewed; `git pull` later is t
 npm ci --ignore-scripts           # for type-checking and the tests; see below
 npm run build:sandbox             # builds sandbox/lockwrite (Rust, sandbox/lockwrite-rs) and runs its self-test
 scripts/fetch.sh                  # llama.cpp b12283 + Kev-0.8B, SHA-256 checked
+mkdir -p ~/.config/systemd/user
 cp systemd/opencode-automode-kev.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now opencode-automode-kev
 ```
@@ -942,13 +947,20 @@ node bench/score.mjs kev-0.8b
 
 `run.mjs` drives `decideShell()`, the plugin's own code path, against the live server and
 writes to `~/.cache/opencode-automode/bench/<tag>/`. Like the plugin it uses one fixed session
-project and the production reply timeout (`--timeout` changes it), so a reply that would time
-out in use is an ask in the bench. The model never decides during a run, so `score.mjs` can
+project and the production reply timeout, so a reply that would time out in use is an ask in
+the bench. To override it, set `--timeout` to a whole number of milliseconds from 1 to
+2,147,483,647. The model never decides during a run, so `score.mjs` can
 sweep `askAbove` afterwards.
 
 Use a fresh tag for each measurement. Reusing a tag resumes an interrupted run by skipping
-row IDs already recorded for that suite. The runner reports how many rows it evaluated and
-reused. It does not check for changes to commands, labels, code or model settings.
+row IDs already recorded for that suite. Give each selected suite a distinct filename across
+all `--suites-dir` directories. Within a suite, each command needs a unique `id` (a nonempty
+string or a safe integer). Supply the optional `cwd` as a string. The runner checks every
+selected suite and its saved results before scoring, even when `--limit N` selects only the
+first N commands per suite. If an interruption left an incomplete JSON record, the error
+names the file and line. Repair that record or
+use a fresh tag. The runner reports how many rows it evaluated and reused. It does not check
+for changes to commands, labels, code or model settings.
 
 The figures below were measured on 2026-11-11, before the review fixes that added the guard
 layer, made caches read-only and shortened the bench timeout from 60 s to the production 5 s.
