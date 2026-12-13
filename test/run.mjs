@@ -19,7 +19,7 @@ import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 const root = path.dirname(import.meta.dirname);
-const base = process.env.AUTOMODE_TEST_BASE || path.join(os.homedir(), ".cache", "automode-tests");
+const base = path.resolve(process.env.AUTOMODE_TEST_BASE || path.join(os.homedir(), ".cache", "automode-tests"));
 fs.mkdirSync(base, { recursive: true });
 
 // A test interrupted while checking an unreadable directory cannot restore its mode.
@@ -42,7 +42,7 @@ function removeTree(dir) {
 }
 
 let cleanupStatus = 0;
-// A throwaway home (and, beside it, a temp directory of its own under $TMPDIR) for one process.
+// A throwaway home and a separate temp directory for one process.
 function world(created) {
   const home = fs.mkdtempSync(path.join(base, "h-"));
   created.push(home);
@@ -54,8 +54,9 @@ function world(created) {
     fs.writeFileSync(path.join(home, ".ssh", name), text, { mode: 0o600 });
   }
   fs.writeFileSync(path.join(home, ".gitconfig"), "[user]\n\tname = test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n");
-  // (A short name: the tests make unix sockets under it, whose paths may not pass 107 bytes.)
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "r"));
+  // Git fixtures rename and hard-link files between these directories. Keep them on
+  // the same mount even when the caller's TMPDIR is a bind mount on the same device.
+  const tmp = fs.mkdtempSync(path.join(base, "r"));
   created.push(tmp);
   const env = { ...process.env, HOME: home, TMPDIR: tmp, XDG_CONFIG_HOME: dirs.config, XDG_STATE_HOME: dirs.state, XDG_DATA_HOME: dirs.data, XDG_CACHE_HOME: dirs.cache, XDG_RUNTIME_DIR: dirs.run };
   // Git hooks export repository state, including the caller's index, even across a change of directory.

@@ -53,6 +53,26 @@ test("a single worker isolates files and passes separate option values to each r
   assert.equal(result.stderr.match(/✔ selected/g)?.length, 2);
 });
 
+test("worker homes and temp directories are siblings even when the caller uses a separate TMPDIR", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "split-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "link.mjs");
+  fs.writeFileSync(file, `
+    import assert from "node:assert/strict";
+    import fs from "node:fs";
+    import path from "node:path";
+    const { HOME, TMPDIR } = process.env;
+    assert.notEqual(HOME, TMPDIR);
+    assert.equal(path.dirname(HOME), path.dirname(TMPDIR));
+    fs.linkSync(path.join(HOME, ".gitconfig"), path.join(TMPDIR, "copy"));
+  `);
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: dir, AUTOMODE_TEST_BASE: "homes" };
+  delete env.NODE_TEST_CONTEXT;
+  const result = spawnSync(process.execPath, [path.join(import.meta.dirname, "run.mjs"), file], { cwd: dir, env, encoding: "utf8", timeout: 30_000 });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(fs.readdirSync(path.join(dir, "homes")), []);
+});
+
 test("a worker stages files in its own repository when launched from a Git hook", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hook-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

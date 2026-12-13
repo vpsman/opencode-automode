@@ -20,7 +20,8 @@ const WRAPPER = path.join(ROOT, "sandbox", "bin", "bash");
 // Lists reach lockwrite newline-separated.
 const SEP = "\n";
 const within = (p: string, dir: string) => p === dir || p.startsWith(dir + "/");
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "automode-sbx-")));
+// Leave room for the worker's test base in Linux's 107-byte Unix socket paths.
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sb-")));
 const repo = path.join(tmp, "repo");
 const home = os.homedir();
 const runtime = process.env.XDG_RUNTIME_DIR!;
@@ -152,7 +153,7 @@ describe("normal work inside the project", () => {
     } finally { fs.rmSync(base, { recursive: true, force: true }); }
   });
   test("r4 22: credentials and sockets inside .git are hidden at every depth", async () => {
-    const base = path.join(repo, ".git", "private-fixture");
+    const base = path.join(repo, ".git", "data");
     fs.mkdirSync(base);
     const samples = [
       "private.pem", "private.key", ".env", "credentials.json", "id_ed25519",
@@ -181,7 +182,7 @@ describe("normal work inside the project", () => {
       }
       assert.ok(checked > 45, `${checked} credential patterns exercised`);
       assert.ok(p.hide.includes(socket), "socket");
-      const r = run("cat .git/private-fixture/private.pem");
+      const r = run("cat .git/data/private.pem");
       assert.equal(r.stdout, "");
       assert.equal(r.status, 0, r.out);
     } finally {
