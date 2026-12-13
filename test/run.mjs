@@ -1,8 +1,8 @@
 // Runs the test files with a throwaway home: nothing is read from or written to the real
 // $HOME, the global git config, the user's runtime directory or their ssh agent.
 //
-// The home cannot live in /tmp (the rules treat temp directories as writable project space), so
-// it is made under ~/.cache/automode-tests (or $AUTOMODE_TEST_BASE) and removed after. The name
+// Keep the home outside directories the rules treat as temporary. It is made under
+// ~/.cache/automode-tests (or $AUTOMODE_TEST_BASE) and removed after. The name
 // must not hold "opencode-automode": a default ask rule matches that, so every tested command that
 // expands $HOME would ask for that reason alone.
 //

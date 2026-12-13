@@ -345,8 +345,8 @@ describe("r4 9: the git-only grammar takes a newline after a null redirect, a gl
     "git add -A && cd src | head",
   ]);
   expect(REFUSED, ["git commit -m x |& tail -5", "git commit -m x | head -$n", "git commit -m x | xargs head"]);
-  // With AUTOMODE_TEST_BASE under /tmp, the rules leave the project's ./head to the model
-  // ("runs ./head"). Elsewhere the rules allow it and the sandbox check refuses it.
+  // If the rules treat the project directory as temporary, they leave ./head to the model
+  // ("runs ./head"). Otherwise the rules allow it and the sandbox check refuses it.
   // In both cases the git-only grammar must refuse the pipe.
   test("a pipe into ./head is refused wherever the test runs, and by the grammar itself", async () => {
     const got = await outcome("git commit -m x | ./head");
