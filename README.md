@@ -853,13 +853,16 @@ for `fetch.sh`, and edit the service to match).
 npm run build:sandbox && npm test && npm run typecheck
 ```
 
-`npm test` runs `test/run.mjs`, which gives the tests a throwaway `$HOME`, XDG directories,
-runtime directory and git config under `~/.cache/automode-tests` (or `$AUTOMODE_TEST_BASE`;
-it cannot be in `/tmp`, which the rules treat as project space, and its name must not hold
-`opencode-automode`, which a default ask rule matches) and removes it afterwards. It runs
-several files at once, each with a home and a temp directory of its own (see
-[CONTRIBUTING.md](CONTRIBUTING.md)). No model is needed: tests that involve one start a local
-stub server.
+`npm test` runs several files at once. For each file, `test/run.mjs` creates a throwaway
+`$HOME` and a separate `$TMPDIR` side by side under `~/.cache/automode-tests` or
+`$AUTOMODE_TEST_BASE`. The home contains its own XDG directories, runtime directory and
+Git config. The runner removes both directories when the worker exits.
+
+Choose a short base path outside `/tmp`, `/var/tmp` and `/dev/shm`. The rules treat
+these temporary directories as writable project space.
+Avoid `opencode-automode` anywhere in the path because a default ask rule matches it.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for runner options. Tests that need a model
+start a local stub server.
 
 - `test/run.test.mts` checks per-file isolation, totals and cleanup after interruptions or worker
   setup and launch failures. `test/fetch.test.mts`

@@ -38,9 +38,10 @@ applies `--test-shard=index/total` to the file list once, in round-robin order. 
 files, send reports to stdout or stderr and redirect the runner's output if needed.
 Report files and `--test-rerun-failures` require a single file because each worker would
 otherwise overwrite the same output.
-`TMPDIR` must be on the same file system as the test home (`~/.cache/automode-tests`, or
-`$AUTOMODE_TEST_BASE`); otherwise some of the `test/c-*.test.mts` tests fail with `EXDEV`
-(a rename across file systems).
+Each worker's home and temporary directory are siblings under `~/.cache/automode-tests`
+or `$AUTOMODE_TEST_BASE`. This lets Git fixtures rename and hard-link files between them
+even when the caller's `TMPDIR` is on another mount. Keep the base path short enough
+for the tests' Unix sockets (107 bytes for the entire socket path on Linux).
 
 A few things keep the plugin trustworthy, so please keep them true:
 
