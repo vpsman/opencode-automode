@@ -6460,7 +6460,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
     const f = flags();
     // (Round 6: judged on the record as it was when this decision began.)
     if (f.runsCode && session.record.writes !== recordAt) return asked(askBy("a write was recorded while this call was being decided, and it runs programs of the project, which may now be other than the ones judged"));
-    commit();
+    if (f.writes) commit();
     return { ...d, ...f, recordAt: session.record.writes, ...(worktree.length ? { worktree } : {}) };
   };
   // (Council project review 2, round 25, Mythos: a write to one of the shell's descriptors by its

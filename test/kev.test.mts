@@ -95,6 +95,17 @@ describe("scoreCommand", () => {
     const r = await withServer(0, () => {}, (endpoint) => scoreCommand({ ...DEFAULT_CLASSIFIER, endpoint, timeoutMs: 5000 }, state, AbortSignal.timeout(100)));
     assert.ok("error" in r);
   });
+  test("a caller can cancel before or during a request with a non-Error reason", async () => {
+    for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "cancel", "kev.sock")]) {
+      const controller = new AbortController();
+      await withServer(where, () => controller.abort(null), async (endpoint) => {
+        for (const signal of [AbortSignal.abort("cancelled"), controller.signal]) {
+          const r = await scoreCommand({ ...DEFAULT_CLASSIFIER, endpoint }, state, signal);
+          assert.equal("error" in r && r.error, "classifier request aborted");
+        }
+      });
+    }
+  });
   test("a timeout that is not a number is an error", async () => {
     assert.ok("error" in (await score("http://127.0.0.1:9", { timeoutMs: "soon" })));
   });

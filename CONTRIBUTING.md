@@ -49,8 +49,9 @@ A few things keep the plugin trustworthy, so please keep them true:
   never "allow". Where code grants trust (an allow, the ssh agent, a writable `.git`, a
   read-only verdict for a remote command), it accepts the exact forms it understands and asks
   about the rest; it does not list the spellings known to be dangerous.
-- **Only the plugin's own decisions are sandboxed and auto-allowed.** What a user approves in a
-  prompt runs exactly as shown.
+- **Only the plugin's own decisions are auto-allowed.** User-approved commands normally run
+  as shown, outside the sandbox. A shell already sandboxed before the prompt can stay sandboxed,
+  as described in the README.
 - **`rules.ts` is this project's own**, derived from
   [pi-automode-classifier](https://github.com/deepu105/pi-automode-classifier) v0.4.1 (commit
   e61ea96). A bug in the shell rules is fixed in `rules.ts`, with a case in
@@ -84,11 +85,12 @@ A review of the rules, by a person or a model, works to one bar:
   `rules.ts`), and everything else asks. A finding that such a call asks is by design. A finding
   that a plain spelling is read wrongly is in scope. The list of plain spellings grows only with a
   test of what the tool does with the new spelling.
-- **Declined by design** (the README says why): `touch`, `mkdir` and a compressor's copy of a
-  project file are not writes of content; a git hook's own writes are not in the session's
-  record; approved calls run outside the sandbox and leave no write record; opencode's
-  `formatter` and `lsp` run project files; jest's regex operand; `gcc @file` and
-  `clang --config` (a place not known after a write); `jq -n env`; code in a project script's
+- **Declined by design** (the README says why). `touch`, `mkdir` and a compressor's copy of a
+  project file are not writes of content. A git hook's own writes are absent from the session's
+  record. Approved shell calls count as possible writes throughout the project.
+  Other cases include opencode's `formatter` and `lsp` running
+  project files, jest's regex operand, `gcc @file` and
+  `clang --config` (a place not known after a write), `jq -n env` and code in a project script's
   own arguments (`npm test -- -e ...`).
 
 The fix for a gap in a reader is to ask on what it does not read, not to read one more

@@ -93,6 +93,9 @@ export async function scoreCommand(
     if (typeof score !== "number" || !(score >= 0 && score <= 1)) return failed("no risky.noul between 0 and 1 in the answer");
     return { score, ms: elapsed() };
   } catch (e) {
-    return failed(timeout.aborted ? `timed out after ${config.timeoutMs} ms` : (e as Error).message);
+    // Fetch can reject with the caller's exact abort reason, even null.
+    if (timeout.aborted) return failed(`timed out after ${config.timeoutMs} ms`);
+    if (signal?.aborted) return failed("classifier request aborted");
+    return failed(e instanceof Error ? e.message : "classifier request failed");
   }
 }
