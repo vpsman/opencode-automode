@@ -607,7 +607,7 @@ describe("K1: edit and read only tighten", () => {
   test("an ordinary read is left alone", async () => assert.equal(await evaluate("read", "README.md"), "allow"));
 });
 
-describe("H5: scheduled checks", () => {
+describe("H5: scheduled checks and shell permissions without a tool call", () => {
   test("a non-Error failure while reading a request still prompts and logs the reason", async () => {
     const host = await start({ useClassifier: false });
     const event = { sessionID: "s1", action: "shell", resources: ["ls"], effect: "allow", message: "", get metadata() { throw null; } };
@@ -3968,7 +3968,7 @@ describe("council project review 1, round 8: a shell that comes after its call's
   });
 });
 
-describe("council project review 1, round 9: an edit while a runner's hook has not finished", () => {
+describe("council project review 1, round 9: concurrent reads and edits while deciding a runner", () => {
   test("a concurrent read does not count as a write while deciding a runner", async () => {
     const host = await start({ useClassifier: false });
     const [runner, reader] = await Promise.all([call(host, "make"), call(host, "ls")]);
