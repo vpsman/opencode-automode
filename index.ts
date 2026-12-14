@@ -175,6 +175,8 @@ function selftest(): string | undefined {
   }
 }
 
+const errorMessage = (e: unknown) => (e instanceof Error ? e.message : typeof e === "string" ? e : "unknown error");
+
 // By code points, so a character is never cut in half (round 39, Sol).
 const clip = (text: string, max = 4000) => {
   const chars = Array.from(text);
@@ -674,7 +676,7 @@ export default Plugin.define({
       try {
         sweep(completed);
       } catch (e) {
-        console.error(`[opencode-automode] background completion check: ${(e as Error).message}`);
+        console.error(`[opencode-automode] background completion check: ${errorMessage(e)}`);
         scheduleRetirement();
       }
     };
@@ -828,7 +830,7 @@ export default Plugin.define({
         decision = await decide(s, cwd, command, scan);
       } catch (e) {
         // (Round 35, Sol: an ask the decision threw on: its approval marks, markApproved.)
-        decision = { effect: "ask", by: "rules", rule: "ask", reason: `automode failed, asking instead: ${(e as Error).message}`, approve: markApproved(event.sessionID) };
+        decision = { effect: "ask", by: "rules", rule: "ask", reason: `automode failed, asking instead: ${errorMessage(e)}`, approve: markApproved(event.sessionID) };
       }
       if (stop.signal.aborted) return;
       // Council project review 1, round 9: an edit or a write recorded between the decision and
@@ -883,7 +885,7 @@ export default Plugin.define({
           if (p.problem) throw new Error(p.problem);
           call.sandbox = p;
         } catch (e) {
-          call.decision = { ...decision, effect: "ask", reason: `would be allowed, but the sandbox could not be prepared: ${(e as Error).message}` };
+          call.decision = { ...decision, effect: "ask", reason: `would be allowed, but the sandbox could not be prepared: ${errorMessage(e)}` };
         }
       }
       // Unsandboxed (the sandbox switched off), an allowed git call can move anything.
@@ -1297,7 +1299,7 @@ export default Plugin.define({
               call.hgWatch = watchHg(session(call.sessionID), configuredWritable);
             } catch (e) {
               decision.effect = "ask";
-              decision.reason = `cannot check for a new Mercurial repository after this call: ${(e as Error).message}`;
+              decision.reason = `cannot check for a new Mercurial repository after this call: ${errorMessage(e)}`;
             }
           }
           // The record of what is in the git directories the call may write, before it starts.
@@ -1307,7 +1309,7 @@ export default Plugin.define({
               call.gitCall = noteGitCall(session(call.sessionID), call.decision.printed ?? call.command, call.sandbox.gitDirs, call.sandbox.gitWatch);
             } catch (e) {
               decision.effect = "ask";
-              decision.reason = `would be allowed (${decision.reason || "rules"}), but a git directory it could write cannot be looked into, so what it leaves there could not be checked: ${(e as Error).message}`;
+              decision.reason = `would be allowed (${decision.reason || "rules"}), but a git directory it could write cannot be looked into, so what it leaves there could not be checked: ${errorMessage(e)}`;
             }
           }
           if (decision.effect === "allow") {
@@ -1422,7 +1424,8 @@ export default Plugin.define({
         }
       } catch (e) {
         if (stop.signal.aborted) return;
-        const reason = `automode failed, asking instead: ${(e as Error).message}`;
+        const error = errorMessage(e);
+        const reason = `automode failed, asking instead: ${error}`;
         const prompted = event.effect === "allow";
         if (prompted) {
           event.effect = "ask";
@@ -1441,7 +1444,7 @@ export default Plugin.define({
             rememberEdit(key, event.sessionID, markApproved(event.sessionID));
           }
         }
-        log(config, { ...base, error: (e as Error).message, effect: event.effect, reason: prompted ? reason : undefined });
+        log(config, { ...base, error, effect: event.effect, reason: prompted ? reason : undefined });
       }
     })));
 
@@ -1539,7 +1542,7 @@ export default Plugin.define({
           }
         }
       } catch (e) {
-        if (!stop.signal.aborted) console.error(`[opencode-automode] event stream ended: ${(e as Error).message}`);
+        if (!stop.signal.aborted) console.error(`[opencode-automode] event stream ended: ${errorMessage(e)}`);
       }
     })();
 

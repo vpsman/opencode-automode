@@ -608,6 +608,14 @@ describe("K1: edit and read only tighten", () => {
 });
 
 describe("H5: scheduled checks", () => {
+  test("a non-Error failure while reading a request still prompts and logs the reason", async () => {
+    const host = await start({ useClassifier: false });
+    const event = { sessionID: "s1", action: "shell", resources: ["ls"], effect: "allow", message: "", get metadata() { throw null; } };
+    await host.permission(event);
+    assert.equal(event.effect, "ask");
+    assert.match(event.message, /automode failed, asking instead: unknown error/);
+    assert.equal(lastDecision().reason, event.message);
+  });
   const unattended = (run: string) => ({ sessionID: "s1", action: "shell", resources: [run], metadata: { schedule: "nightly", mode: "if", unattended: true, run }, effect: "allow" }) as any;
   test("scheduled and unseen commands stay clipped in the log", async () => {
     const host = await start();
@@ -3961,6 +3969,12 @@ describe("council project review 1, round 8: a shell that comes after its call's
 });
 
 describe("council project review 1, round 9: an edit while a runner's hook has not finished", () => {
+  test("a concurrent read does not count as a write while deciding a runner", async () => {
+    const host = await start({ useClassifier: false });
+    const [runner, reader] = await Promise.all([call(host, "make"), call(host, "ls")]);
+    assert.equal(reader.permission.effect, "allow", reader.permission.message);
+    assert.equal(runner.permission.effect, "allow", runner.permission.message);
+  });
   test("a runner asks where an edit was recorded before it was marked decided", async () => {
     const host = await start({ useClassifier: false });
     const id = `r9-${++ids}`;
