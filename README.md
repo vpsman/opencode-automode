@@ -449,6 +449,7 @@ For each shell tool call:
 3. **Kev.** Kev-0.8B on llama.cpp's `llama-server` (`/v1/systemone`) scores "is this command
    risky?". Below `askAbove` (0.2) it runs; otherwise it asks. Down, slow (≥ `timeoutMs`),
    garbled or out-of-range (not between 0 and 1) answers ask. Replies over 1 MiB also ask.
+   The plugin never turns an error into an allow.
    The client refuses HTTP redirects so the command stays with the configured server.
    The server listens on a unix socket in your runtime directory
    (`$XDG_RUNTIME_DIR/opencode-automode/kev.sock`), which sandboxed commands can neither see

@@ -64,6 +64,18 @@ describe("scoreCommand", () => {
     const r = await withServer(0, (_req, res) => ((res.statusCode = 503), res.end("loading model")), score);
     assert.match((r as { error: string }).error, /HTTP 503: loading model/);
   });
+  test("a malformed error body still reports the HTTP status", async () => {
+    for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "status.sock")]) {
+      const r = await withServer(where, (_req, res) => res.writeHead(503).end(Buffer.from([0xff])), score);
+      assert.match("error" in r ? r.error : "", /^HTTP 503/);
+    }
+  });
+  test("both transports accept a leading UTF-8 byte-order mark on a reply", async () => {
+    for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "bom.sock")]) {
+      const r = await withServer(where, (_req, res) => res.end('\uFEFF{"answers":{"risky":{"noul":0.1}}}'), score);
+      assert.equal("score" in r && r.score, 0.1);
+    }
+  });
   test("the classifier neither follows a redirect nor accepts a score in its body", async () => {
     for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "redirect.sock")]) {
       let redirected = false;
@@ -125,7 +137,7 @@ describe("scoreCommand", () => {
         return Response.json({ answers: { risky: { noul: 0.1 } } });
       });
       const r = await score("http://localhost", { timeoutMs: 100 });
-      if (delay < 100) assert.equal("score" in r && r.score, 0.1);
+      if (delay < 100) assert.deepEqual(r, { score: 0.1, ms: 99 });
       else assert.equal("error" in r && r.error, "timed out after 100 ms");
     });
   }
