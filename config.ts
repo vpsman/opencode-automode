@@ -148,12 +148,18 @@ export interface Loaded {
   problem?: string;
 }
 
+// Replacement characters could change a rule or the project a saved choice belongs to.
+export function readSettingsText(file: string): string {
+  // Preserve a leading BOM for JSON.parse as readFileSync did. Classifier replies strip it like fetch.
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(file));
+}
+
 export function loadConfig(configFile: string, options: unknown): Loaded {
   const config = defaults();
   const problems: string[] = [];
   let text: string | undefined;
   try {
-    text = fs.readFileSync(configFile, "utf8");
+    text = readSettingsText(configFile);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") problems.push(`${configFile} cannot be read: ${(e as Error).message}`);
   }

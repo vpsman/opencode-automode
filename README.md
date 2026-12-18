@@ -447,9 +447,11 @@ For each shell tool call:
      and is not asked about, unless opencode's own environment already exports it: then it
      reaches the programs that follow and is judged as `export` would be).
 3. **Kev.** Kev-0.8B on llama.cpp's `llama-server` (`/v1/systemone`) scores "is this command
-   risky?". Below `askAbove` (0.2) it runs; otherwise it asks. Down, slow (> `timeoutMs`),
-   garbled or out-of-range (not between 0 and 1) answers ask. The plugin never turns an error
-   into an allow. The server listens on a unix socket in your runtime directory
+   risky?". Below `askAbove` (0.2) it runs; otherwise it asks. Down, slow (≥ `timeoutMs`),
+   garbled or out-of-range (not between 0 and 1) answers ask. Replies over 1 MiB also ask.
+   The plugin never turns an error into an allow.
+   The client refuses HTTP redirects so the command stays with the configured server.
+   The server listens on a unix socket in your runtime directory
    (`$XDG_RUNTIME_DIR/opencode-automode/kev.sock`), which sandboxed commands can neither see
    nor write. Do not move it to a TCP port: while the service is down, any local process, a
    sandboxed one included, can bind the port and answer "not risky".
@@ -770,8 +772,9 @@ asks once, when the schedule is created, and then runs the check without any san
 your whole environment. The plugin judges that approval like any command, whoever created the
 schedule, and at most lets it ask, never auto-allows.
 
-**Invalid settings.** If `automode.json` (or the plugin's options) cannot be parsed, holds
-`null` (the file; empty plugin options are no options), has a value of the wrong type, a setting the plugin does not know, a relative path, or
+**Invalid settings.** The settings file must be UTF-8. If `automode.json` (or the plugin's
+options) cannot be parsed, holds `null` (the file; empty plugin options are no options),
+has a value of the wrong type, a setting the plugin does not know, a relative path, or
 an `allowedPaths`/`sandboxWritable` entry that is `/`, a top-level directory or your home
 (or a link that leads to one, when the settings are read or at any later decision), or such an
 entry that later leads anywhere other than where it led when the settings were read,
@@ -813,7 +816,7 @@ reads, downloaded code, your own ask rules). For `edit` and `read` the plugin on
 opencode `deny` rules never reach it, so they always win.
 
 If saving a choice fails, the plugin reports the file and error and keeps processing replies.
-If `always.json` cannot be read as a JSON object, repair it or move it aside to start with
+If `always.json` cannot be read as a UTF-8 JSON object, repair it or move it aside to start with
 an empty list. A failed save leaves the previous choices in effect.
 
 ## Install

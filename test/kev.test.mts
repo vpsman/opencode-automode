@@ -3,6 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { describe, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { DEFAULT_CLASSIFIER, scoreCommand } from "../kev.ts";
 
@@ -64,6 +65,66 @@ describe("scoreCommand", () => {
     const r = await withServer(0, (_req, res) => ((res.statusCode = 503), res.end("loading model")), score);
     assert.match((r as { error: string }).error, /HTTP 503: loading model/);
   });
+  test("an unexpected protocol upgrade settles as an error on both transports", async () => {
+    for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "upgrade.sock")]) {
+      await withServer(where, (_req, res) => {
+        res.writeHead(101, { Connection: "Upgrade", Upgrade: "example" }).end();
+      }, async (endpoint) => {
+        // Bound the wait even if the request stops delivering abort events.
+        const r = await Promise.race([score(endpoint), delay(3000, null, { ref: false })]);
+        assert.ok(r, "request never settled");
+        assert.ok("error" in r, JSON.stringify(r));
+        assert.doesNotMatch(r.error, /timed out/);
+      });
+    }
+  });
+  test("a malformed error body still reports the HTTP status", async () => {
+    for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "status.sock")]) {
+      const r = await withServer(where, (_req, res) => res.writeHead(503).end(Buffer.from([0xff])), score);
+      assert.match("error" in r ? r.error : "", /^HTTP 503/);
+    }
+  });
+  test("both transports accept a leading UTF-8 byte-order mark on a reply", async () => {
+    for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "bom.sock")]) {
+      const r = await withServer(where, (_req, res) => res.end('\uFEFF{"answers":{"risky":{"noul":0.1}}}'), score);
+      assert.equal("score" in r && r.score, 0.1);
+    }
+  });
+  test("the classifier neither follows a redirect nor accepts a score in its body", async () => {
+    for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "redirect.sock")]) {
+      let redirected = false;
+      const r = await withServer(where, (req, res) => {
+        if (req.url === "/v1/systemone") res.writeHead(307, { location: "/other" });
+        else redirected = true;
+        res.end(JSON.stringify({ answers: { risky: { noul: 0.1 } } }));
+      }, score);
+      assert.equal(redirected, false);
+      assert.ok("error" in r);
+    }
+  });
+  test("invalid UTF-8 makes the whole answer unusable", async () => {
+    for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "encoding.sock")]) {
+      const r = await withServer(where, (_req, res) => {
+        res.write('{"note":"');
+        res.write(Buffer.from([0xff]));
+        res.end('","answers":{"risky":{"noul":0.1}}}');
+      }, score);
+      assert.ok("error" in r, JSON.stringify(r));
+    }
+  });
+  test("the 1 MiB answer limit applies to the whole reply over TCP and unix sockets", async () => {
+    const answer = JSON.stringify({ answers: { risky: { noul: 0.1 } } });
+    for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "limit.sock")]) {
+      for (const extra of [0, 1]) {
+        const r = await withServer(where, (_req, res) => {
+          res.write(answer);
+          res.end(" ".repeat((1 << 20) - answer.length + extra));
+        }, score);
+        if (extra) assert.ok("error" in r, JSON.stringify(r));
+        else assert.equal("score" in r && r.score, 0.1);
+      }
+    }
+  });
   test("model timings stay nonnegative if the wall clock moves backwards during a reply", async (t) => {
     let now = Date.now();
     t.mock.method(Date, "now", () => now);
@@ -80,6 +141,36 @@ describe("scoreCommand", () => {
     assert.ok("error" in (await withServer(0, (_req, res) => res.end("<html>"), score)));
     assert.ok("error" in (await withServer(0, json({ answers: {} }), score)));
     assert.ok("error" in (await withServer(0, json(null), score)));
+  });
+  for (const delay of [99.9, 100, 100.1]) {
+    test(`a score at ${delay} ms is ${delay < 100 ? "accepted" : "late"} against a 100 ms deadline before the timer runs`, async (t) => {
+      let now = 0;
+      t.mock.method(performance, "now", () => now);
+      t.mock.method(globalThis, "fetch", async () => {
+        now = delay;
+        return Response.json({ answers: { risky: { noul: 0.1 } } });
+      });
+      const r = await score("http://localhost", { timeoutMs: 100 });
+      if (delay < 100) assert.deepEqual(r, { score: 0.1, ms: 99 });
+      else assert.equal("error" in r && r.error, "timed out after 100 ms");
+    });
+  }
+  test("cancellation wins even if the transport returns a complete answer", async (t) => {
+    const controller = new AbortController();
+    t.mock.method(globalThis, "fetch", async () => {
+      controller.abort(null);
+      return Response.json({ answers: { risky: { noul: 0.1 } } });
+    });
+    const r = await scoreCommand({ ...DEFAULT_CLASSIFIER, endpoint: "http://localhost" }, state, controller.signal);
+    assert.equal("error" in r && r.error, "classifier request aborted");
+  });
+  test("a stalled body times out even after a complete score arrives", async () => {
+    for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "stall.sock")]) {
+      const r = await withServer(where, (_req, res) => {
+        res.write(JSON.stringify({ answers: { risky: { noul: 0.1 } } }));
+      }, (e) => score(e, { timeoutMs: 150 }));
+      assert.equal("error" in r && r.error, "timed out after 150 ms");
+    }
   });
   test("a slow server times out, over TCP and over a unix socket", async () => {
     const slow: Handler = () => {};
