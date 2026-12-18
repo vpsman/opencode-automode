@@ -60,6 +60,9 @@ function postUnix(socketPath: string, body: string, signal: AbortSignal): Promis
       (res) => resolve(readAnswer(res.statusCode ?? 0, res)),
     );
     req.on("error", reject);
+    // Node can close a request after HTTP 101 without emitting response or error.
+    // Once response has handed off to readAnswer, this rejection has no effect.
+    req.once("close", () => reject(new Error("classifier connection closed without a response")));
     req.end(body);
   });
 }

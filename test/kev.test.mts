@@ -3,6 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { describe, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { DEFAULT_CLASSIFIER, scoreCommand } from "../kev.ts";
 
@@ -63,6 +64,19 @@ describe("scoreCommand", () => {
   test("an HTTP error is an error", async () => {
     const r = await withServer(0, (_req, res) => ((res.statusCode = 503), res.end("loading model")), score);
     assert.match((r as { error: string }).error, /HTTP 503: loading model/);
+  });
+  test("an unexpected protocol upgrade settles as an error on both transports", async () => {
+    for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "upgrade.sock")]) {
+      await withServer(where, (_req, res) => {
+        res.writeHead(101, { Connection: "Upgrade", Upgrade: "example" }).end();
+      }, async (endpoint) => {
+        // Bound the wait even if the request stops delivering abort events.
+        const r = await Promise.race([score(endpoint), delay(3000, null, { ref: false })]);
+        assert.ok(r, "request never settled");
+        assert.ok("error" in r, JSON.stringify(r));
+        assert.doesNotMatch(r.error, /timed out/);
+      });
+    }
   });
   test("a malformed error body still reports the HTTP status", async () => {
     for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "status.sock")]) {
