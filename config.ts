@@ -150,6 +150,7 @@ export interface Loaded {
 
 // Replacement characters could change a rule or the project a saved choice belongs to.
 export function readSettingsText(file: string): string {
+  // Preserve a leading BOM for JSON.parse as readFileSync did. Classifier replies strip it like fetch.
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(file));
 }
 

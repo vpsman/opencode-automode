@@ -64,17 +64,17 @@ describe("scoreCommand", () => {
     const r = await withServer(0, (_req, res) => ((res.statusCode = 503), res.end("loading model")), score);
     assert.match((r as { error: string }).error, /HTTP 503: loading model/);
   });
-  test("the classifier never forwards a command to a redirect target", async () => {
-    let redirected = false;
-    const r = await withServer(0, (req, res) => {
-      if (req.url === "/v1/systemone") res.writeHead(307, { location: "/other" }).end();
-      else {
-        redirected = true;
+  test("the classifier neither follows a redirect nor accepts a score in its body", async () => {
+    for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "redirect.sock")]) {
+      let redirected = false;
+      const r = await withServer(where, (req, res) => {
+        if (req.url === "/v1/systemone") res.writeHead(307, { location: "/other" });
+        else redirected = true;
         res.end(JSON.stringify({ answers: { risky: { noul: 0.1 } } }));
-      }
-    }, score);
-    assert.equal(redirected, false);
-    assert.ok("error" in r);
+      }, score);
+      assert.equal(redirected, false);
+      assert.ok("error" in r);
+    }
   });
   test("invalid UTF-8 makes the whole answer unusable", async () => {
     for (const where of [0, path.join(process.env.XDG_RUNTIME_DIR!, "encoding.sock")]) {
@@ -117,7 +117,7 @@ describe("scoreCommand", () => {
     assert.ok("error" in (await withServer(0, json(null), score)));
   });
   for (const delay of [99.9, 100, 100.1]) {
-    test(`a score at ${delay} ms against a 100 ms deadline before the timer runs`, async (t) => {
+    test(`a score at ${delay} ms is ${delay < 100 ? "accepted" : "late"} against a 100 ms deadline before the timer runs`, async (t) => {
       let now = 0;
       t.mock.method(performance, "now", () => now);
       t.mock.method(globalThis, "fetch", async () => {
