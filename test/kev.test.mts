@@ -116,16 +116,19 @@ describe("scoreCommand", () => {
     assert.ok("error" in (await withServer(0, json({ answers: {} }), score)));
     assert.ok("error" in (await withServer(0, json(null), score)));
   });
-  test("a score must arrive before the deadline even if the timer has yet to run", async (t) => {
-    let now = 0;
-    t.mock.method(performance, "now", () => now);
-    t.mock.method(globalThis, "fetch", async () => {
-      now = 100.1;
-      return Response.json({ answers: { risky: { noul: 0.1 } } });
+  for (const delay of [99.9, 100, 100.1]) {
+    test(`a score at ${delay} ms against a 100 ms deadline before the timer runs`, async (t) => {
+      let now = 0;
+      t.mock.method(performance, "now", () => now);
+      t.mock.method(globalThis, "fetch", async () => {
+        now = delay;
+        return Response.json({ answers: { risky: { noul: 0.1 } } });
+      });
+      const r = await score("http://localhost", { timeoutMs: 100 });
+      if (delay < 100) assert.equal("score" in r && r.score, 0.1);
+      else assert.equal("error" in r && r.error, "timed out after 100 ms");
     });
-    const r = await score("http://localhost", { timeoutMs: 100 });
-    assert.equal("error" in r && r.error, "timed out after 100 ms");
-  });
+  }
   test("cancellation wins even if the transport returns a complete answer", async (t) => {
     const controller = new AbortController();
     t.mock.method(globalThis, "fetch", async () => {

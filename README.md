@@ -771,8 +771,9 @@ asks once, when the schedule is created, and then runs the check without any san
 your whole environment. The plugin judges that approval like any command, whoever created the
 schedule, and at most lets it ask, never auto-allows.
 
-**Invalid settings.** The settings file must be UTF-8. If `automode.json` (or the plugin's options) cannot be parsed, holds
-`null` (the file; empty plugin options are no options), has a value of the wrong type, a setting the plugin does not know, a relative path, or
+**Invalid settings.** The settings file must be UTF-8. If `automode.json` (or the plugin's
+options) cannot be parsed, holds `null` (the file; empty plugin options are no options),
+has a value of the wrong type, a setting the plugin does not know, a relative path, or
 an `allowedPaths`/`sandboxWritable` entry that is `/`, a top-level directory or your home
 (or a link that leads to one, when the settings are read or at any later decision), or such an
 entry that later leads anywhere other than where it led when the settings were read,
