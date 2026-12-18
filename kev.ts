@@ -36,22 +36,25 @@ export const DEFAULT_CLASSIFIER: ClassifierConfig = {
 
 export type Scored = { score: number; ms: number } | { error: string; ms: number };
 
+// Bound bytes as they arrive, including decoded HTTP bodies with no useful Content-Length.
+// Leaving the loop early cancels the fetch body or destroys the incoming message.
+async function readAnswer(stream: AsyncIterable<Uint8Array>): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    size += chunk.byteLength;
+    if (size > 1 << 20) throw new Error("answer too large");
+    chunks.push(chunk);
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+}
+
 // POST over a unix socket. Resolves with the status and body, rejects on any error or abort.
 function postUnix(socketPath: string, body: string, signal: AbortSignal): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
     const req = http.request(
       { socketPath, path: "/v1/systemone", method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) }, signal },
-      (res) => {
-        const chunks: Buffer[] = [];
-        let size = 0;
-        res.on("data", (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > 1 << 20) req.destroy(new Error("answer too large"));
-          else chunks.push(chunk);
-        });
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") }));
-        res.on("error", reject);
-      },
+      (res) => resolve(readAnswer(res).then((text) => ({ status: res.statusCode ?? 0, text }))),
     );
     req.on("error", reject);
     req.end(body);
@@ -82,16 +85,20 @@ export async function scoreCommand(
     let text: string;
     if (config.endpoint.startsWith("unix:")) ({ status, text } = await postUnix(config.endpoint.slice(5), body, abort));
     else {
-      const res = await fetch(`${config.endpoint.replace(/\/+$/, "")}/v1/systemone`, { method: "POST", headers: { "content-type": "application/json" }, body, signal: abort });
+      const res = await fetch(`${config.endpoint.replace(/\/+$/, "")}/v1/systemone`, { method: "POST", headers: { "content-type": "application/json" }, body, redirect: "error", signal: abort });
       status = res.status;
-      text = await res.text();
+      text = res.body ? await readAnswer(res.body) : "";
     }
     if (status < 200 || status > 299) return failed(`HTTP ${status}: ${text.slice(0, 200)}`);
     const json = JSON.parse(text) as { answers?: Record<string, { noul?: unknown }> };
     const score = json?.answers?.risky?.noul;
     // A probability. Anything else (a string, NaN, -1, 7) is not an answer.
     if (typeof score !== "number" || !(score >= 0 && score <= 1)) return failed("no risky.noul between 0 and 1 in the answer");
-    return { score, ms: elapsed() };
+    // A busy event loop can deliver a response before a timer that is already due.
+    abort.throwIfAborted();
+    const ms = performance.now() - started;
+    if (ms >= config.timeoutMs) return failed(`timed out after ${config.timeoutMs} ms`);
+    return { score, ms: Math.round(ms) };
   } catch (e) {
     // Fetch can reject with the caller's exact abort reason, even null.
     if (timeout.aborted) return failed(`timed out after ${config.timeoutMs} ms`);

@@ -44,7 +44,7 @@ import { Plugin } from "@opencode/plugin";
 import { compileRules, compilePattern, isRootLike, within } from "./rules.ts";
 import { checkouts, closeGitSnapshot, decideFile, decideRead, decideShell, EXPECT_MS, expectedRepos, gitDirectories, gitOnly, gitWriteDirectories, gitMaintainDirectories, gitStateTampered, gitTampered, mirrorable, noteGitCall, projectRoots, pushCandidate, pushDestinations, quarantineGitFiles, quarantineHg, watchHg, closeHgWatch, realish, resolveWorkdir, sandboxBreaks, SessionState, unseenWrites, usesSsh, type Decision, type Expected, type GitCall, type Guard, markEverywhere, momentFile } from "./decide.ts";
 import { envKept, envStringProblem, gitElsewhere, mercurialRepos, opencodePathDirs, plan, realpath, Scan, addPluginWritable, shellOwn, type Plan } from "./sandbox.ts";
-import { loadConfig, type Config } from "./config.ts";
+import { loadConfig, readSettingsText, type Config } from "./config.ts";
 import { bentEnv, bentPath, localeOk, pathFinds, pathHas, shellAlsoKeeps, shellCdpath, tempDirs, writableXdgPath } from "./guard.ts";
 import { canonical } from "./canon.ts";
 
@@ -111,7 +111,7 @@ function privateWrite(file: string, text: string, append = false) {
 // "Always allow" patterns, per project: { "<project realpath>": ["git status *", ...] }.
 function loadAlwaysFile(forUpdate = false): Record<string, string[]> {
   try {
-    const data = JSON.parse(fs.readFileSync(ALWAYS_FILE, "utf8"));
+    const data = JSON.parse(readSettingsText(ALWAYS_FILE));
     if (typeof data !== "object" || data === null || Array.isArray(data)) throw new Error("expected a project map");
     return data;
   } catch (e) {

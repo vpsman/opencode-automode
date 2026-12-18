@@ -54,7 +54,7 @@ const hosts: Host[] = [];
 const sessionParents = new Map<string, string>();
 const sessionForks = new Map<string, string>();
 
-async function start(config?: unknown, options?: unknown, raw?: string, directory = project, lookup?: Promise<void>): Promise<Host> {
+async function start(config?: unknown, options?: unknown, raw?: string | Buffer, directory = project, lookup?: Promise<void>): Promise<Host> {
   fs.mkdirSync(path.dirname(configFile), { recursive: true });
   if (raw !== undefined) fs.writeFileSync(configFile, raw);
   else if (config !== undefined) fs.writeFileSync(configFile, JSON.stringify(config));
@@ -695,6 +695,20 @@ describe("K1: the Always-allow mirror", () => {
     const saved = JSON.parse(fs.readFileSync(path.join(stateDir, "always.json"), "utf8"))[directory];
     assert.deepEqual(saved, ["cat *"]);
   });
+  test("a save leaves invalid UTF-8 in the project map untouched", async (t) => {
+    const file = path.join(stateDir, "always.json");
+    fs.mkdirSync(stateDir, { recursive: true });
+    const before = fs.existsSync(file) ? fs.readFileSync(file) : undefined;
+    t.after(() => before ? fs.writeFileSync(file, before) : fs.rmSync(file, { force: true }));
+    const bytes = Buffer.from('{"/café":["wc *"]}', "latin1");
+    fs.writeFileSync(file, bytes);
+    const host = await start();
+    const errors = t.mock.method(console, "error", () => {});
+    await host.emit({ type: "permission.asked", data: { id: "bad-map", action: "shell", save: ["ls *"] } });
+    await host.emit({ type: "permission.replied", data: { requestID: "bad-map", reply: "always" } });
+    assert.deepEqual(fs.readFileSync(file), bytes);
+    assert.ok(errors.mock.callCount());
+  });
   test("a failed save leaves the event stream live for the next reply", async (t) => {
     const host = await start();
     const alwaysFile = path.join(stateDir, "always.json");
@@ -778,7 +792,8 @@ describe("D2/H3: settings", () => {
     assert.equal(permission.effect, "allow");
     assert.equal(shell.shell, "/bin/bash");
   });
-  const invalid: [string, unknown, string?][] = [
+  const invalid: [string, unknown, (string | Buffer)?][] = [
+    ["invalid UTF-8 in a deny rule", undefined, Buffer.from('{"rules":{"deny":["echo café"]}}', "latin1")],
     ["a file that is not JSON", undefined, '{ "enabled": false, '],
     ["sshHosts as a string", { sshHosts: "lab" }],
     ["a number as text", { classifier: { askAbove: "0.2" } }],
