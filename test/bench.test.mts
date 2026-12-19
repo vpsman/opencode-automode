@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { readRows } from "../bench/rows.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "automode-bench-"));
@@ -29,6 +30,14 @@ async function classifier(t: TestContext) {
   });
   return { seen, endpoint: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
 }
+
+test("invalid UTF-8 cannot change a benchmark command or a saved row ID", () => {
+  const file = path.join(tmp, "encoding.jsonl");
+  fs.writeFileSync(file, '{"id":1,"command":"echo café"}', "latin1");
+  assert.throws(() => readRows(file), /encoding\.jsonl: invalid UTF-8/);
+  fs.writeFileSync(file, '{"id":"café","rule":"ask","effect":"ask","by":"rules"}', "latin1");
+  assert.throws(() => readRows(file, true), /invalid UTF-8.*fresh tag/);
+});
 
 test("the benchmark loads its modules from a checkout with URL punctuation in its name", async () => {
   const checkout = path.join(tmp, "checkout #1?50%");

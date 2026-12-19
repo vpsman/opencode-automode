@@ -7,6 +7,9 @@ Local auto mode for opencode 2.x permission prompts. Nothing leaves the machine.
 > audit. Use it to get fewer prompts, not as a boundary you rely on against a determined
 > adversary. See [SECURITY.md](SECURITY.md) for what to report and how.
 
+See [Install](#install) and [Settings](#settings) to get started. Restart opencode after
+changing settings. Check the plugin's error output if an “Always allow” choice doesn't stick.
+
 For each shell tool call:
 
 1. **One spelling.** `canon.ts` reads the command as bash reads it and prints it back in one
@@ -772,8 +775,11 @@ asks once, when the schedule is created, and then runs the check without any san
 your whole environment. The plugin judges that approval like any command, whoever created the
 schedule, and at most lets it ask, never auto-allows.
 
-**Invalid settings.** The settings file must be UTF-8. If `automode.json` (or the plugin's
-options) cannot be parsed, holds `null` (the file; empty plugin options are no options),
+**Invalid settings.** Use a regular UTF-8 file or a symbolic link to one. A missing file uses
+defaults. A broken symbolic link to the file or a parent directory disables auto-allow.
+The plugin skips the classifier when settings fail validation at startup.
+If `automode.json` (or the plugin's options) cannot be parsed, holds `null` (the file only,
+since empty plugin options are allowed),
 has a value of the wrong type, a setting the plugin does not know, a relative path, or
 an `allowedPaths`/`sandboxWritable` entry that is `/`, a top-level directory or your home
 (or a link that leads to one, when the settings are read or at any later decision), or such an
@@ -815,9 +821,15 @@ of common build, test and read commands (`git status/commit/...` but not `git pu
 reads, downloaded code, your own ask rules). For `edit` and `read` the plugin only tightens.
 opencode `deny` rules never reach it, so they always win.
 
-If saving a choice fails, the plugin reports the file and error and keeps processing replies.
+Keep the decision log and saved choices in the private state directory. If logging is enabled
+and `decisions.jsonl` is a symbolic link, the plugin warns at startup and skips logging
+while the link remains. Keep any linked choice file private too.
+The plugin reports unreadable choices and read-only links at startup. If saving a choice
+fails, it reports the file and error and keeps processing replies.
 If `always.json` cannot be read as a UTF-8 JSON object, repair it or move it aside to start with
-an empty list. A failed save leaves the previous choices in effect.
+an empty list. The plugin can read a symbolic link to a regular file, but it refuses to
+replace the link when saving. Use a regular `always.json` to save new choices.
+A failed save leaves the previous choices in effect.
 
 ## Install
 
@@ -951,6 +963,7 @@ node bench/run.mjs --tag kev-0.8b --suites-dir <dir-of-jsonl-suites>
 node bench/score.mjs kev-0.8b
 ```
 
+Suites and saved results must be UTF-8 JSON Lines files.
 `run.mjs` drives `decideShell()`, the plugin's own code path, against the live server and
 writes to `~/.cache/opencode-automode/bench/<tag>/`. Like the plugin it uses one fixed session
 project and the production reply timeout, so a reply that would time out in use is an ask in

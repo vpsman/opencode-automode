@@ -101,21 +101,31 @@ function stateDir() {
   fs.chmodSync(STATE_DIR, 0o700);
 }
 
-function privateWrite(file: string, text: string, append = false) {
+function appendDecision(text: string) {
   stateDir();
-  if (append) fs.appendFileSync(file, text, { mode: 0o600 });
-  else fs.writeFileSync(file, text, { mode: 0o600, flush: true });
-  fs.chmodSync(file, 0o600);
+  // Rotation can change the log between decisions. Check and write the same open file.
+  const { O_WRONLY, O_CREAT, O_APPEND, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  const fd = fs.openSync(LOG_FILE, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_NONBLOCK, 0o600);
+  try {
+    if (!fs.fstatSync(fd).isFile()) return;
+    fs.fchmodSync(fd, 0o600);
+    fs.appendFileSync(fd, text);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 // "Always allow" patterns, per project: { "<project realpath>": ["git status *", ...] }.
 function loadAlwaysFile(forUpdate = false): Record<string, string[]> {
   try {
-    const data = JSON.parse(readSettingsText(ALWAYS_FILE));
+    const text = readSettingsText(ALWAYS_FILE, forUpdate);
+    if (text === undefined) return {};
+    const data = JSON.parse(text);
     if (typeof data !== "object" || data === null || Array.isArray(data)) throw new Error("expected a project map");
     return data;
   } catch (e) {
-    if (forUpdate && (e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    if (forUpdate) throw e;
+    console.error(`[opencode-automode] could not read ${ALWAYS_FILE}, ignoring saved choices: ${String(e)}`);
     return {};
   }
 }
@@ -131,7 +141,9 @@ function saveAlways(project: string, additions: string[]): string[] {
   // A short write must leave the previous choices intact.
   const tmp = `${ALWAYS_FILE}.${randomUUID()}.tmp`;
   try {
-    privateWrite(tmp, JSON.stringify(data, null, 2) + "\n");
+    stateDir();
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", { mode: 0o600, flush: true });
+    fs.chmodSync(tmp, 0o600);
     fs.renameSync(tmp, ALWAYS_FILE);
   } catch (e) {
     fs.rmSync(tmp, { force: true });
@@ -144,7 +156,7 @@ function saveAlways(project: string, additions: string[]): string[] {
 function log(config: Config, { printed: _, ...entry }: Record<string, unknown>) {
   if (!config.log) return;
   try {
-    privateWrite(LOG_FILE, JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n", true);
+    appendDecision(JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n");
   } catch {
     // Logging must never change a decision.
   }
@@ -328,9 +340,22 @@ export default Plugin.define({
     try {
       stateDir();
       if (!fs.existsSync(COVER_FILE)) fs.writeFileSync(COVER_FILE, "", { mode: 0o400 });
-      for (const file of [LOG_FILE, ALWAYS_FILE]) if (fs.existsSync(file)) fs.chmodSync(file, 0o600);
     } catch {
       // Without the cover file hidden files read as /dev/null.
+    }
+    try {
+      const logFile = fs.lstatSync(LOG_FILE, { throwIfNoEntry: false });
+      if (logFile?.isFile()) fs.chmodSync(LOG_FILE, 0o600);
+      if (config.log && logFile?.isSymbolicLink()) console.error(`[opencode-automode] ${LOG_FILE} is a symbolic link. Decisions will not be logged while it is linked.`);
+    } catch {
+      // Each append checks the log again.
+    }
+    try {
+      const choices = fs.lstatSync(ALWAYS_FILE, { throwIfNoEntry: false });
+      if (choices?.isFile()) fs.chmodSync(ALWAYS_FILE, 0o600);
+      if (choices?.isSymbolicLink()) console.error(`[opencode-automode] ${ALWAYS_FILE} is a symbolic link. Saved choices are read-only.`);
+    } catch {
+      // loadAlways reports unreadable choices independently of permission changes.
     }
     const cover = () => {
       try {
@@ -355,7 +380,7 @@ export default Plugin.define({
       allowedPaths: config.allowedPaths,
       writable: config.sandboxWritable,
       classifier: config.classifier,
-      useClassifier: config.useClassifier,
+      useClassifier: !configProblem && config.useClassifier,
       sshHosts: config.sshHosts,
       sshReadOnlySudo: config.sshReadOnlySudo,
       allowFeatureBranchPush: config.allowFeatureBranchPush,
@@ -380,6 +405,7 @@ export default Plugin.define({
       return undefined;
     };
     const held = (decision: Decision): Decision => {
+      if (configProblem && decision.by === "no-model") return { ...decision, reason: configProblem };
       if (decision.effect !== "allow") return decision;
       const problem = configProblem ?? wideNow();
       return problem ? { ...decision, effect: "ask", reason: problem } : decision;
@@ -504,15 +530,17 @@ export default Plugin.define({
 
     // Decisions by tool call, and allowed calls waiting for their shell to be created.
     const calls = new Map<string, Call>();
+    // A shell's "Always allow" patterns belong to its request, even without a tool source.
+    const prompts = new Map<string, { key?: string; save?: string[]; sessionID?: string }>();
     // B10-9: an edit the plugin asked about, by its tool call: what records its writes as the
     // session's once the user approves it (opencode's reply, or the edit completing), as an
-    // approved shell call's are. Rejected or failed: dropped.
+    // approved shell call's are. A failed edit may still have a reply in flight.
     const editAsks = new Map<string, { sessionID: string; record: () => void }>();
     // (Council project review 10, round 42, Sol: opencode 2.2.7 hands a file tool's permission its
     // path with every backslash made a slash, and the tool then works on the path as given: on
     // Linux `a\b` is one name in the project, and `a/b` another. The file tool calls, by their
     // tool call, that name a path with a backslash in it; each goes when its tool call ends.)
-    const slashed = new Set<string>();
+    const slashed = new Map<string, string>();
     const rememberEdit = (key: string, sessionID: string, record: () => void) => {
       editAsks.set(key, { sessionID, record });
     };
@@ -525,6 +553,22 @@ export default Plugin.define({
       } finally {
         retire(edit.sessionID);
       }
+    };
+    const fileEnded = (key: string, sessionID: string, outcome: "completed" | "failed" | "aborted" | "await-event") => {
+      if (slashed.get(key) === sessionID) slashed.delete(key);
+      // The error hook can overtake a queued permission.asked. Only the ordered
+      // event stream can tell whether a failed edit still has a reply coming.
+      if (outcome === "await-event" || editAsks.get(key)?.sessionID !== sessionID) return;
+      // OpenCode 2.6.0 removes an interrupted permission wait without publishing
+      // a reply. A normal failure can still be followed by a pending reply.
+      if (outcome !== "completed") {
+        for (const [id, prompt] of prompts) {
+          if (prompt.key !== key || (prompt.sessionID !== undefined && prompt.sessionID !== sessionID)) continue;
+          if (outcome === "failed") return;
+          prompts.delete(id);
+        }
+      }
+      editSettled(key, outcome === "completed");
     };
     const unseen = new Map<string, { at: number; decision: Decision }>();
     const toWrap = new Map<string, Call[]>();
@@ -797,7 +841,7 @@ export default Plugin.define({
       if (event.tool !== "shell" && event.tool !== "bash") {
         const given = event.input as { path?: unknown; filePath?: unknown; patchText?: unknown } | undefined;
         const named = [given?.path, given?.filePath, ...(typeof given?.patchText === "string" ? given.patchText.split("\n").filter((line) => line.trimStart().startsWith("***")) : [])];
-        if (named.some((p) => typeof p === "string" && p.includes("\\"))) slashed.add(callKey(event.messageID, event.id));
+        if (named.some((p) => typeof p === "string" && p.includes("\\"))) slashed.set(callKey(event.messageID, event.id), event.sessionID);
         return;
       }
       const input = event.input as { command?: unknown; workdir?: unknown; background?: unknown } | undefined;
@@ -989,9 +1033,9 @@ export default Plugin.define({
 
     await register(() => ctx.tool.hook("execute.after", (event) => during(event.sessionID, async () => {
       if (stop.signal.aborted) return;
-      const call = calls.get(callKey(event.messageID, event.id));
-      slashed.delete(callKey(event.messageID, event.id));
-      if (!call) return editSettled(callKey(event.messageID, event.id), event.status === "completed");
+      const key = callKey(event.messageID, event.id);
+      const call = calls.get(key);
+      if (!call) return fileEnded(key, event.sessionID, event.status === "completed" ? "completed" : "await-event");
       toolEnded(call);
       // A command the plugin asked about only runs to the end when the user approved it. This
       // also covers an approval whose event has not arrived yet.
@@ -1344,7 +1388,7 @@ export default Plugin.define({
           });
           // (Council project review 10, round 40, Opus: not bounded. A bound dropped the oldest
           // edit still waiting for its answer once 200 later ones asked, and its approval then
-          // recorded nothing. An entry goes when its edit is answered or its tool call ends.)
+          // recorded nothing. Keep unanswered edits until reply, success or cancellation.)
         };
         if ((event.action === "edit" || event.action === "read") && event.source && slashed.has(callKey(event.source.messageID, event.source.id))) {
           const decision: Decision = { effect: "ask", by: "rules", rule: "ask", reason: "its path holds a backslash, which opencode (2.2.7) checks as a slash while the tool uses the name as given: the file checked may not be the one it touches" };
@@ -1448,8 +1492,6 @@ export default Plugin.define({
       }
     })));
 
-    // A shell's "Always allow" patterns belong to its request, even without a tool source.
-    const prompts = new Map<string, { key?: string; save?: string[]; sessionID?: string }>();
     // (Council project review 10, round 39, Opus: a prompt still waiting for its answer is kept
     // past the bound, as the call table keeps its call: its reply must find the call, or an
     // approval would be learned only at the call's completion.)
@@ -1495,11 +1537,17 @@ export default Plugin.define({
           }
           // A terminal tool event can still arrive when execute.after was skipped.
           // A failure before permission evaluation has no reply to wait for.
-          // After evaluation, leave an unanswered prompt intact for a late reply.
+          // After evaluation, keep outstanding prompts unless the edit was aborted.
           if (event.type === "session.tool.success" || event.type === "session.tool.failed") {
-            if (typeof data.assistantMessageID !== "string" || typeof data.id !== "string") continue;
-            const call = calls.get(callKey(data.assistantMessageID, data.id));
-            if (!call || call.ended !== undefined || call.sessionID !== data.sessionID) continue;
+            if (typeof data.assistantMessageID !== "string" || typeof data.id !== "string" || typeof data.sessionID !== "string") continue;
+            const key = callKey(data.assistantMessageID, data.id);
+            const call = calls.get(key);
+            if (!call) {
+              const error = data.error as { type?: unknown } | undefined;
+              fileEnded(key, data.sessionID, event.type === "session.tool.success" ? "completed" : error?.type === "aborted" ? "aborted" : "failed");
+              continue;
+            }
+            if (call.ended !== undefined || call.sessionID !== data.sessionID) continue;
             if (call.started === undefined && (call.settled || event.type !== "session.tool.failed")) continue;
             toolEnded(call);
             backgroundSweep(call);
