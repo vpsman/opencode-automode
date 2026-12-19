@@ -149,7 +149,20 @@ export interface Loaded {
 }
 
 // Replacement characters could change a rule or the project a saved choice belongs to.
-export function readSettingsText(file: string): string {
+export function readSettingsText(file: string, forUpdate = false): string | undefined {
+  const entry = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!entry) {
+    // ENOENT also covers a broken link in a parent directory. Check that the
+    // nearest existing entry actually resolves before treating settings as absent.
+    let dir = path.dirname(file);
+    while (!fs.lstatSync(dir, { throwIfNoEntry: false }) && dir !== path.dirname(dir)) dir = path.dirname(dir);
+    if (!fs.statSync(dir).isDirectory()) throw new Error(`${dir} is not a directory`);
+    return undefined;
+  }
+  // An atomic rename would replace a link instead of updating its target.
+  if (forUpdate && entry.isSymbolicLink()) throw new Error("cannot replace a symbolic link");
+  const target = entry.isSymbolicLink() ? fs.statSync(file) : entry;
+  if (!target.isFile()) throw new Error("expected a regular file");
   // Preserve a leading BOM for JSON.parse as readFileSync did. Classifier replies strip it like fetch.
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(file));
 }
@@ -161,7 +174,7 @@ export function loadConfig(configFile: string, options: unknown): Loaded {
   try {
     text = readSettingsText(configFile);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") problems.push(`${configFile} cannot be read: ${(e as Error).message}`);
+    problems.push(`${configFile} cannot be read: ${(e as Error).message}`);
   }
   if (text !== undefined) {
     try {

@@ -15,6 +15,7 @@ import { SessionState, takeMoment } from "../decide.ts";
 SessionState.moment = takeMoment;
 import { pluginPath, walkCount } from "../sandbox.ts";
 import { loadConfig } from "../config.ts";
+import { KEV_SOCKET } from "../kev.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const home = os.homedir();
@@ -278,7 +279,10 @@ describe("K1: one shell tool call", () => {
       const edit = { sessionID, source, action: "edit", resources: [".husky/change.sh", pkg], effect: "allow" };
       await host.permission(edit);
       assert.equal(edit.effect, "ask");
+      // The hook can run before the subscriber sees the queued prompt and reply.
+      await host.after({ tool: "edit", sessionID, messageID: source.messageID, id: source.id, status: "error" });
       await host.emit({ type: "permission.asked", data: { id: "edit", action: "edit", source } });
+      await host.emit({ type: "session.tool.failed", data: { sessionID, assistantMessageID: "m1", id: "edit" } });
       await host.emit({ type: "session.deleted", data: { sessionID } });
       assert.equal(snapshots(), initial);
       await host.emit({ type: "permission.replied", data: { requestID: "edit", reply: "once" } });
@@ -482,6 +486,27 @@ describe("K1: one shell tool call", () => {
     const { permission } = await call(await start({ useClassifier: false }), "frobnicate --all");
     assert.equal(permission.effect, "ask");
     assert.match(permission.message, /model, which is off/);
+  });
+  test("invalid settings skip the default classifier and explain the prompt", async (t) => {
+    fs.mkdirSync(path.dirname(KEV_SOCKET), { recursive: true });
+    let requests = 0;
+    const server = http.createServer((_req, res) => {
+      requests++;
+      res.end(JSON.stringify({ answers: { risky: { noul: 0.1 } } }));
+    });
+    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(KEV_SOCKET, resolve));
+    t.after(async () => {
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+      server.closeAllConnections();
+      await closed;
+      assert.ok(!fs.existsSync(KEV_SOCKET));
+    });
+    const { permission } = await call(await start({ badSetting: true }), "frobnicate --all");
+    assert.equal(requests, 0);
+    assert.equal(permission.effect, "ask");
+    assert.match(permission.message, /settings are invalid.*badSetting/);
+    await call(await start(), "frobnicate --all");
+    assert.equal(requests, 1);
   });
 
   test("a hook that throws asks instead of allowing", async () => {
@@ -702,12 +727,49 @@ describe("K1: the Always-allow mirror", () => {
     t.after(() => before ? fs.writeFileSync(file, before) : fs.rmSync(file, { force: true }));
     const bytes = Buffer.from('{"/café":["wc *"]}', "latin1");
     fs.writeFileSync(file, bytes);
-    const host = await start();
     const errors = t.mock.method(console, "error", () => {});
+    const host = await start();
+    assert.match(String(errors.mock.calls[0]?.arguments[0]), /could not read .*always\.json/);
     await host.emit({ type: "permission.asked", data: { id: "bad-map", action: "shell", save: ["ls *"] } });
     await host.emit({ type: "permission.replied", data: { requestID: "bad-map", reply: "always" } });
     assert.deepEqual(fs.readFileSync(file), bytes);
-    assert.ok(errors.mock.callCount());
+    assert.match(String(errors.mock.calls.at(-1)?.arguments[0]), /could not save/);
+  });
+  test("a save never replaces a symbolic link to the project map", async (t) => {
+    fs.mkdirSync(stateDir, { recursive: true });
+    const file = path.join(stateDir, "always.json");
+    const target = path.join(tmp, "choices.json");
+    const before = fs.existsSync(file) ? fs.readFileSync(file) : undefined;
+    fs.rmSync(file, { force: true });
+    t.after(() => {
+      fs.rmSync(file, { force: true });
+      if (before) fs.writeFileSync(file, before, { mode: 0o600 });
+    });
+    fs.symlinkSync(target, file);
+    const errors = t.mock.method(console, "error", () => {});
+    const log = path.join(stateDir, "decisions.jsonl");
+    fs.closeSync(fs.openSync(log, "a", 0o600));
+    const chmod = fs.chmodSync;
+    t.mock.method(fs, "chmodSync", (name: fs.PathLike, mode: fs.Mode) => {
+      if (name === log) throw new Error("cannot change rotated log permissions");
+      chmod(name, mode);
+    });
+    for (const id of ["missing", "present"]) {
+      if (id === "present") {
+        fs.writeFileSync(target, "{}");
+        fs.chmodSync(target, 0o400);
+      }
+      const host = await start();
+      assert.match(String(errors.mock.calls.at(-1)?.arguments[0]), id === "present" ? /always\.json.*symbolic link.*read-only/ : /could not read .*always\.json/);
+      await host.emit({ type: "permission.asked", data: { id, action: "shell", save: ["ls *"] } });
+      await host.emit({ type: "permission.replied", data: { requestID: id, reply: "always" } });
+      assert.equal(fs.readlinkSync(file), target);
+      assert.equal(fs.existsSync(target), id === "present");
+    }
+    assert.equal(fs.readFileSync(target, "utf8"), "{}");
+    assert.equal(fs.statSync(target).mode & 0o777, 0o400);
+    const messages = errors.mock.calls.map((c) => String(c.arguments[0]));
+    assert.equal(messages.filter((m) => m.includes("could not save")).length, 2);
   });
   test("a failed save leaves the event stream live for the next reply", async (t) => {
     const host = await start();
@@ -763,6 +825,38 @@ describe("I3/I4: what a sandboxed command can see of the session", () => {
     const r = spawnSync(shell.shell, ["-c", `ls -A ${stateDir} | wc -l`], { cwd: project, env: { ...shell.env, AUTOMODE_COMMAND: `ls -A ${stateDir} | wc -l` } as NodeJS.ProcessEnv, encoding: "utf8" });
     assert.equal(r.stdout.trim(), "0", r.stderr);
   });
+  test("a linked decision log leaves the target untouched", async (t) => {
+    const log = path.join(stateDir, "decisions.jsonl");
+    const target = path.join(tmp, "other-log");
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.rmSync(log, { force: true });
+    fs.writeFileSync(target, "original", { mode: 0o400 });
+    fs.symlinkSync(target, log);
+    t.after(() => fs.rmSync(log, { force: true }));
+    const errors = t.mock.method(console, "error", () => {});
+    await start({ log: false });
+    assert.equal(errors.mock.callCount(), 0);
+    const host = await start();
+    assert.match(String(errors.mock.calls[0]?.arguments[0]), /decisions\.jsonl.*symbolic link/);
+    assert.equal((await call(host, "ls")).permission.effect, "allow");
+    assert.equal(fs.statSync(target).mode & 0o777, 0o400);
+    assert.equal(fs.readFileSync(target, "utf8"), "original");
+  });
+  test("a pipe with a reader cannot receive decisions after log rotation", async (t) => {
+    const host = await start();
+    const log = path.join(stateDir, "decisions.jsonl");
+    await call(host, "echo before-rotation");
+    assert.equal(lastDecision().command, "echo before-rotation");
+    fs.unlinkSync(log);
+    execFileSync("mkfifo", [log]);
+    const reader = fs.openSync(log, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    t.after(() => {
+      fs.closeSync(reader);
+      fs.unlinkSync(log);
+    });
+    assert.equal((await call(host, "ls")).permission.effect, "allow");
+    assert.equal(fs.readSync(reader, Buffer.alloc(1)), 0);
+  });
   test("log: false writes no decisions", async () => {
     const log = path.join(stateDir, "decisions.jsonl");
     fs.rmSync(log, { force: true });
@@ -791,6 +885,24 @@ describe("D2/H3: settings", () => {
     const { permission, shell } = await call(await start({ enabled: false }), "sudo ls");
     assert.equal(permission.effect, "allow");
     assert.equal(shell.shell, "/bin/bash");
+  });
+  test("only an absent settings file gets defaults, including under a linked directory", () => {
+    const dir = path.join(tmp, "linked-config");
+    const target = path.join(tmp, "config-target");
+    const file = path.join(dir, "automode.json");
+    assert.equal(loadConfig(file, undefined).problem, undefined);
+    fs.symlinkSync(target, dir);
+    assert.match(loadConfig(file, undefined).problem ?? "", /cannot be read/);
+    fs.mkdirSync(target);
+    assert.equal(loadConfig(file, undefined).problem, undefined);
+    fs.symlinkSync("settings.json", file);
+    assert.match(loadConfig(file, undefined).problem ?? "", /cannot be read/);
+    fs.mkdirSync(path.join(target, "settings.json"));
+    assert.match(loadConfig(file, undefined).problem ?? "", /regular file/);
+    fs.rmdirSync(path.join(target, "settings.json"));
+    fs.writeFileSync(path.join(target, "settings.json"), '{"enabled":false}');
+    assert.equal(loadConfig(file, undefined).config.enabled, false);
+    assert.match(loadConfig(path.join(file, "child"), undefined).problem ?? "", /cannot be read/);
   });
   const invalid: [string, unknown, (string | Buffer)?][] = [
     ["invalid UTF-8 in a deny rule", undefined, Buffer.from('{"rules":{"deny":["echo café"]}}', "latin1")],
@@ -3083,7 +3195,7 @@ describe("r4 B10 (hooks)", () => {
     await host.permission(edit);
     return { edit, source };
   };
-  for (const via of ["reply", "completed"] as const) test(`r4 B10-9: an edit the user approves (${via}) is a session write`, async () => {
+  for (const via of ["reply", "completed", "terminal event"] as const) test(`r4 B10-9: an edit the user approves (${via}) is a session write`, async () => {
     const target = b10Script();
     const host = await start({ useClassifier: false });
     const sessionID = `b10-9-${via}-${++ids}`;
@@ -3097,6 +3209,10 @@ describe("r4 B10 (hooks)", () => {
     if (via === "reply") {
       await host.emit({ type: "permission.asked", data: { id: `per_${id}`, sessionID, action: "edit", resources: [target], source } });
       await host.emit({ type: "permission.replied", data: { sessionID, requestID: `per_${id}`, reply: "once" } });
+    } else if (via === "terminal event") {
+      const data = { sessionID, assistantMessageID: "m10", id };
+      await host.emit({ type: "session.tool.failed", data: { ...data, sessionID: "other" } });
+      await host.emit({ type: "session.tool.success", data });
     } else {
       await host.after({ tool: "edit", sessionID, messageID: "m10", id, status: "completed" });
     }
@@ -3662,6 +3778,21 @@ describe("r4 B10 (hooks)", () => {
     } finally {
       fs.rmSync(link, { force: true });
     }
+  });
+  for (const aborted of [false, true]) test(`a failed file tool releases its path and pending write ${aborted ? "after prompt cancellation" : "without a prompt"}`, async () => {
+    const host = await start({ useClassifier: false });
+    const sessionID = "failed-file";
+    const id = "failed-edit";
+    const { edit, source } = await b10Edit(host, sessionID, id, "a\\b");
+    assert.match(edit.message, /backslash/);
+    const data = { sessionID, assistantMessageID: source.messageID, id };
+    if (aborted) await host.emit({ type: "permission.asked", data: { id: "cancelled", sessionID, action: "edit", source } });
+    await host.emit({ type: "session.tool.failed", data: { ...data, error: { type: aborted ? "aborted" : "tool.execution" } } });
+    await host.emit({ type: "session.tool.success", data });
+    const read = { sessionID, action: "read", resources: ["a/b"], source, effect: "allow" };
+    await host.permission(read);
+    assert.equal(read.effect, "allow");
+    assert.equal((await call(host, "npm test", { sessionID })).permission.effect, "allow");
   });
   test("r4 B10-9: an edit the user rejects is no session write", async () => {
     const target = b10Script();

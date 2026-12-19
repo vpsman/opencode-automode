@@ -10,10 +10,16 @@ function validResult({ rule, by, effect, score, ms }) {
 
 // A resume is keyed by suite name and row ID. Validate every selected suite before scoring.
 export function readRows(file, results = false) {
-  const text = fs.readFileSync(file, "utf8");
+  const hint = results ? ". Repair the result file or use a fresh tag" : "";
+  const bytes = fs.readFileSync(file);
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error(`${file}: invalid UTF-8${hint}`);
+  }
   const rows = [];
   const ids = new Set();
-  const hint = results ? ". Repair the result file or use a fresh tag" : "";
   for (const [i, line] of text.split("\n").entries()) {
     if (!line) continue;
     const where = `${file}:${i + 1}`;
