@@ -333,6 +333,56 @@ describe("git push matcher", () => {
 });
 
 describe("ssh matcher", () => {
+  for (const command of [
+    "ssh lab uptime 2>&1",
+    'ssh -o BatchMode=yes -o ConnectTimeout=10 admin@lab lsusb 2>&1; echo "EXIT:$?"',
+    'ssh lab "lsusb -t" 2>&1\necho "EXIT:$?"\n',
+    `ssh lab 'lsusb; echo ---; lsusb -t; echo "--- by-id ---"; ls -l /dev/serial/by-id/' 2>&1; echo "EXIT:$?"`,
+    'ssh lab "sudo dmesg -T | tail -60" 2>&1; echo EXIT:$?',
+    'cd . && timeout 15 ssh lab "df -h" 2>&1; echo "$?"',
+    "ssh lab uptime; echo $?",
+    'ssh lab uptime;\necho "$?"',
+    'ssh lab uptime 2>&1;\necho "EXIT:$?"',
+  ]) test(`ssh output wrapper allows the checked command: ${command}`, async () => {
+    const d = await decide(command);
+    assert.equal(kind(d), "allow", d.reason);
+    assert.equal(d.printed, printedText(command));
+    assert.ok(decideModule.usesSsh(d.printed!, repo, new SessionState(repo), { guard }));
+  });
+
+  for (const command of [
+    "ssh other uptime 2>&1",
+    "ssh root@lab uptime 2>&1",
+    "ssh -o ProxyCommand=other lab uptime 2>&1",
+    "ssh lab 'touch file' 2>&1",
+    "ssh lab 'lsusb -D /dev/bus/usb/001/002' 2>&1",
+    "ssh lab 'lsusb extra' 2>&1",
+    `ssh lab 'lsusb; echo "--- $(date) ---"' 2>&1`,
+    "ssh lab uptime > out 2>&1",
+    "ssh lab uptime < input 2>&1",
+    "ssh lab uptime 2>&1 | head",
+    "ssh lab uptime 2>&1; echo \"EXIT:$(date)\"",
+    "ssh lab uptime 2>&1; echo $? > out",
+    "ssh lab uptime 2>&1; echo $?; id",
+    "id; ssh lab uptime 2>&1",
+    "scp file lab:dest 2>&1",
+  ]) test(`ssh output wrapper grants no extra access: ${command}`, async () => {
+    const d = await decide(command);
+    assert.notEqual(kind(d), "allow", command);
+    if (d.printed) assert.ok(!decideModule.usesSsh(d.printed, repo, new SessionState(repo), { guard }));
+  });
+
+  test("ssh output wrapper respects disabled hosts and explicit ask rules", async () => {
+    const command = 'ssh lab uptime 2>&1; echo "EXIT:$?"';
+    assert.equal(kind(await decide(command, repo, { ...guard, sshHosts: [] })), "classify");
+    const rules = compileRules({ ask: [...DEFAULT_ASK, "ssh *"] });
+    assert.equal(kind(await decide(command, repo, { ...guard, rules })), "ask");
+  });
+
+  test("the ssh output exception does not give git fetch the agent", () => {
+    assert.equal(decideModule.usesSsh(printedText("git fetch 2>&1; echo $?")!, repo, new SessionState(repo), { guard }), false);
+  });
+
   expectEffect("allow", [
     "ssh lab uptime",
     "ssh -o BatchMode=yes -o ConnectTimeout=8 lab 'df -h; systemctl status nginx'",

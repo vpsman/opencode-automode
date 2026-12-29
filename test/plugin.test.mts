@@ -874,6 +874,26 @@ describe("D2/H3: settings", () => {
     const opted = await call(await start({ sandboxWritable: ["~/.cargo/registry"] }), "ls");
     assert.ok(list(opted.shell.env, "AUTOMODE_RW").includes(cache));
   });
+  test("empty allowedPaths keeps a non-Git scratch directory writable and asks for sibling writes", async () => {
+    const parent = fs.mkdtempSync(path.join(home, "scratch-"));
+    const own = path.join(parent, "own");
+    const sibling = path.join(parent, "sibling");
+    fs.mkdirSync(own);
+    fs.mkdirSync(sibling);
+    const host = await start({ allowedPaths: [], useClassifier: false }, undefined, undefined, own);
+    const { permission, shell, id } = await call(host, "echo hello > notes.txt", { cwd: own });
+    assert.equal(permission.effect, "allow", permission.message);
+    assert.ok(wrapped(shell));
+    const rw = list(shell.env, "AUTOMODE_RW");
+    assert.ok(rw.includes(own));
+    assert.ok(!rw.includes(parent) && !rw.includes(sibling));
+    const run = spawnSync(shell.shell, ["-c", shell.command], { cwd: own, env: shell.env, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(fs.readFileSync(path.join(own, "notes.txt"), "utf8"), "hello\n");
+    await host.after({ tool: "shell", sessionID: "s1", messageID: "m1", id, status: "completed" });
+    const other = await call(host, "echo hello > ../sibling/notes.txt", { cwd: own });
+    assert.equal(other.permission.effect, "ask");
+  });
   test("a valid file is used: your own ask rule, allowedPaths", async () => {
     const host = await start({ rules: { ask: ["wc *"] }, allowedPaths: ["~/scratch"] });
     const asked = await call(host, "wc -l README");
@@ -955,6 +975,18 @@ describe("D2/H3: settings", () => {
   test("H3: sshHosts given as a string does not become the hosts l, a and b", async () => {
     const { permission } = await call(await start({ sshHosts: "lab" }), "ssh l uptime");
     assert.equal(permission.effect, "ask");
+  });
+  test("a read-only ssh call with an exit status keeps the agent and hides private keys", async () => {
+    const host = await start({ sshHosts: ["lab"], useClassifier: false });
+    const command = 'ssh -o BatchMode=yes lab lsusb 2>&1; echo "EXIT:$?"';
+    const env = { SSH_AUTH_SOCK: path.join(home, "agent.sock") };
+    const { permission, shell } = await call(host, command, { env });
+    assert.equal(permission.effect, "allow", permission.message);
+    assert.ok(wrapped(shell));
+    assert.equal(shell.env.SSH_AUTH_SOCK, env.SSH_AUTH_SOCK);
+    const hidden = list(shell.env, "AUTOMODE_HIDE");
+    assert.ok(!hidden.includes(path.join(home, ".ssh")));
+    assert.ok(hidden.includes(path.join(home, ".ssh", "id_ed25519")));
   });
   test("H6: an empty XDG variable counts as unset", () => {
     const cwd = fs.mkdtempSync(path.join(tmp, "cwd-"));
