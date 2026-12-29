@@ -900,7 +900,7 @@ export default Plugin.define({
       else if (decision.effect === "allow" && sandboxReady) {
         try {
           const roots = projectRoots(s);
-          call.exposeSsh = usesSsh(run, cwd, s);
+          call.exposeSsh = usesSsh(run, cwd, s, { guard });
           const gitWritable = gitOnly(run);
           call.mover = gitWritable;
           const p = plan(

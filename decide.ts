@@ -2002,6 +2002,7 @@ const REMOTE: Record<string, Remote> = {
   "[": { check: (_ops, argv) => plainWords(argv.slice(0, -1)) && argv.at(-1) === "]" && argv.slice(1).every((w) => !w.startsWith("-") || TEST_OPERATORS.has(w)) },
   findmnt: { flags: "lnrAkmse", valued: ["-o", "-t", "-T", "-S"] },
   lsblk: { flags: "afilmnpSt", valued: ["-o"] },
+  lsusb: { flags: "t", check: (_ops, argv) => argv.length === 1 || (argv.length === 2 && argv[1] === "-t") },
   lscpu: { flags: "e" },
   nproc: { long: ["--all"] },
   which: { flags: "a" },
@@ -2057,6 +2058,8 @@ function remoteProgramOk(argv: string[]): boolean {
       if (++i >= argv.length || argv[i].startsWith("-")) return false;
       if (spec.values?.[w] && !spec.values[w].test(argv[i])) return false;
     } else if (spec.long?.includes(w)) continue;
+    // A literal separator between diagnostic listings, e.g. echo "--- by-id ---".
+    else if (argv[0] === "echo" && /^---(?: [\w ./:-]+ ---)?$/.test(w)) continue;
     else if (w.startsWith("--")) {
       const name = w.slice(0, w.indexOf("="));
       if (!w.includes("=") || !spec.valued?.includes(name)) return false;
@@ -2098,6 +2101,19 @@ function remoteIsReadOnly(remote: string, guard: Guard): boolean {
   return action === "allow" || action === "classify";
 }
 REMOTE.find = {};
+
+// Match only the printer's spellings of a final stderr merge and/or an echo of
+// the exit status. single() must parse the entire prefix, including balanced
+// quotes. Keep the suffix in the text the rules judge and the shell runs.
+const SSH_OUTPUT = /(?: 2>&1|(?: 2>&1)?(?: ;[ \n]|\n)echo (?:EXIT:)?(?:"\$\?"|\$\?))(?: ;)?\n?$/;
+function sshWithOutput(command: string, cwd: string): Single | undefined {
+  const suffix = SSH_OUTPUT.exec(command);
+  if (!suffix) return undefined;
+  const prefix = command.slice(0, suffix.index);
+  if (prefix.endsWith(";")) return undefined;
+  const s = single(prefix, cwd);
+  return s?.argv[0] === "ssh" ? s : undefined;
+}
 
 function sshAllowed(s: Single, guard: Guard): boolean {
   const words = s.argv;
@@ -3039,14 +3055,18 @@ function pushRecurses(config: [string, string, string][]): boolean {
 // Whether a tool call gets the ssh agent and ~/.ssh's known_hosts/config (never private keys):
 // only a single plain `git fetch/pull/push/ls-remote` at the top of the project's own checkout,
 // to a remote that was configured when the session started, with options from a short list and
-// no hook that would run; or a single `ssh`/`scp` command (which the rules only allow for
-// sshHosts). A fetch or pull that may go into cloned submodules gets none: their config and
+// no hook that would run; or a single `ssh`/`scp` command. An ssh call with an output
+// wrapper only gets the agent for a checked read-only command on sshHosts.
+// A fetch or pull that may go into cloned submodules gets none: their config and
 // hooks are held to neither list (decision 3; `--no-recurse-submodules` is the way through).
 // `recursing`: leave that last test out, to tell whether it alone is why (sandboxBreaks).
-export function usesSsh(command: string, cwd: string, session: SessionState, recursing = true): boolean {
+export function usesSsh(command: string, cwd: string, session: SessionState, { guard, recursing = true }: { guard?: Guard; recursing?: boolean } = {}): boolean {
   projectRoots(session);
   const s = single(command, cwd);
-  if (!s) return false;
+  if (!s) {
+    const ssh = guard?.sshHosts?.length && sshWithOutput(command, cwd);
+    return !!ssh && sshAllowed(ssh, guard);
+  }
   if (s.argv[0] === "ssh" || s.argv[0] === "scp") return true;
   const call = plainGit(s, /^(fetch|pull|push|ls-remote)$/);
   if (!call) return false;
@@ -3932,7 +3952,7 @@ export function sandboxBreaks(command: string, cwd: string, session: SessionStat
   }
   if (urls.some(({ url }) => SSH_URL.test(url)) && !usesSsh(command, cwd, session)) {
     // The submodules are the reason only when the call would have had the agent without them.
-    if (cloned && usesSsh(command, cwd, session, false)) return "the repository has cloned submodules whose config and hooks are not checked, so a fetch or pull that may go into them does not get your ssh agent. Add --no-recurse-submodules to fetch or pull without them";
+    if (cloned && usesSsh(command, cwd, session, { recursing: false })) return "the repository has cloned submodules whose config and hooks are not checked, so a fetch or pull that may go into them does not get your ssh agent. Add --no-recurse-submodules to fetch or pull without them";
     return "git would need your ssh agent, which only a single plain git fetch, pull, push or ls-remote at the top of the project gets (and only when no hook would run)";
   }
   if (unread) return unread;
@@ -5736,7 +5756,7 @@ async function decidePrinted(guard: Guard, session: SessionState, cwd: string, p
   const arithmeticSets = new Set<string>();
   const syntax = unmodelled(run, 0, undefined, arithmeticSets);
   if (syntax) return askBy(`the rules cannot read this command the way the shell does (${syntax})`);
-  const s = single(run, cwd);
+  const s = single(run, cwd) ?? (guard.sshHosts?.length ? sshWithOutput(run, cwd) : undefined);
   const pushOk = !!s && !!guard.allowFeatureBranchPush && (await pushAllowed(s, session));
   const watch = observer();
   // A package manager's global options before its subcommand (`pnpm --filter web test`, finding
